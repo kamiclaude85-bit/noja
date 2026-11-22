@@ -298,8 +298,11 @@
     [/خط\s*و\s*خش|خط\s*خش|لیسه|صافکاری\s*(?:بی|بدون)\s*رنگ|صافکاری/, 'minor'],
   ];
   // «بدون رنگ و تعویضی»، «بی‌رنگ»، «رنگ نداره»، «تصادف نداشته» mean the opposite.
-  const BODY_NEG_BEFORE = /(?:بدون|بی|فاقد|عدم|نه|هیچ)\s*(?:\S+\s*){0,3}$/;
+  // whole words only: the «نه» at the end of «هیچگونه» is not «no»
+  const BODY_NEG_BEFORE = /(?<![؀-ۿ])و?(?:بدون|بی|فاقد|عدم|نه|هیچ)\s*(?:\S+\s*){0,3}$/;
   const BODY_NEG_AFTER = /^\s*(?:و\s*\S+\s*)?(?:هم\s*|اصلا\s*)?(?:ن(?:داره|دارد|داشته|یست|خورده|شده|دیده)|ندارد|کاملا\s*سالم|سالم)/;
+  // the phrase goes on as a list («… یا …») that ends in «وجود ندارد / نداره / نیست», with no «دارد» before it
+  const BODY_LIST_NEG = /^\s*(?:یا|و|،)(?:(?!(?:^|\s)(?:دارد|داره|ولی|اما)(?:[\s.،!؟?]|$))[^!؟?])*?(?:وجود\s*)?(?:ندارد|نداره|نیست|ندیده|نخورده)/;
   // Words a dealership writes about its stock or terms, not about this car.
   const BODY_NOISE = /رنگ\s*بندی|رنگبندی|تنوع\s*(?:در\s*)?(?:انتخاب\s*)?رنگ|رنگ\s*های\s*(?:متنوع|مختلف)|رنگ\s*دلخواه|(?:بدنه|بیمه\s*بدنه)\s*و\s*رنگ|کارشناسی\s*(?:فنی|بدنه|رنگ)|ضمانت|تخفیف|بیمه/;
   // «برگه کارشناسی گذاشتم»: the inspection sheet is in the photos (the bot does not read photos).
@@ -337,6 +340,8 @@
         const before = text.slice(Math.max(0, at - 24), at);
         const around = text.slice(Math.max(0, at - 20), end + 20);
         if (BODY_NEG_BEFORE.test(before) || BODY_NEG_AFTER.test(text.slice(end, end + 16))) continue;
+        // a list said «no» at its end: «کوچک‌ترین زدگی یا خط و خش یا … روی بدنه وجود نداره»
+        if (BODY_LIST_NEG.test(text.slice(end, end + 80).split('\n')[0])) continue;
         if (BODY_NOISE.test(around)) continue;
         // «سینی پلمپ بدون رنگ»: the phrase itself says it is fine
         if (/بدون|فاقد|پلمپ|پلمب|سالم|\sبی\s|بیرنگ/.test(` ${m[0]} `)) continue;

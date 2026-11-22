@@ -271,3 +271,16 @@ test('options are read from the ad text, with counts and «بدون»', () => {
   // not written: unknown, not «no»
   assert.equal(P.optionFeatures({ title: 'سوناتا' }).panorama, null);
 });
+
+test('a list of body problems that ends in «وجود نداره» is a clean body', () => {
+  const lv = (d) => P.bodyCondition({ body: 'سالم و بی‌خط و خش', description: d }).level;
+  assert.equal(lv('کوچک ترین زدگی یا قری یا خط و خش یا .... روی بدنه وجود نداره'), 'clean');
+  assert.equal(lv('خط و خش داره ولی رنگ نداره'), 'minor');
+  assert.equal(lv('دو لکه رنگ و خط و خش جزئی دارد. تعویض نداره'), 'paint');
+});
+
+test('«نه» inside a word is not «no»', () => {
+  assert.equal(P.bodyCondition({ description: 'هیچگونه تصادفی نداشته فقط کاپوت رنگه' }).level, 'paint');
+  assert.equal(P.bodyCondition({ description: 'بی رنگ و بی خط و خش' }).level, null);
+  assert.equal(P.bodyCondition({ description: 'بدنه سالم وبدون خط و خش' }).level, null);
+});
