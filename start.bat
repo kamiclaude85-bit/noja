@@ -13,5 +13,8 @@ if not exist node_modules (
   echo Installing Radyab for the first time...
   call npm install --omit=dev
 )
-node src\index.js
-pause
+rem The bot runs out of sight (no window): start it if it is not running, open the panel, close.
+start "" wscript.exe "%~dp0radyab.vbs"
+timeout /t 4 /nobreak >nul
+start "" http://127.0.0.1:4777/
+exit /b 0
