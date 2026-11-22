@@ -319,6 +319,9 @@
   function judge(p, g) {
     const c = condOf(p);
     let expected = usualPrice(p, g);
+    // its written options, as much as they are worth in this model's ads
+    const opt = optionAdjust(p);
+    expected *= opt.factor;
     // never more than today's new price of the same kind, less ~4% a year (Bama's daily list)
     const nc = g.newCar || null;
     const ceiling = newCarCeiling(p, nc);
@@ -334,6 +337,7 @@
     if (capped) reasons.push(`قیمت معمول به قیمت صفر محدود شد: صفر ${nc.year} امروز ${priceFa(nc.max)}، منهای حدود ۴٪ برای هر سال`);
     if (discount > 0.005) reasons.push(`${fa(Math.round(discount * 100))}٪ زیر قیمت معمول (${priceFa(Math.round(expected))}، از روی ${basis})`);
     else if (discount < -0.005) warnings.push(`${fa(Math.round(-discount * 100))}٪ گران‌تر از هم‌مدل‌ها`);
+    if (opt.notes.length) reasons.push(`آپشن‌ها در قیمت معمول حساب شد (${opt.notes.join('، ')})`);
     if (p.mileage != null && g.medKm && p.mileage < g.medKm * 0.8) reasons.push(`کارکرد کم (${fa(Math.round(p.mileage / 1000))} هزار، معمول ${fa(Math.round(g.medKm / 1000))} هزار)`);
 
     // Body: already in the usual price; say so, and flag a seller who says two things.
@@ -384,7 +388,7 @@
       spread: g.q1 && g.q3 ? (g.q3 - g.q1) / g.marketRaw : null,
       fairTop: g.q3 ? Math.min(1.08, Math.max(ZONES.fair, g.q3 / g.marketRaw + 0.01)) : ZONES.fair,
       level, deal: level === 'hot' || level === 'good', caution: level === 'caution', dealer,
-      body: c, reasons, warnings,
+      body: c, reasons, warnings, options: opt.notes.length ? { factor: opt.factor, notes: opt.notes } : null,
     };
   }
 
@@ -418,6 +422,67 @@
       }
     }
     for (const [mk, s] of steps) yearSteps.set(mk, Math.min(0.12, Math.max(0, median(s))));
+  }
+
+  // Options written in the ad («۴ گرم»، «پانوراما»، «فیس جدید»…): what each is worth is measured
+  // per model from its own ads — each ad's price against the middle of its model, trim and year
+  // (3+ ads), those that state the option against the rest. Used only with 4+ ads on each side,
+  // 0–12% each, all together at most ±15%. An option not written in the ad changes nothing.
+  const OPT_MIN = 4;
+  const OPT_MAX = 0.12;
+  const OPT_TOTAL = 0.15;
+  const OPTION_FA = {
+    heat4: '۴ گرم', cool: 'سردکن صندلی', panorama: 'پانوراما', sunroof: 'سانروف', sound: 'سیستم صوتی ویژه',
+    memory: 'مموری صندلی', airbags8: '۸+ ایربگ', facelift: 'فیس جدید', full: 'فول',
+  };
+  const optionPremiums = new Map(); // model key → { feature: { r, share, yes, no } }
+  function learnOptionPremiums(groups) {
+    optionPremiums.clear();
+    if (!P.optionFeatures) return;
+    const byModel = new Map();
+    for (const g of groups.values()) {
+      if (g.list.length < 3) continue;
+      const mid = median(g.list.map((p) => p.price / condOf(p).factor));
+      if (!byModel.has(g.modelKey)) byModel.set(g.modelKey, []);
+      for (const p of g.list) byModel.get(g.modelKey).push({ rel: p.price / condOf(p).factor / mid, f: P.optionFeatures(p) });
+    }
+    for (const [mk, rows] of byModel) {
+      const out = {};
+      for (const k of Object.keys(OPTION_FA)) {
+        const yes = rows.filter((x) => x.f[k] === true);
+        const no = rows.filter((x) => x.f[k] !== true);
+        if (yes.length < OPT_MIN || no.length < OPT_MIN) continue;
+        const r = median(yes.map((x) => x.rel)) / median(no.map((x) => x.rel));
+        out[k] = { r: Math.min(1 + OPT_MAX, Math.max(1, r)), raw: r, share: yes.length / rows.length, yes: yes.length, no: no.length };
+      }
+      if (Object.keys(out).length) optionPremiums.set(mk, out);
+    }
+  }
+  /**
+   * How much this ad's written options move its usual price: { factor, notes[] }.
+   * The market median already holds the usual share of each option, so an ad with it is
+   * r^(1 − share) dearer, one that says it has not r^(−share) cheaper.
+   */
+  function optionAdjust(p) {
+    const prem = optionPremiums.get(P.modelOf(p).key);
+    if (!prem || !P.optionFeatures) return { factor: 1, notes: [] };
+    const f = P.optionFeatures(p);
+    const notes = [];
+    const ups = [];
+    const downs = [];
+    for (const [k, v] of Object.entries(prem)) {
+      if (f[k] == null || v.r <= 1.005) continue;
+      const m = v.r ** ((f[k] ? 1 : 0) - v.share);
+      (m >= 1 ? ups : downs).push(Math.log(m));
+      const pc = Math.round((m - 1) * 100);
+      if (pc) notes.push(`${OPTION_FA[k]}${f[k] ? '' : ' ندارد'}: ${pc > 0 ? '+' : '−'}${fa(Math.abs(pc))}٪`);
+    }
+    // options go together («فول» usually means «۴ گرم» and «مموری» too), so the biggest one
+    // counts in full and the others at half — not each one again
+    const sum = (a) => { a.sort((x, y) => Math.abs(y) - Math.abs(x)); return a.reduce((s, x, i) => s + (i ? x / 2 : x), 0); };
+    let factor = Math.exp(sum(ups) + sum(downs));
+    factor = Math.min(1 + OPT_TOTAL, Math.max(1 - OPT_TOTAL, factor));
+    return { factor, notes };
   }
 
   /**
@@ -464,6 +529,7 @@
   function computeDeals(posts, { now = Date.now(), newPrices = null } = {}) {
     const groups = marketGroups(posts, now);
     learnYearSteps(groups);
+    learnOptionPremiums(groups);
     const byModel = new Map();
     for (const g of groups.values()) {
       if (!byModel.has(g.modelKey)) byModel.set(g.modelKey, []);
@@ -561,7 +627,7 @@
     return { zone, great, good, fair, expected: round5m(expected), diff: price - expected };
   }
 
-  const api = { computeDeals, crossDuplicates, trimKey, trimOf, kindOf, newCarFor, newCarCeiling, priceVerdict, ZONES, isInstallment, marketable: (p, now = Date.now()) => marketable(p, now), modelName, priceGuide, myCarPrice, budgetPicks, isHavaleh, BODY_FACTORS, DEAL_MIN, HOT_MIN, TOO_CHEAP, MARKET_DAYS };
+  const api = { computeDeals, crossDuplicates, optionPremiums: () => optionPremiums, optionAdjust, OPTION_FA, trimKey, trimOf, kindOf, newCarFor, newCarCeiling, priceVerdict, ZONES, isInstallment, marketable: (p, now = Date.now()) => marketable(p, now), modelName, priceGuide, myCarPrice, budgetPicks, isHavaleh, BODY_FACTORS, DEAL_MIN, HOT_MIN, TOO_CHEAP, MARKET_DAYS };
   root.NojaDeals = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

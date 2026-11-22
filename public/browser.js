@@ -12,7 +12,7 @@ function defaultFilters(c = {}) {
     priceMin: c.priceMin ? String(Math.round(c.priceMin / 1e6)) : '', priceMax: c.priceMax ? String(Math.round(c.priceMax / 1e6)) : '',
     yearMin: c.yearMin ? String(c.yearMin) : '', yearMax: c.yearMax ? String(c.yearMax) : '',
     kmMax: c.mileageMax ? String(c.mileageMax) : '',
-    gearbox: [], color: [],
+    gearbox: [], color: [], opts: [],
     bodyOk: false, engineOk: false, kmOk: false, priceOk: false, priced: false, tracking: false, onlyNew: false, hideSold: false,
     keyword: c.keyword || '',
     strictYear: !!c.strictYear,
@@ -87,6 +87,10 @@ function passes(p, f, skip) {
   if (f.bodyOk && !bodyClean(p)) return false;
   if (f.engineOk && (!p.engine || conditionClass(p.engine) === 'bad')) return false;
   if (f.kmOk && !usageOk(p)) return false;
+  if (skip !== 'opts' && (f.opts || []).length && P.optionFeatures) {
+    const of = P.optionFeatures(p);
+    if (!f.opts.every((k) => of[k] === true)) return false;
+  }
   if (f.priceOk && !(p.price && p._deal && p._deal.expected && p.price <= p._deal.expected * NojaDeals.ZONES.fair)) return false;
   if (f.tracking && !App.meta.activeStages.includes(p._f.stage)) return false;
   if (f.onlyNew && !p.isNew && !p.priceChange) return false;
@@ -159,6 +163,23 @@ function renderFilters(force) {
         }, v, h('small', null, fa(c)));
       })));
   };
+  // options written in the ads («۴ گرم»، «پانوراما»…): only those that some ad here states
+  const optionGroup = () => {
+    if (!P.optionFeatures) return null;
+    const sel = f.opts || [];
+    const has = (list, k) => list.filter((p) => P.optionFeatures(p)[k] === true).length;
+    const shown = posts.filter((p) => passes(p, f, 'opts'));
+    const keys = Object.keys(NojaDeals.OPTION_FA).filter((k) => sel.includes(k) || has(posts, k));
+    if (!keys.length) return null;
+    return h('div', { class: 'fgroup' }, h('span', { class: 'label' }, 'آپشن (نوشته‌شده در آگهی)'),
+      h('div', { class: 'chips' }, keys.map((k) => {
+        const on = sel.includes(k);
+        return h('button', {
+          class: 'chip-btn', type: 'button', 'aria-pressed': String(on),
+          onclick: () => setFilter({ opts: on ? sel.filter((x) => x !== k) : [...sel, k] }),
+        }, NojaDeals.OPTION_FA[k], h('small', null, fa(has(shown, k))));
+      })));
+  };
   const toggle = (key, label) => h('label', { class: 'check' },
     h('input', { type: 'checkbox', checked: !!f[key], onchange: (e) => setFilter({ [key]: e.target.checked }) }), label);
 
@@ -181,6 +202,7 @@ function renderFilters(force) {
     h('div', { class: 'fgroup' }, h('span', { class: 'label' }, 'حداکثر کارکرد (کیلومتر)'), rangeInput('kmMax', 'مثلاً ۱۵۰۰۰۰')),
     chipGroup('gearbox', 'گیربکس'),
     chipGroup('color', 'رنگ'),
+    optionGroup(),
     h('div', { class: 'fgroup' }, h('span', { class: 'label' }, 'وضعیت'),
       B.opts.showOnlyNew ? toggle('onlyNew', `فقط جدیدها و تغییر قیمت‌ها (${fa(fresh)})`) : null,
       toggle('bodyOk', 'فقط بدنهٔ سالم / بی‌رنگ'),
@@ -394,7 +416,7 @@ function renderRow(p, d) {
         p.mileage != null || p.mileageText ? h('span', { class: 'num' }, icon('gauge'), p.mileage != null ? `${fa(p.mileage)} کیلومتر` : p.mileageText, usageChip(p)) : null,
         p.gearbox ? h('span', null, icon('gear'), p.gearbox) : null,
         p.color ? h('span', null, icon('palette'), p.color) : null),
-      h('div', { class: 'conds' }, follow.length ? follow : [bodyCond(p), cond('موتور', p.engine), conditionClass(p.chassis) === 'bad' ? cond('شاسی', p.chassis) : null, ...valueChips(p, 3)])),
+      h('div', { class: 'conds' }, follow.length ? follow : [bodyCond(p), cond('موتور', p.engine), conditionClass(p.chassis) === 'bad' ? cond('شاسی', p.chassis) : null, ...optionChips(p, 3), ...valueChips(p, 3)])),
     h('div', { class: 'row-side' },
       p.price ? h('div', { class: 'price num' }, formatPrice(p.price), ' ', h('small', null, 'تومان')) : h('div', { class: 'price none' }, p.priceText || 'بدون قیمت'),
       dealBadge(p._deal),
@@ -614,6 +636,22 @@ function valueChips(p, max = 99) {
     ...good.map((t) => h('span', { class: 'vtag' }, icon('check', 'sm'), t.label))];
 }
 
+/** Blue chips for the options written in the ad («۴ گرم»، «پانوراما»، «فول»…). */
+function optionChips(p, max = 99) {
+  return (P.optionLabels ? P.optionLabels(p) : []).slice(0, max).map((o) => h('span', { class: 'vtag opt' }, o.label));
+}
+
+/** Drawer: «آپشن‌ها», and how much they moved the usual price (when this model has enough ads to tell). */
+function optionBlock(p) {
+  const chips = optionChips(p);
+  if (!chips.length) return null;
+  const o = p._deal && p._deal.options;
+  const pc = o ? Math.round((o.factor - 1) * 1000) / 10 : 0;
+  const worth = o && pc ? `قیمت معمول ${fa(Math.abs(pc))}٪ ${pc > 0 ? 'بیشتر' : 'کمتر'} حساب شد` : 'اثرشان روی قیمت هنوز معلوم نیست';
+  return h('div', { class: 'd-values' }, h('div', { class: 'd-values-h' }, h('b', null, 'آپشن‌ها'), h('small', null, worth)),
+    h('div', { class: 'conds' }, chips));
+}
+
 /** Drawer: «امکانات و تعمیرات» with roughly how much they are worth. */
 function valueBlock(p) {
   const tags = P.valueTags(p);
@@ -725,6 +763,7 @@ function priceBar(p) {
       h('li', { class: 'fair' }, h('i'), 'معقول: تا ', h('b', { class: 'num' }, formatPrice(v.fair))),
       h('li', { class: 'high' }, h('i'), 'گران: بالای ', h('b', { class: 'num' }, formatPrice(v.fair)))),
     h('small', { class: 'pbar-note' }, `${d.approx ? 'تقریبی — ' : ''}از روی ${d.approx === 'few' ? 'فقط ' : ''}${fa(d.peers)} آگهی ${d.approx === 'years' ? 'همین مدل و تیپ از سال‌های نزدیک' : d.approx === 'trims' ? 'همین مدل با تیپ‌های دیگر' : 'هم‌مدل و هم‌سال'} (بدون خودِ این آگهی)، با کارکرد و ${d.body && d.body.level && d.body.level !== 'clean' ? `بدنهٔ «${d.body.label}»` : 'بدنهٔ'} همین ماشین.`),
+    d.options ? h('small', { class: 'pbar-note' }, `آپشن‌های این آگهی هم حساب شد (${d.options.notes.join('، ')})، از روی فرق قیمت آگهی‌های همین مدل با و بدون آن‌ها.`) : null,
     // what it was compared with, so a verdict can be checked by eye
     d.range ? h('small', { class: 'pbar-note' }, `قیمت آن آگهی‌ها از ${formatPrice(d.range[0])} تا ${formatPrice(d.range[1])}`,
       d.medKm != null && p.mileage != null ? `؛ کارکرد معمولشان ${fa(Math.round(d.medKm / 1000))} هزار، این ماشین ${fa(Math.round(p.mileage / 1000))} هزار` : '',
@@ -812,6 +851,7 @@ function openDrawer(token, keepScroll) {
           usageChip(p, true)),
         priceBar(p),
         guideLine(p),
+        optionBlock(p),
         valueBlock(p),
         ph.length > 1 ? h('div', { class: 'where', style: 'margin-top:6px' }, icon('trend', 'sm'),
           `تاریخچهٔ قیمت: ${ph.map((x) => formatPrice(x.price)).join(' ← ')}`) : null,

@@ -152,6 +152,92 @@
   const VALUE_CAP = 0.05;
 
   /** Value tags of an ad: [{ key, label, worth, bad }]. From title, description and Divar's spec rows. */
+  // ---------- options of the car, from the ad's text ----------
+  // Sellers write options in their own words («۴گرم ۲ سرد», «دو گرمکن دو سردکن», «۱۰ ایربگ»,
+  // «سقف پانوراما», «فیس ۲۰۱۴»). Read into { key: value }; what is not written is unknown (not «no»),
+  // «بدون گرمکن» is «no».
+  const NUMW = { یک: 1, دو: 2, سه: 3, چهار: 4, پنج: 5, شش: 6, هشت: 8, ده: 10 };
+  const num = (s) => (s == null ? null : NUMW[s] || Number(s) || null);
+  // a count on its own (not the end of «1394» or of a word)
+  const N = '(?<!\\d)(\\d{1,2}|(?<![\\u0600-\\u06FF])(?:یک|دو|سه|چهار|پنج|شش|هشت|ده))';
+  const OPTION_RULES = [
+    // seats heated / cooled, with or without a count
+    { key: 'heat', re: new RegExp(`${N}\\s*(?:صندلی\\s*)?گرم\\s*(?:کن)?(?![\\u0600-\\u06FF])`), val: (m) => num(m[1]) },
+    { key: 'heat', re: /گرم\s*کن\s*(?:صندلی|صندلیها|صندلی ها)|صندلی(?:\s*ها)?\s*(?:\S+\s*)?گرم\s*کن/, val: () => true },
+    { key: 'cool', re: new RegExp(`${N}\\s*(?:صندلی\\s*)?سرد\\s*(?:کن)?(?![\\u0600-\\u06FF])`), val: (m) => num(m[1]) },
+    { key: 'cool', re: /سرد\s*کن\s*(?:صندلی|صندلیها|صندلی ها)?|گرم\s*کن\s*و\s*سرد\s*کن/, val: () => true },
+    { key: 'heat', re: /بدون\s*(?:صندلی\s*)?گرم\s*کن/, val: () => false },
+    { key: 'cool', re: /بدون\s*(?:صندلی\s*)?سرد\s*کن/, val: () => false },
+    { key: 'airbags', re: /(\d{1,2})\s*(?:تا\s*)?(?:ایر\s*بگ|ایر\s*بک|کیسه\s*هوا)/, val: (m) => Number(m[1]) },
+    { key: 'panorama', re: /پانوراما|پانورامیک/, val: () => true },
+    { key: 'sunroof', re: /سان\s*روف|سقف\s*شیشه/, val: () => true },
+    { key: 'sound', re: /اینفینیتی|infinity|jbl|بوز(?![؀-ۿ])|bose|هارمن|harman|مارک\s*لوینسون/, val: () => true },
+    { key: 'memory', re: /مموری|حافظه\s*(?:دار\s*)?صندلی/, val: () => true },
+    { key: 'powerSeats', re: /صندلی(?:\s*ها|\s*های)?\s*(?:جلو\s*)?برقی|برقی\s*صندلی/, val: () => true },
+    { key: 'wheelHeat', re: /گرم\s*کن\s*فرمان|فرمان\s*گرم\s*کن/, val: () => true },
+    { key: 'paddles', re: /شیفتر|پدال\s*شیفت/, val: () => true },
+    { key: 'facelift', re: /فیس\s*(?:لیفت)?\s*(?:کامل\s*)?(20\d\d|13\d\d|14\d\d)?/, val: (m) => (m[1] ? Number(m[1]) : true) },
+    // «فول» as a word of its own («سندفول» is about the papers)
+    { key: 'full', re: /(?<![؀-ۿ])نیمه\s*فول/, val: () => 'half' },
+    { key: 'full', re: /(?<![؀-ۿ])فول(?:\s*آپشن)?(?![؀-ۿ])|تمام\s*آپشن/, val: () => 'full' },
+    { key: 'sub', re: /(?:^| )ساب(?: |$)|ساب\s*ووفر/, val: () => true },
+    { key: 'camera', re: /دوربین/, val: () => true },
+    { key: 'cruise', re: /کروز/, val: () => true },
+    { key: 'keyless', re: /استارت\s*(?:دکمه|هوشمند)|کی\s*لس|بدون\s*سوئیچ|استارت\s*استاپ/, val: () => true },
+  ];
+  const optCache = typeof WeakMap === 'function' ? new WeakMap() : null;
+  function optionsOf(post) {
+    if (!post) return {};
+    if (optCache && optCache.has(post)) return optCache.get(post);
+    const text = normalizeText(`${post.title || ''} ${post.description || ''}`).replace(/[.،,؛:|✅☑️•\-]+/g, ' ');
+    const out = {};
+    for (const r of OPTION_RULES) {
+      if (out[r.key] != null) continue;
+      const m = text.match(r.re);
+      if (!m) continue;
+      const before = text.slice(Math.max(0, m.index - 8), m.index);
+      const after = text.slice(m.index + m[0].length, m.index + m[0].length + 10);
+      // «بدون گرمکن»، «سانروف ندارد»
+      const no = /بدون\s*$/.test(before) || /^\s*(?:ندارد|نداره|نیست)/.test(after);
+      out[r.key] = no ? false : r.val(m);
+    }
+    if (optCache) optCache.set(post, out);
+    return out;
+  }
+  const OPTION_LABEL = {
+    heat: (v) => (v === true ? 'گرمکن صندلی' : `${toFaDigits(v)} گرم`),
+    cool: (v) => (v === true ? 'سردکن صندلی' : `${toFaDigits(v)} سرد`),
+    airbags: (v) => `${toFaDigits(v)} ایربگ`,
+    panorama: () => 'پانوراما', sunroof: () => 'سانروف', sound: () => 'سیستم صوتی ویژه', memory: () => 'مموری صندلی',
+    powerSeats: () => 'صندلی برقی', wheelHeat: () => 'گرمکن فرمان', paddles: () => 'شیفتر', sub: () => 'ساب',
+    facelift: (v) => (v === true ? 'فیس جدید' : `فیس ${toFaDigits(v)}`),
+    full: (v) => (v === 'half' ? 'نیمه‌فول' : 'فول'), camera: () => 'دوربین', cruise: () => 'کروز', keyless: () => 'استارت دکمه‌ای',
+  };
+  /** The options an ad states, as short labels («۴ گرم», «۲ سرد», «پانوراما» …). */
+  function optionLabels(post) {
+    const o = optionsOf(post);
+    return Object.keys(OPTION_LABEL).filter((k) => o[k] != null && o[k] !== false && o[k] !== 0).map((k) => ({ key: k, label: OPTION_LABEL[k](o[k]) }));
+  }
+  /**
+   * Yes/no features of an ad for pricing: true (stated), false (stated not there), null (not stated).
+   * More heated / cooled seats count as a feature of their own («۴ گرم» against «۲ گرم»).
+   */
+  function optionFeatures(post) {
+    const o = optionsOf(post);
+    const yes = (v) => (v == null ? null : v !== false && v !== 0);
+    return {
+      heat4: o.heat == null ? null : typeof o.heat === 'number' ? o.heat >= 4 : null,
+      cool: yes(o.cool),
+      panorama: yes(o.panorama),
+      sunroof: yes(o.sunroof),
+      sound: yes(o.sound),
+      memory: yes(o.memory),
+      airbags8: o.airbags == null ? null : o.airbags >= 8,
+      facelift: yes(o.facelift),
+      full: o.full == null ? null : o.full === 'full',
+    };
+  }
+
   function valueTags(post) {
     const text = normalizeText(`${post.title || ''} ${post.description || ''}`);
     const out = [];
@@ -898,6 +984,9 @@
     divarModelName,
     MODEL_ALIASES,
     valueTags,
+    optionsOf,
+    optionLabels,
+    optionFeatures,
     valueBoost,
     bodyCondition,
     fullImage,

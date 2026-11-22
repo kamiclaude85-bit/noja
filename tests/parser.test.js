@@ -255,3 +255,19 @@ test('a search keeps its own car: «پاترول 2 در» drops the 4-door, «پ
   assert.equal(P.searchRule({ query: '' }, posts), null);
   assert.equal(P.searchRule(null, posts), null);
 });
+
+test('options are read from the ad text, with counts and «بدون»', () => {
+  const o = (t) => P.optionsOf({ title: t });
+  assert.deepEqual(o('سوناتا فول 4گرم 2 سرد'), { heat: 4, cool: 2, full: 'full' });
+  assert.deepEqual(o('صندلیها4گرم و2سرد'), { heat: 4, cool: 2 });
+  assert.deepEqual(o('دو گرمکن دو سردکن'), { heat: 2, cool: 2 });
+  assert.equal(o('بدون گرمکن صندلی').heat, false);
+  assert.equal(o('سقف پانوراما ندارد').panorama, false);
+  // «سندفول» is about the papers, and «1394 گرم» is not a count of seats
+  assert.deepEqual(o('2برگ سندفول کامل'), {});
+  assert.deepEqual(o('چهار سیلندر 1394 گرم'), {});
+  assert.equal(o('نیمه فول').full, 'half');
+  assert.deepEqual(P.optionLabels({ title: 'فول 4گرم پانوراما' }).map((x) => x.label), ['۴ گرم', 'پانوراما', 'فول']);
+  // not written: unknown, not «no»
+  assert.equal(P.optionFeatures({ title: 'سوناتا' }).panorama, null);
+});

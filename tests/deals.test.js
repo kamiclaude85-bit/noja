@@ -331,3 +331,18 @@ test('audit fixes: one zero-km ad does not swing the mileage effect; the year st
   assert.equal(D.priceVerdict(3.762e9, 3.6e9).zone, 'high'); // 4.5% over
   assert.equal(D.priceVerdict(3.762e9, 3.6e9, 1.06).zone, 'fair'); // a wider market: still «معقول»
 });
+
+test('options count in the usual price only when the ads show their worth', () => {
+  const sonata = (token, price, desc) => ({ ...base, brand: 'هیوندای سوناتا YF', year: 2012, token, price: price * 1e6, mileage: 150000, description: desc });
+  const posts = [];
+  for (let i = 0; i < 6; i++) posts.push(sonata(`p${i}`, 6000 + i * 10, 'پانوراما'));
+  for (let i = 0; i < 6; i++) posts.push(sonata(`n${i}`, 5700 + i * 10, 'تمیز'));
+  posts.push(sonata('x', 5900, 'سقف پانوراما سالم'), sonata('y', 5900, 'بی رنگ'));
+  const d = computeDeals(posts);
+  assert.ok(d.get('x').options, 'with panorama: adjusted');
+  assert.ok(d.get('x').expected > d.get('y').expected);
+  assert.equal(d.get('y').options, null, 'not written: unchanged');
+  // too few ads with the option: nothing is added
+  const few = computeDeals(posts.filter((p) => !/^p[2-5]/.test(p.token)));
+  assert.equal(few.get('x').options, null);
+});
