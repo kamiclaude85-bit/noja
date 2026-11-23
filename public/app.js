@@ -88,6 +88,7 @@ function freshFilters() {
 freshFilters();
 
 function updateShell() {
+  hidePcOnly();
   updateLiveBar();
   let newCount = 0; let due = 0;
   for (const a of App.ads.values()) {
@@ -131,6 +132,8 @@ function updateShell() {
   $('#todayCount').textContent = App.offline ? '' : `امروز ${fa(App.state.today || 0)} آگهی باز شد`;
 }
 
+// the online panel has no bot of its own: no story there
+function hidePcOnly() { for (const el of $$('[data-pc-only]')) el.hidden = !!App.host; }
 $('#account').addEventListener('click', () => { if (!App.host && !App.state.loggedIn) api('/api/login', { method: 'POST' }).catch(() => {}); });
 $('#logoutBtn').addEventListener('click', async () => {
   await api('/api/session', { method: 'DELETE' }).catch(() => {});
@@ -200,7 +203,7 @@ function parseRoute() {
   const params = new URLSearchParams(query || '');
   const m = path.match(/^\/run\/([A-Za-z0-9_-]+)/);
   if (m) return { name: 'run', id: m[1], params };
-  const name = { '/': 'dash', '': 'dash', '/ads': 'ads', '/search': 'search', '/runs': 'runs', '/backup': 'backup', '/settings': 'settings', '/deals': 'deals', '/prices': 'prices', '/budget': 'search' }[path] || 'dash';
+  const name = { '/': 'dash', '': 'dash', '/ads': 'ads', '/search': 'search', '/runs': 'runs', '/backup': 'backup', '/settings': 'settings', '/story': 'story', '/deals': 'deals', '/prices': 'prices', '/budget': 'search' }[path] || 'dash';
   return { name, params };
 }
 
@@ -238,7 +241,11 @@ function render() {
     case 'run': setTitle('جستجو'); renderRun(view, route.id); break;
     // «پشتیبان» is a part of «تنظیمات» now (old links still work)
     case 'backup': setTitle('تنظیمات'); renderSettings(view, new URLSearchParams('tab=backup')); break;
-    case 'settings': setTitle('تنظیمات'); renderSettings(view, route.params); break;
+    case 'settings':
+      // the story has a page of its own now (old links still work)
+      if (route.params.get('tab') === 'story') { location.replace('#/story'); return; }
+      setTitle('تنظیمات'); renderSettings(view, route.params); break;
+    case 'story': setTitle('استوری روزانه'); renderStory(view); break;
     default:
       setTitle('پیشخوان');
       renderDashboard(view);

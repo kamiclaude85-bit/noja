@@ -1437,11 +1437,18 @@ async function drawStory(box) {
   draw();
 }
 
+/** «استوری روزانه»: a page of its own in the menu. PC panel only. */
+function renderStory(view) {
+  const body = h('div', { class: 'settings-body' });
+  view.replaceChildren(h('div', { class: 'page narrow-ish' },
+    pageHead('استوری روزانه', 'ویدیو و عکس‌های امروز برای اینستاگرام؛ دانلود کنید و پست کنید.'), body));
+  drawStory(body);
+}
+
 const SETTINGS_TABS = [
   ['bot', 'ربات', 'sliders'],
   ['cloud', 'پنل آنلاین', 'refresh', 'pc'],
   ['notify', 'یادآوری روی گوشی', 'bell'],
-  ['story', 'استوری روزانه', 'image', 'pc'],
   ['backup', 'پشتیبان', 'database'],
 ];
 
@@ -1451,7 +1458,7 @@ async function renderSettings(view, params = new URLSearchParams()) {
   const tab = tabs.some((t) => t[0] === params.get('tab')) ? params.get('tab') : 'bot';
   const body = h('div', { class: 'settings-body' });
   view.replaceChildren(h('div', { class: 'page narrow-ish' },
-    pageHead('تنظیمات', 'کار ربات، اتصال‌ها، یادآوری‌ها، استوری و پشتیبان.'),
+    pageHead('تنظیمات', 'کار ربات، اتصال‌ها، یادآوری‌ها و پشتیبان.'),
     h('div', { class: 'stage-tabs settings-tabs', role: 'tablist' }, tabs.map(([id, label, ic]) =>
       h('a', { role: 'tab', href: `#/settings?tab=${id}`, 'aria-selected': String(id === tab) }, icon(ic, 'sm'), label))),
     body));
