@@ -1,6 +1,8 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
+rem the folder's own Node.js (portable copy) counts as installed
+set "PATH=%~dp0runtime;%PATH%"
 where node >nul 2>nul
 if errorlevel 1 (
   echo.

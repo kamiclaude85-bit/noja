@@ -289,7 +289,9 @@ if (require.main === module) (async () => {
   const music = path.join(ROOT, 'media', 'brand', 'story-music.wav');
   if (!fs.existsSync(music)) execFileSync(process.execPath, [path.join(__dirname, 'make-music.js'), 'news', '--use']);
   const len = ok.length * SLIDE;
-  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-i', music,
+  // the folder's own ffmpeg (portable copy) first, else the one installed on Windows
+  const ffmpeg = fs.existsSync(path.join(ROOT, 'runtime', 'ffmpeg.exe')) ? path.join(ROOT, 'runtime', 'ffmpeg.exe') : 'ffmpeg';
+  execFileSync(ffmpeg, ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-i', music,
     '-filter_complex', `[1:a]atrim=0:${len},loudnorm=I=-14:TP=-1.5:LRA=11,afade=t=in:d=0.05,afade=t=out:st=${len - 1.2}:d=1.2[a]`,
     '-map', '0:v', '-map', '[a]', '-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-preset', 'medium', '-crf', '20',
     '-c:a', 'aac', '-b:a', '160k', '-t', String(len), '-movflags', '+faststart', path.join(out, 'story.mp4')]);

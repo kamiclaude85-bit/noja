@@ -13,3 +13,4 @@ media/stories/
 media/**/*.cut.png
 media/brand/story-music.wav
 media/brand/music-*.wav
+runtime/
