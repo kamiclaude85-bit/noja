@@ -283,14 +283,19 @@
     full: { rank: 5, label: 'تمام‌رنگ', factor: 0.76 },
     accident: { rank: 6, label: 'تصادفی / ضربهٔ شاسی', factor: 0.85 },
   };
-  const NUM_WORDS = { یک: 1, یه: 1, دو: 2, سه: 3, چهار: 4, پنج: 5, شش: 6, چند: 3, نیم: 1 };
+  const NUM_WORDS = { یک: 1, یه: 1, دو: 2, سه: 3, چهار: 4, چار: 4, پنج: 5, شش: 6, چند: 3, نیم: 1 };
   const PART = '(?:گلگیر|گل گیر|درب|کاپوت|سقف|صندوق|درب صندوق|ستون|رکاب|درب موتور|درب عقب|درب جلو|پشت آمپر)(?:\\s*(?:ها|های))?(?:\\s*(?:جلو|عقب|راننده|شاگرد|چپ|راست|سمت راننده|سمت شاگرد))?';
   // [regex, level]. Text is normalizeText()-ed (Latin digits, ZWNJ → space).
   const BODY_TEXT_RULES = [
-    [/(?:شاسی|سینی|اتاق|اطاق)\s*(?:\S+\s*){0,2}?(?:ضربه|جوش|تعمیر|خورده|تعویض|رنگ)|(?:اتاق|اطاق)\s*(?:عوض|تعویض)|ضربه\s*(?:ی\s*)?(?:ترافیکی|شاسی)|ترافیکی|تصادفی|تصادف\s*(?:داشته|کرده|سنگین|جزئی|جزیی)|اوراقی/, 'accident'],
+    [/(?:شاسی|سینی|اتاق|اطاق)\s*(?:\S+\s*){0,2}?(?:ضربه|جوش|تعمیر|خورده|تعویض|رنگ)|(?:اتاق|اطاق)\s*(?:عوض|تعویض)|ضربه\s*(?:ی\s*)?(?:ترافیکی|شاسی)|ترافیکی|تصادفی|تصادف\s*(?:داشته|کرده|سنگین|جزئی|جزیی|از)|اوراقی|چپ\s*کرده|چپی/, 'accident'],
+    // the car's frame at the front or back («سینی سرشاسی سمت شاگرد و پل رادیات خوردگی دارد»): a
+    // few words may come between, within one sentence (audit, Nov 2026: read as scratches before)
+    [/(?:سر\s*شاسی|شاسی|سینی|پل\s*(?:رادیات|جلو|عقب)|کف\s*صندوق)\s*(?:[^\s.،:!؟]+\s*){0,5}?(?:ضربه|جوش|تعمیر|خوردگی|خورد|خورده)/, 'accident'],
     [/تمام\s*رنگ|فول\s*رنگ|کامل\s*رنگ/, 'full'],
     [/دور\s*رنگ/, 'twoTone'],
-    [/(\d+|یک|یه|دو|سه|چهار|پنج|شش|چند|نیم)\s*(?:تا\s*)?(?:تیکه|تکه|لکه|قطعه|جا|ناحیه|درب|در|گلگیر)\s*(?:ی\s*)?(?:رنگ|تعویض)/, 'count'],
+    // «۲ تیکه رنگ»، also «۳ الی ۴ لکه رنگ» / «سه چار لکه» (the larger number counts)
+    // (one or two digits only: «فیس 2014، 2 تیکه رنگ» is two spots, not 2014)
+    [/(?<!\d)(\d{1,2}|یک|یه|دو|سه|چهار|چار|پنج|شش|چند|نیم)(?:\s*(?:الی|تا|یا|-|\/|و)?\s*(\d{1,2}|دو|سه|چهار|چار|پنج|شش))?\s*(?:تا\s*)?(?:تیکه|تکه|لکه|قطعه|جا|ناحیه|درب|در|گلگیر)\s*(?:ی\s*)?(?:رنگ|تعویض)/, 'count'],
     [new RegExp(`${PART}\\s*(?:\\S+\\s*){0,3}?(?:تعویض|تعویضی|عوض)`), 'replaced'],
     [/تعویضی/, 'replaced'],
     [new RegExp(`${PART}\\s*(?:\\S+\\s*)?(?:رنگ|لکه)`), 'paint'],
@@ -304,7 +309,8 @@
   // the phrase goes on as a list («… یا …») that ends in «وجود ندارد / نداره / نیست», with no «دارد» before it
   const BODY_LIST_NEG = /^\s*(?:یا|و|،)(?:(?!(?:^|\s)(?:دارد|داره|ولی|اما)(?:[\s.،!؟?]|$))[^!؟?])*?(?:وجود\s*)?(?:ندارد|نداره|نیست|ندیده|نخورده)/;
   // Words a dealership writes about its stock or terms, not about this car.
-  const BODY_NOISE = /رنگ\s*بندی|رنگبندی|تنوع\s*(?:در\s*)?(?:انتخاب\s*)?رنگ|رنگ\s*های\s*(?:متنوع|مختلف)|رنگ\s*دلخواه|(?:بدنه|بیمه\s*بدنه)\s*و\s*رنگ|کارشناسی\s*(?:فنی|بدنه|رنگ)|ضمانت|تخفیف|بیمه/;
+  const BODY_NOISE = /رنگ\s*بندی|رنگبندی|تنوع\s*(?:در\s*)?(?:انتخاب\s*)?رنگ|رنگ\s*های\s*(?:متنوع|مختلف)|رنگ\s*دلخواه|(?:بدنه|بیمه\s*بدنه)\s*و\s*رنگ|کارشناسی\s*(?:فنی|بدنه|رنگ)|(?:ضمانت|تخفیف|بیمه)\s*(?:\S+\s*)?(?:رنگ|بدنه)/;
+  // (until Nov 2026 any «بیمه» nearby hid the paint: «کامل رنگ، بیمه تا برج ۱۲» read as clean)
   // «برگه کارشناسی گذاشتم»: the inspection sheet is in the photos (the bot does not read photos).
   const SHEET_RE = /(?:برگه|برگ|فرم|عکس|تصویر)\s*(?:ی\s*)?(?:ها\s*ی?\s*)?کارشناسی/;
 
@@ -329,7 +335,9 @@
 
   /** Paint / replacement / damage words in a text: [{ level, text, count }]. */
   function bodyWordsIn(raw) {
-    const text = normalizeText(raw);
+    // common spellings: «رنک» for «رنگ», «زربه» for «ضربه», «۳الی۴لکه» run together
+    const text = normalizeText(raw).replace(/رنک/g, 'رنگ').replace(/زربه/g, 'ضربه')
+      .replace(/(\d)(?=[؀-ۿ])/g, '$1 ').replace(/([؀-ۿ])(?=\d)/g, '$1 ');
     const found = [];
     for (const [re0, kind] of BODY_TEXT_RULES) {
       const re = new RegExp(re0.source, 'g');
@@ -355,7 +363,8 @@
         let level = kind;
         let count;
         if (kind === 'count') {
-          count = /^\d+$/.test(m[1]) ? Number(m[1]) : NUM_WORDS[m[1]] || 1;
+          const n = (s) => (s == null ? 0 : /^\d+$/.test(s) ? Number(s) : NUM_WORDS[s] || 1);
+          count = Math.max(n(m[1]), n(m[2])) || 1;
           level = /تعویض/.test(m[0]) ? 'replaced' : count >= 3 ? 'paintMany' : 'paint';
         }
         found.push({ level, text: text.slice(at, end), count, at, end });

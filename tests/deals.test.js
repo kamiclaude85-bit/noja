@@ -346,3 +346,25 @@ test('options count in the usual price only when the ads show their worth', () =
   const few = computeDeals(posts.filter((p) => !/^p[2-5]/.test(p.token)));
   assert.equal(few.get('x').options, null);
 });
+
+test('audit Nov 2026: buy-ads, trim mix-ups and far-too-cheap ads are not special offers', () => {
+  const desc = 'ماشین تمیز، فنی سالم، بیمه یک سال، معاینه دارد، لاستیک ها نو، سند تک برگ';
+  const imgs = ['a', 'b', 'c', 'd'];
+  const market = Array.from({ length: 6 }, (_, i) => car(`m${i}`, 500 + i * 2, 100000, { description: desc, images: imgs, body: 'سالم و بی‌خط و خش' }));
+  const posts = [
+    ...market,
+    car('buyer', 300, 100000, { title: 'خریدار خودروهای تصادفی با بالاترین قیمت', description: desc, images: imgs }),
+    car('tip', 410, 100000, { title: '۲۰۶ تیپ ۵ مدل ۹۷', description: desc, images: imgs }),
+    car('thin', 410, 100000, { description: 'فروشی', images: ['a'] }),
+    car('frame', 440, 100000, { description: `${desc}. سینی سرشاسی سمت شاگرد و پل رادیات خوردگی دارد`, images: imgs }),
+    car('fine', 420, 100000, { description: desc, images: imgs, body: 'سالم و بی‌خط و خش' }),
+  ];
+  const d = computeDeals(posts);
+  assert.equal(d.get('buyer').level, null, 'a buyer, not a car');
+  assert.ok(d.get('buyer').warnings.some((w) => w.includes('آگهی خرید')));
+  assert.equal(d.get('tip').level, null, 'title says another trim');
+  assert.ok(d.get('tip').warnings.some((w) => w.includes('تیپ ۵')));
+  assert.equal(d.get('thin').level, 'caution', 'far under the price with little said: checked first');
+  assert.equal(d.get('frame').body.level, 'accident', 'damage to the frame is an accident');
+  assert.equal(d.get('fine').level, 'hot', 'a well-described clean car far under the price stays an offer');
+});

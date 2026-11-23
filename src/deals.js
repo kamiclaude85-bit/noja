@@ -24,6 +24,7 @@
   const DEAL_MIN = 0.05; // at least 5% under the usual price (after extras / problems)
   const HOT_MIN = 0.12;
   const TOO_CHEAP = 0.3; // more than 30% under: suspicious
+  const STRICT_MIN = 0.15; // from 15% under, an ad must say enough about itself to be a special offer
   const GUIDE_MIN = 3; // fewer comparable ads: no numbers
   const GUIDE_SURE = 5; // fewer: «کم‌اطمینان»
   const INSTALLMENT_RE = /پیش\s?پرداخت|اقساط|قسطی|وام|لیزینگ|بیعانه|ضامن|شرایطی|چک\s?(صیادی|ماهانه)/;
@@ -34,6 +35,15 @@
   const textOf = (p) => `${p.title || ''} ${p.description || ''} ${p.priceText || ''}`;
   const isInstallment = (p) => INSTALLMENT_RE.test(textOf(p));
   const isHavaleh = (p) => HAVALEH_RE.test(P.normalizeText(`${p.title || ''} ${p.description || ''}`));
+  // Someone who buys cars, not one car for sale: «خریدار خودروهای تصادفی»، «خرید با بالاترین
+  // قیمت»… The price in such an ad is not a car's price (audit, Nov 2026).
+  const BUY_AD_RE = /خریدار\s*(?:خودرو|ماشین|تصادفی|انواع|نقدی|فوری|شما)|خریداریم|می\s*خریم|میخریم|(?:بالاترین|بهترین|بیشترین)\s*قیمت\s*(?:خرید|خریدار|می|را)|خرید\s*(?:نقدی|فوری)\s*(?:انواع|خودرو|ماشین)|خرید\s*و\s*فروش\s*(?:با|به)?\s*(?:بالاترین|بهترین|نقد)|کارشناسی\s*و\s*خرید/;
+  const isBuyAd = (p) => BUY_AD_RE.test(P.normalizeText(`${p.title || ''} ${p.description || ''}`));
+  // «خرید و فروش …» in a seller's own words: a car trader, whatever box the seller ticked
+  const isTrader = (p) => /خرید\s*و\s*فروش|نمایشگاه|اتو\s*گالری|عاملیت|نمایندگی\s*(?:مجاز|فروش)/.test(P.normalizeText(`${p.title || ''} ${p.description || ''}`));
+  // The trim in the title against the trim chosen in the specs: «۲۰۶ تیپ ۳» filed under «تیپ ۲»
+  const tipOf = (s) => { const m = P.normalizeText(s || '').match(/تیپ\s*(\d)(?!\d)/); return m ? m[1] : null; };
+  const tipConflict = (p) => { const a = tipOf(p.title); const b = tipOf(p.brand); return a && b && a !== b ? { title: a, spec: b } : null; };
 
   // Body condition is read once per ad object.
   const bodyCache = typeof WeakMap === 'function' ? new WeakMap() : null;
@@ -61,7 +71,8 @@
   //   - words that do not tell trims apart go: the usual fuel («بنزینی»), «تیپ», the engine size in
   //     litres («2.0 لیتر»), a word written twice; «5 دنده» / «6 دنده» (the speeds) stay.
   const GEAR_WORD = /^(دنده|دستی|ای|اتوماتیک|اتومات|cvt|dct|at|mt|automatic|manual)$/;
-  const FILLER = /^(تیپ|بنزینی|بنزین|لیتر)$/;
+  // «فول» says the options, not the trim («۲۰۶ تیپ ۵ فول» is «تیپ ۵»; options are priced apart)
+  const FILLER = /^(تیپ|بنزینی|بنزین|لیتر|فول)$/;
   // Pure on their text and asked again and again while pricing: kept by text.
   const memo = (fn) => { const c = new Map(); return (s) => { const k = s == null ? '' : String(s); let v = c.get(k); if (v === undefined) { if (c.size > 20000) c.clear(); v = fn(k); c.set(k, v); } return v; }; };
   const gearOf = memo((s) => {
@@ -99,7 +110,10 @@
   /** The trim of an ad, as above. */
   const trimOf = (p) => {
     const m = P.modelOf(p);
-    return trimKey(m.trim, p.gearbox, usualGear.get(`${m.key}|${trimWords(m.trim)}`) || '');
+    // no «تیپ N» in the specs but one in the title («پژو 206» / «۲۰۶ تیپ ۵ مدل ۹۶»): the title's
+    const t = /تیپ\s*\d/.test(P.normalizeText(m.trim)) ? null : tipOf(p.title);
+    const trim = t ? `${m.trim} تیپ ${t}` : m.trim;
+    return trimKey(trim, p.gearbox, usualGear.get(`${m.key}|${trimWords(trim)}`) || '');
   };
 
   /** Gearbox and engine of an ad (or of a new-car row): { gear: 'auto' | 'manual' | '', turbo }. */
@@ -225,7 +239,7 @@
 
   /** Ads whose price can be part of a market: real cash price of a car you can see, recent enough. */
   function marketable(p, now) {
-    return realPrice(p) && p.year && !isInstallment(p) && !isHavaleh(p) && condOf(p).level !== 'accident'
+    return realPrice(p) && p.year && !isInstallment(p) && !isHavaleh(p) && !isBuyAd(p) && condOf(p).level !== 'accident'
       && (!p.publishedAt || now - p.publishedAt <= MARKET_DAYS * DAY);
   }
 
@@ -386,7 +400,9 @@
     for (const t of tags.filter((x) => x.bad)) warnings.push(t.label);
 
     const havaleh = isHavaleh(p);
-    const dealer = p.seller === 'dealer' || havaleh;
+    const buyAd = isBuyAd(p);
+    const dealer = p.seller === 'dealer' || havaleh || buyAd || isTrader(p);
+    if (buyAd) warnings.unshift('آگهی خرید یا دلالی است («خریدار…»، «بالاترین قیمت…»)، نه فروش همین ماشین؛ قیمتش واقعی نیست');
     if (havaleh) warnings.push('حواله است، نه ماشین تحویلی؛ احتمالاً واسطه یا نمایشگاه');
     else if (p.source === 'hamrah' || p.source === 'k45') warnings.push(`فروش از ${p.source === 'hamrah' ? 'همراه مکانیک' : 'خودرو۴۵'} (کارشناسی‌شده)`);
     else if (dealer) warnings.push('نمایشگاهی');
@@ -398,12 +414,26 @@
     if (installment) warnings.unshift('قیمت احتمالاً پیش‌پرداخت یا اقساطی است');
     if (tooCheap) warnings.unshift('خیلی ارزان‌تر از بقیه؛ ممکن است تصادفی، پیش‌پرداخت یا کلاهبرداری باشد');
     if (accident) warnings.unshift('تصادفی یا ضربهٔ شاسی');
+    const tip = tipConflict(p);
+    if (tip) warnings.unshift(`در عنوان «تیپ ${fa(tip.title)}» آمده ولی در مشخصات «تیپ ${fa(tip.spec)}»؛ قیمت معمول شاید برای تیپ دیگری باشد`);
+    // Far under the usual price: only an ad that says enough about itself is a special offer —
+    // the body written in the specs (not «نامشخص»), a few words of description and photos, and
+    // nothing above (accident, installment, dealer). Otherwise «با احتیاط», with the reason.
+    const doubts = [];
+    if (discount >= STRICT_MIN) {
+      if (!c.spec.length) doubts.push('وضعیت بدنه در مشخصات نیامده');
+      if (String(p.description || '').replace(/\s+/g, ' ').trim().length < 40) doubts.push('توضیحات خیلی کم است');
+      if (Array.isArray(p.images) && p.images.length < 3) doubts.push('عکس کم دارد');
+      if (c.level && c.level !== 'clean' && c.level !== 'minor' && c.level !== 'paint') doubts.push(`بدنه: ${c.label}`);
+      // after the plainer reasons above (installment, accident…), which say more
+      if (doubts.length) warnings.splice([installment, tooCheap, accident, tip].filter(Boolean).length, 0, `${fa(Math.round(discount * 100))}٪ زیر قیمت معمول است ولی ${doubts.join('، ')}؛ قبل از تماس با دقت بررسی کنید`);
+    }
     const cheap = score >= DEAL_MIN;
-    const caution = (installment || tooCheap || accident) && discount > DEAL_MIN;
+    const caution = (installment || tooCheap || accident || doubts.length) && discount > DEAL_MIN;
     // An approximate comparison is good enough to judge a price (the bar), not to put an ad in
-    // the special-offer, dealer or caution lists.
+    // the special-offer, dealer or caution lists; nor is an ad that buys cars or whose trim is unsure.
     let level = null;
-    if (g.approx) level = null;
+    if (g.approx || buyAd || tip) level = null;
     else if (caution) level = 'caution';
     else if (cheap && dealer) level = 'dealer';
     else if (cheap) level = score >= HOT_MIN ? 'hot' : 'good';
@@ -655,7 +685,7 @@
     return { zone, great, good, fair, expected: round5m(expected), diff: price - expected };
   }
 
-  const api = { computeDeals, crossDuplicates, optionPremiums: () => optionPremiums, optionAdjust, OPTION_FA, trimKey, trimOf, kindOf, newCarFor, newCarCeiling, priceVerdict, ZONES, isInstallment, marketable: (p, now = Date.now()) => marketable(p, now), modelName, priceGuide, myCarPrice, budgetPicks, isHavaleh, BODY_FACTORS, DEAL_MIN, HOT_MIN, TOO_CHEAP, MARKET_DAYS };
+  const api = { computeDeals, crossDuplicates, optionPremiums: () => optionPremiums, optionAdjust, OPTION_FA, trimKey, trimOf, kindOf, newCarFor, newCarCeiling, priceVerdict, ZONES, isInstallment, marketable: (p, now = Date.now()) => marketable(p, now), modelName, priceGuide, myCarPrice, budgetPicks, isHavaleh, isBuyAd, tipConflict, BODY_FACTORS, DEAL_MIN, HOT_MIN, TOO_CHEAP, MARKET_DAYS };
   root.NojaDeals = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

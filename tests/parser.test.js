@@ -284,3 +284,13 @@ test('«نه» inside a word is not «no»', () => {
   assert.equal(P.bodyCondition({ description: 'بی رنگ و بی خط و خش' }).level, null);
   assert.equal(P.bodyCondition({ description: 'بدنه سالم وبدون خط و خش' }).level, null);
 });
+
+test('body: «رنک», «۳ الی ۴ لکه», frame damage a few words away, and «بیمه» nearby', () => {
+  const lv = (d) => P.bodyCondition({ description: d }).level;
+  assert.equal(lv('پژو206مدل 87کامل رنک بیمه تابرج 12'), 'full');
+  assert.equal(lv('3الی4لکه رنگ'), 'paintMany');
+  assert.equal(lv('فیس ۲۰۱۴ ۲ تیکه رنک گلگیر جلو'), 'paint');
+  assert.equal(lv('سینی سرشاسی سمت شاگرد و پل رادیات خوردگی دارد'), 'accident');
+  assert.equal(lv('شاسی ها و سینی ها سالم و پلمپ.بدون کوچکترین ضربه'), null);
+  assert.equal(lv('داخل اتاق تمیز. ماشین سه چارلکه رنگ داره'), 'paintMany');
+});
