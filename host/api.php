@@ -23,6 +23,10 @@ try {
         require_bot();
         json_out(200, bot_sync(body_json()));
     }
+    // Remote update of the bot: the newest bot package (put here at «ثبت و نصب», see /bot-release
+    // below), asked for by the bot with its key; it installs it itself when it is free.
+    if ($path === '/bot/release' && $method === 'GET') { require_bot(); json_out(200, bot_release_info() ?: ['version' => null]); }
+    if ($path === '/bot/release/zip' && $method === 'GET') { require_bot(); bot_release_send(); }
 
     // The daily story, built on the PC: the bot sends each file here after building it (raw body),
     // so it can be watched and downloaded from the phone. The last 7 days are kept.
@@ -184,6 +188,18 @@ try {
     if ($path === '/settings/notify' && $method === 'POST') json_out(200, notify_update(body_json(100000)));
     if ($path === '/notify/find-chat' && $method === 'POST') json_out(200, notify_find_chat());
     if ($path === '/notify/test' && $method === 'POST') { notify_test(); json_out(200, ['ok' => true]); }
+
+    // ---------- the bot package for remote updates (raw zip; ?version=…&sha256=…) ----------
+    if ($path === '/bot-release' && $method === 'GET') json_out(200, bot_release_info() ?: ['version' => null]);
+    if ($path === '/bot-release' && $method === 'POST') {
+        $version = (string) ($_GET['version'] ?? '');
+        $sha = strtolower((string) ($_GET['sha256'] ?? ''));
+        if (!preg_match('/^[\w.-]{1,40}$/', $version) || !preg_match('/^[0-9a-f]{64}$/', $sha)) json_out(400, ['error' => 'نسخه یا اثرانگشت نامعتبر است.']);
+        $data = file_get_contents('php://input', false, null, 0, 30 * 1024 * 1024 + 1);
+        if ($data === false || $data === '' || strlen($data) > 30 * 1024 * 1024) json_out(400, ['error' => 'فایل خالی یا خیلی بزرگ است.']);
+        if (!hash_equals($sha, hash('sha256', $data))) json_out(400, ['error' => 'اثرانگشت فایل نمی‌خواند؛ دوباره بفرستید.']);
+        json_out(200, ['ok' => true] + bot_release_save($version, $sha, $data));
+    }
 
     // ---------- the daily story (sent by the bot, see /bot/story) ----------
     if ($path === '/story' && $method === 'GET') json_out(200, story_info());

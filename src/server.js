@@ -121,7 +121,7 @@ function publicRun(run, store) {
   };
 }
 
-function createServer({ scanner, store, context, notifier, cloud, story = null, quit }) {
+function createServer({ scanner, store, context, notifier, cloud, story = null, updater = null, quit }) {
   return http.createServer(async (req, res) => {
     try {
       // Only accept requests from the panel itself (blocks other websites poking the local API).
@@ -135,6 +135,7 @@ function createServer({ scanner, store, context, notifier, cloud, story = null, 
         return send(res, 200, {
           busy: scanner.busy ? scanner.current.id : null,
           busyAll: scanner.runs.map((r) => r.id), // Divar and Bama can run together
+          update: updater ? updater.status() : null, // version and remote updates (updater.js)
           loggedIn: await isLoggedIn(context).catch(() => false),
           today: store.dailyCount(),
           todayBy: store.dailyCounts(),

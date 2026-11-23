@@ -227,6 +227,48 @@ async function main() {
     assert.equal((await fetch(`${BASE}api/story/2026-11-20/story.mp4`)).status, 401, 'needs sign-in');
     assert.equal((await fetch(`${BASE}api/bot/story?day=2026-11-20&name=../config.php`, { method: 'POST', headers: { 'x-radyab-key': key }, body: 'x' })).status, 400, 'no other files');
 
+    // ---- remote update: the bot package goes up from «ثبت و نصب», the bot takes and installs it ----
+    {
+      const { Updater } = require('../src/updater');
+      const crypto = require('node:crypto');
+      const tarExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+      const mk = (dir, version, marker) => {
+        fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+        fs.writeFileSync(path.join(dir, 'src', 'index.js'), `// ${marker}`);
+        fs.writeFileSync(path.join(dir, 'version.json'), JSON.stringify({ version }));
+      };
+      const pkgDir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'radyab-rel-'));
+      mk(pkgDir2, '0.2.0-20991231-2359', 'new');
+      const relZip = path.join(os.tmpdir(), `radyab-rel-${Date.now()}.zip`);
+      execFileSync(fs.existsSync(tarExe) ? tarExe : 'tar', ['-a', '-c', '-f', relZip, '-C', pkgDir2, 'src', 'version.json']);
+      const zipBuf = fs.readFileSync(relZip);
+      const sha = crypto.createHash('sha256').update(zipBuf).digest('hex');
+      const up = (s) => fetch(`${BASE}api/bot-release?version=0.2.0-20991231-2359&sha256=${s}`, { method: 'POST', headers: { cookie }, body: zipBuf });
+      assert.equal((await up('0'.repeat(64))).status, 400, 'a wrong fingerprint is refused');
+      assert.equal((await fetch(`${BASE}api/bot-release?version=x&sha256=${sha}`, { method: 'POST', body: zipBuf })).status, 401, 'needs sign-in');
+      assert.equal((await up(sha)).status, 200);
+      assert.equal((await api('/api/state')).release.version, '0.2.0-20991231-2359', 'the panel shows the newest package');
+      assert.equal((await fetch(`${BASE}api/bot/release/zip`)).status, 403, 'the package needs the bot key');
+      // the bot side: an older copy installs it, keeps a backup and puts the update on trial
+      const botRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'radyab-botroot-'));
+      mk(botRoot, '0.2.0-20260101-0000', 'old');
+      let restarted = null;
+      process.env.RADYAB_SUPERVISED = '1';
+      const upd = new Updater({ root: botRoot, dataDir: path.join(botRoot, 'data'), cloud, onReady: async (code) => { restarted = code; } });
+      assert.equal(await upd.check(), true);
+      delete process.env.RADYAB_SUPERVISED;
+      assert.equal(restarted, 75, 'asks the watchdog to start the new version');
+      assert.equal(fs.readFileSync(path.join(botRoot, 'src', 'index.js'), 'utf8'), '// new');
+      assert.equal(fs.readFileSync(path.join(botRoot, 'data', 'updates', 'backup', 'src', 'index.js'), 'utf8'), '// old');
+      assert.equal(JSON.parse(fs.readFileSync(path.join(botRoot, 'data', 'updates', 'pending.json'), 'utf8')).to, '0.2.0-20991231-2359');
+      upd.confirm();
+      assert.equal(upd.status().last.status, 'ok');
+      // up to date now: nothing more to do
+      process.env.RADYAB_SUPERVISED = '1';
+      assert.equal(await upd.check(), false);
+      delete process.env.RADYAB_SUPERVISED;
+    }
+
     // ---- backups ----
     const b = await api('/api/backups', { method: 'POST' });
     assert.match(b.name, /^radyab-\d{4}-\d{2}-\d{2}/);

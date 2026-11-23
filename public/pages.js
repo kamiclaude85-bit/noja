@@ -1374,6 +1374,35 @@ function todayBySiteLine() {
     `امروز: ${parts.join(' · ')}`, full.length ? ` — سقف ${full.map((id) => SITE_FA[id]).join('، ')} پر شده` : '');
 }
 
+/**
+ * The bot's version and its remote updates (src/updater.js): what runs on the PC, the newest
+ * package on the online panel, and how the last update went.
+ */
+function botVersionCard() {
+  const u = App.state.update || null;
+  const rel = App.state.release || null; // online panel only
+  const verFa = (v) => (!v || v === 'dev' ? 'نسخهٔ توسعه' : v.replace(/^\d+\.\d+\.\d+-/, '').replace(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})$/, '$1/$2/$3 ساعت $4:$5'));
+  const last = u && u.last;
+  const lastText = !last ? null
+    : last.status === 'ok' ? `آخرین آپدیت (${verFa(last.to)}) ${dateTimeFa(last.endedAt || last.at)} درست نصب شد.`
+      : last.status === 'rolled-back' ? `آپدیت ${verFa(last.to)} روشن نشد و ربات خودش به نسخهٔ قبل برگشت (${dateTimeFa(last.endedAt || last.at)}).`
+        : null;
+  const behind = rel && rel.version && u && u.version !== rel.version;
+  const status = !u ? 'ربات هنوز خبر نداده'
+    : !u.enabled ? 'آپدیت خودکار خاموش است'
+      : u.waiting ? 'آپدیت تازه آماده است؛ بعد از تمام شدن جستجو نصب می‌شود'
+        : behind ? 'آپدیت تازه در راه است (تا چند دقیقهٔ دیگر)' : 'به‌روز است';
+  return h('section', { class: 'card' },
+    h('div', { class: 'card-h' }, h('h2', null, icon('download', 'sm'), 'نسخهٔ ربات'),
+      h('span', { class: `chip-status${u && u.enabled && !behind && !u.waiting ? ' on' : ''}` }, status)),
+    h('p', { class: 'muted', style: 'margin:0 0 8px' }, 'ربات آپدیت‌ها را خودش از پنل آنلاین می‌گیرد و وقتی بیکار است نصب می‌کند؛ اگر نسخهٔ تازه درست روشن نشود، خودش به نسخهٔ قبل برمی‌گردد.'),
+    h('ul', { class: 'items' },
+      h('li', { class: 'item' }, h('div', { class: 'item-main' }, h('b', null, 'نسخهٔ ربات'), h('small', null, u ? verFa(u.version) : '—'))),
+      rel ? h('li', { class: 'item' }, h('div', { class: 'item-main' }, h('b', null, 'تازه‌ترین نسخه روی پنل آنلاین'), h('small', null, rel.version ? verFa(rel.version) : 'هنوز بسته‌ای نیامده'))) : null,
+      lastText ? h('li', { class: 'item' }, h('div', { class: 'item-main' }, h('small', null, lastText))) : null,
+      u && u.lastError ? h('li', { class: 'item' }, h('div', { class: 'item-main' }, h('small', { class: 'form-error' }, `آخرین تلاش: ${u.lastError}`))) : null));
+}
+
 /** The bot runs out of sight (no window to close): switching it off from here. PC panel only. */
 function quitCard() {
   const btn = h('button', { class: 'btn danger', type: 'button', onclick: async () => {
@@ -1464,7 +1493,7 @@ async function renderSettings(view, params = new URLSearchParams()) {
     body));
   if (tab === 'bot') {
     body.replaceChildren(capsCard(), dailyCheckCard(allAds().map((a) => ({ a, f: adFlags(a) }))) || '',
-      App.host ? '' : siteLoginCard(), App.host ? '' : quitCard());
+      botVersionCard(), App.host ? '' : siteLoginCard(), App.host ? '' : quitCard());
   } else if (tab === 'cloud') drawCloud(body);
   else if (tab === 'story') drawStory(body);
   else if (tab === 'backup') renderBackup(body);

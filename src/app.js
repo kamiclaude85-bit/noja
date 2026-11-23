@@ -11,6 +11,7 @@ const { Notifier } = require('./notify');
 const { Cloud } = require('./cloud');
 const { PriceHistory } = require('./history');
 const { Story } = require('./story');
+const { Updater } = require('./updater');
 const { dueSearches, localDay, planPriceCheck, dailyCheckDue } = require('./daily');
 const CRM = require('./crm');
 const { searchKey } = require('./scanner');
@@ -113,7 +114,13 @@ async function startApp(opts = {}) {
   // the daily story: only for the real data folder (not for tests)
   const story = new Story({ root: ROOT, dataDir, log, enabled: dataDir === path.join(ROOT, 'data') });
   story.cloud = cloud; // each day's story also goes to the online panel
-  const server = createServer({ scanner, store, context, notifier, cloud, story, quit: opts.onQuit });
+  // remote update (updater.js): put in when the bot is free, then index.js restarts under boot.js
+  const updater = new Updater({
+    root: ROOT, dataDir, cloud, log, onReady: opts.onUpdate || null,
+    isIdle: () => !scanner.busy && !cloud.pending.length && !story.busy,
+  });
+  cloud.updater = updater; // its version and state go up with every sync
+  const server = createServer({ scanner, store, context, notifier, cloud, story, updater, quit: opts.onQuit });
   const port = await listen(server, opts.port || 4777);
   const panelUrl = `http://127.0.0.1:${port}/`;
 
@@ -213,6 +220,7 @@ async function startApp(opts = {}) {
   const close = async () => {
     clearInterval(backupTimer);
     clearInterval(storyTimer);
+    clearInterval(updateTimer);
     clearInterval(notifyTimer);
     clearInterval(queueTimer);
     clearInterval(autoTimer);
@@ -220,7 +228,12 @@ async function startApp(opts = {}) {
     server.close();
     store.flush();
   };
-  return { context, scanner, store, notifier, cloud, server, port, panelUrl, close, autoCheck };
+  // a newer version on the online panel: looked for 2 minutes after the start, then every 5
+  const updateTimer = setInterval(() => { updater.check().catch(() => {}); }, 5 * 60 * 1000);
+  updateTimer.unref();
+  setTimeout(() => { updater.check().catch(() => {}); }, 2 * 60 * 1000).unref();
+
+  return { context, scanner, store, notifier, cloud, server, port, panelUrl, close, autoCheck, updater };
 }
 
 module.exports = { startApp, launchChrome };

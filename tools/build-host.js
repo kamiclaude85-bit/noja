@@ -65,3 +65,21 @@ const updTmp = path.join(ROOT, 'dist', 'radyab-update.zip');
 zipDir(OUT, updTmp, ['data']);
 fs.renameSync(updTmp, upd);
 console.log(`built ${path.relative(ROOT, OUT)}, ${path.relative(ROOT, zip)} and ${path.relative(ROOT, upd)} (version ${version})`);
+
+// The bot package for remote updates (src/updater.js): the program files only, with the same
+// version; installed on the online panel at «ثبت و نصب» (POST /api/bot-release) and picked up by
+// the bot on its next check. Files with Persian names travel under a plain name (BOT_ALIASES).
+const { CODE, BOT_ALIASES } = require('../src/updater');
+const BOT = path.join(ROOT, 'dist', 'bot-release');
+fs.mkdirSync(BOT, { recursive: true });
+for (const name of CODE) {
+  if (name === 'version.json') continue;
+  const from = path.join(ROOT, name);
+  if (fs.existsSync(from)) fs.cpSync(from, path.join(BOT, BOT_ALIASES[name] || name), { recursive: true });
+}
+fs.writeFileSync(path.join(BOT, 'version.json'), JSON.stringify({ app: 'radyab-bot', version, commit, builtAt: now.getTime() }, null, 2));
+const botZip = path.join(ROOT, 'dist', 'bot-release.zip');
+zipDir(BOT, botZip);
+const botSha = require('node:crypto').createHash('sha256').update(fs.readFileSync(botZip)).digest('hex');
+fs.writeFileSync(path.join(ROOT, 'dist', 'bot-release.json'), JSON.stringify({ version, sha256: botSha, size: fs.statSync(botZip).size }, null, 2));
+console.log(`built dist/bot-release.zip (bot version ${version}, ${Math.round(fs.statSync(botZip).size / 1024)} KB)`);

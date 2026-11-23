@@ -176,6 +176,9 @@ function panel_state(): array {
         'today' => (int) ($st['today'] ?? 0),
         'todayBy' => is_array($st['todayBy'] ?? null) ? $st['todayBy'] : new stdClass(),
         'dailyLimit' => (int) ($st['dailyLimit'] ?? 300),
+        // the bot's version and remote updates (updater.js), and the newest package here
+        'update' => is_array($st['update'] ?? null) ? $st['update'] : null,
+        'release' => bot_release_info(),
         'runs' => list_runs(),
     ];
 }
@@ -359,5 +362,39 @@ function story_send(string $file, ?string $download): void {
     $left = $to - $from + 1;
     while ($left > 0 && !feof($fh)) { $chunk = fread($fh, min(65536, $left)); echo $chunk; $left -= strlen($chunk); }
     fclose($fh);
+    exit;
+}
+
+// ---------- remote update of the bot (the package is outside the web: data/ is closed) ----------
+function bot_release_dir(): string {
+    $d = RADYAB_ROOT . '/data/bot-release';
+    if (!is_dir($d)) @mkdir($d, 0750, true);
+    return $d;
+}
+
+/** { version, sha256, size, at } of the newest bot package, or null. */
+function bot_release_info(): ?array {
+    $f = bot_release_dir() . '/release.json';
+    if (!is_file($f) || !is_file(bot_release_dir() . '/release.zip')) return null;
+    $j = json_decode((string) file_get_contents($f), true);
+    return is_array($j) ? $j : null;
+}
+
+function bot_release_save(string $version, string $sha, string $data): array {
+    $dir = bot_release_dir();
+    file_put_contents("$dir/release.zip.tmp", $data);
+    rename("$dir/release.zip.tmp", "$dir/release.zip");
+    $info = ['version' => $version, 'sha256' => $sha, 'size' => strlen($data), 'at' => now_ms()];
+    file_put_contents("$dir/release.json", json_encode($info));
+    return $info;
+}
+
+function bot_release_send(): void {
+    $f = bot_release_dir() . '/release.zip';
+    if (!is_file($f)) json_out(404, ['error' => 'not found']);
+    header('Content-Type: application/zip');
+    header('Content-Length: ' . filesize($f));
+    header('Cache-Control: no-store');
+    readfile($f);
     exit;
 }

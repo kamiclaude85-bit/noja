@@ -59,6 +59,24 @@ class Cloud {
     return true;
   }
 
+  // ---------- remote update (updater.js) ----------
+  async botGet(pathname, timeout) {
+    const f = this.fetch || fetch;
+    const res = await f(`${this.cfg.url}${pathname}`, { headers: { 'x-radyab-key': this.cfg.key }, signal: AbortSignal.timeout(timeout) });
+    if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.error || `پاسخ پنل: ${res.status}`); }
+    return res;
+  }
+
+  /** The newest bot package on the online panel: { version, sha256, size, at } (version null if none). */
+  async botRelease() {
+    if (!this.enabled) return null;
+    return (await this.botGet('api/bot/release', 30000)).json();
+  }
+
+  async botReleaseZip() {
+    return Buffer.from(await (await this.botGet('api/bot/release/zip', 180000)).arrayBuffer());
+  }
+
   constructor({ store, scanner, context, dataDir, log = () => {}, fetchImpl }) {
     this.store = store;
     this.scanner = scanner;
@@ -180,7 +198,7 @@ class Cloud {
     return {
       payload: {
         since: this.st.cursor,
-        state: { busy, busyAll, busyKey: this.busyKey(), busyKeys: this.scanner.runs.map((r) => { try { return require('./scanner').searchKey(r.criteria); } catch (_) { return null; } }).filter(Boolean), loggedIn: this.loggedIn == null ? null : this.loggedIn, today: s.dailyCount(), todayBy: s.dailyCounts(), dailyLimit: this.dailyLimit || 300, pending: this.pending.length,
+        state: { busy, busyAll, busyKey: this.busyKey(), busyKeys: this.scanner.runs.map((r) => { try { return require('./scanner').searchKey(r.criteria); } catch (_) { return null; } }).filter(Boolean), loggedIn: this.loggedIn == null ? null : this.loggedIn, update: this.updater ? this.updater.status() : null, today: s.dailyCount(), todayBy: s.dailyCounts(), dailyLimit: this.dailyLimit || 300, pending: this.pending.length,
           queue: this.pending.slice(0, 40).map((c) => ({ id: c.qid, createdAt: c.queuedAt, criteria: c })) },
         ads,
         gone: hasGone ? gone : undefined,
