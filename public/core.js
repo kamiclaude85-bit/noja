@@ -373,6 +373,7 @@ App.refreshAds = async (force) => {
     // The market is every ad read, also the ones a search hides from its list (a «دنا پلاس توربو»
     // search on Bama also brings the plain manuals): the prices are the same as the bot's.
     App.marketPosts = r.ads.filter((a) => a.post).map((a) => ({ ...a.post, removed: a.removed }));
+    App.marketRecords = r.ads.filter((a) => a.post); // with their price history, for «تحلیل بازار»
     // Bama's new-car prices travel as a hidden entry of the searches list.
     const hidden = r.searches.find((s) => s.criteria && s.criteria.hidden && s.criteria.bamaPrices);
     App.bamaPrices = hidden ? hidden.criteria.bamaPrices : null;

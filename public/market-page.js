@@ -1,0 +1,98 @@
+/*
+ * «تحلیل بازار»: which way prices are going (src/market.js), as a report: the direction and how
+ * sure it is, a few plain sentences, the three signs, and every model on its own.
+ */
+'use strict';
+
+const MARKET_DIR = {
+  up: { text: 'صعودی', icon: '↑', cls: 'up' },
+  down: { text: 'نزولی', icon: '↓', cls: 'down' },
+  steady: { text: 'ثابت', icon: '→', cls: 'steady' },
+  unclear: { text: 'نامعلوم', icon: '↕', cls: 'unclear' },
+  unknown: { text: 'داده کم', icon: '…', cls: 'unknown' },
+};
+const MARKET_SURE = { high: 'اطمینان زیاد', mid: 'اطمینان متوسط', low: 'اطمینان کم' };
+
+// in words, not with a sign (a minus sign jumps to the wrong side in right-to-left text)
+const pctFa = (x) => (x == null ? '—' : Math.abs(x) < 0.0005 ? 'بی‌تغییر' : `${fa(Math.abs(Math.round(x * 1000) / 10))}٪ ${x > 0 ? 'افزایش' : 'کاهش'}`);
+
+/** A small line of the days' middle prices (1.00 = the period's usual price). */
+function marketSpark(points, w = 140, hgt = 36) {
+  if (!points || points.length < 2) return h('span', { class: 'muted' }, '—');
+  const vs = points.map((p) => p.v);
+  const lo = Math.min(...vs, 0.99); const hi = Math.max(...vs, 1.01);
+  const x = (i) => 3 + (i / (points.length - 1)) * (w - 6);
+  const y = (v) => 3 + (1 - (v - lo) / (hi - lo)) * (hgt - 6);
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${w} ${hgt}`);
+  svg.setAttribute('width', w); svg.setAttribute('height', hgt);
+  svg.setAttribute('class', 'spark');
+  svg.setAttribute('aria-hidden', 'true');
+  const base = document.createElementNS(svg.namespaceURI, 'line');
+  base.setAttribute('x1', 0); base.setAttribute('x2', w); base.setAttribute('y1', y(1)); base.setAttribute('y2', y(1)); base.setAttribute('class', 'spark-base');
+  const line = document.createElementNS(svg.namespaceURI, 'polyline');
+  line.setAttribute('points', points.map((p, i) => `${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' '));
+  line.setAttribute('class', 'spark-line');
+  svg.append(base, line);
+  return svg;
+}
+
+function renderMarket(view, params) {
+  const days = Number(params.get('days')) === 7 ? 7 : 30;
+  const records = App.marketRecords || [];
+  const r = NojaMarket.marketReport(records, { days, newHistory: App.bamaPrices && App.bamaPrices.history });
+  const o = r.overall;
+  const d = MARKET_DIR[o.dir];
+  const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'بازهٔ زمانی' },
+    [[7, '۷ روز اخیر'], [30, '۳۰ روز اخیر']].map(([v, t]) =>
+      h('button', { type: 'button', 'aria-pressed': String(days === v), onclick: () => { location.hash = `#/market?days=${v}`; } }, t)));
+
+  const hero = h('section', { class: `card market-hero m-${d.cls}` },
+    h('div', { class: 'mh-dir' }, h('span', { class: 'mh-icon' }, d.icon), h('div', null,
+      h('small', null, 'بازار ماشین‌های کارکرده'),
+      h('b', null, d.text),
+      o.perWeek != null ? h('span', { class: 'num' }, `${pctFa(o.perWeek)} در هفته`) : null)),
+    h('div', { class: 'mh-side' },
+      h('span', { class: `chip-status${o.sure === 'high' ? ' on' : ''}` }, MARKET_SURE[o.sure]),
+      h('small', { class: 'muted' }, `${fa(o.n)} آگهی تازه از ${fa(o.groups)} مدل و تیپ و سال، در ${fa(o.days)} روز`),
+      marketSpark(o.points, 220, 54)));
+
+  const summary = h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, icon('note', 'sm'), 'خلاصه')),
+    h('ul', { class: 'market-summary' }, r.summary.map((s) => h('li', null, s))));
+
+  const s = r.sellers;
+  const tot = s.down + s.up;
+  const signs = h('div', { class: 'market-signs' },
+    h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, icon('car', 'sm'), 'قیمت آگهی‌های تازه')),
+      h('p', { class: 'big num' }, o.perWeek == null ? '—' : `${pctFa(o.perWeek)} در هفته`),
+      h('small', { class: 'muted' }, 'هر آگهی فقط با هم‌مدل و هم‌تیپ و هم‌سال خودش مقایسه می‌شود (با کارکرد و بدنه)، بعد میانگین وزنی روزها.')),
+    h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, icon('trend', 'sm'), 'رفتار فروشنده‌ها')),
+      tot ? h('div', { class: 'ud-bar', title: `${fa(s.down)} کاهش، ${fa(s.up)} افزایش` },
+        h('span', { class: 'ud-down', style: `width:${(s.down / tot) * 100}%` }), h('span', { class: 'ud-up', style: `width:${(s.up / tot) * 100}%` })) : null,
+      h('p', null, tot ? `${fa(s.down)} نفر قیمت را کم کردند، ${fa(s.up)} نفر زیاد` : 'در این بازه کسی قیمتش را عوض نکرده.'),
+      s.median != null ? h('small', { class: 'muted' }, `تغییر معمول: ${pctFa(s.median)}`) : null),
+    h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, icon('store', 'sm'), 'قیمت صفر (باما)')),
+      h('p', { class: 'big num' }, r.newCars.change == null ? '—' : pctFa(r.newCars.change)),
+      h('small', { class: 'muted' }, r.newCars.change == null ? 'هنوز فهرست قیمت صفرِ دو روز مختلف نداریم.'
+        : `${fa(r.newCars.models)} مدل، از ${new Date(`${r.newCars.first}T12:00:00`).toLocaleDateString('fa-IR', { day: 'numeric', month: 'long' })} تا ${new Date(`${r.newCars.last}T12:00:00`).toLocaleDateString('fa-IR', { day: 'numeric', month: 'long' })}`)));
+
+  const rows = r.models.map((m) => {
+    const md = MARKET_DIR[m.dir];
+    return h('tr', null,
+      h('td', null, h('a', { href: `#/prices?model=${encodeURIComponent(m.key)}` }, m.label)),
+      h('td', null, h('span', { class: `m-pill m-${md.cls}` }, md.icon, ' ', md.text), m.perWeek != null && (m.dir === 'up' || m.dir === 'down') ? h('small', { class: 'num' }, ` ${pctFa(m.perWeek)}`) : null),
+      h('td', { class: 'num' }, fa(m.n)),
+      h('td', { class: 'num' }, m.down + m.up ? `${fa(m.down)} کم، ${fa(m.up)} زیاد` : '—'),
+      h('td', { class: 'num' }, m.newChange == null ? '—' : pctFa(m.newChange)),
+      h('td', { class: 'spark-cell' }, marketSpark(m.points)));
+  });
+  const table = h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, icon('list', 'sm'), 'مدل به مدل')),
+    rows.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'market-table' },
+      h('thead', null, h('tr', null, ['مدل', 'جهت', 'آگهی تازه', 'فروشنده‌ها', 'صفر', 'روند'].map((t) => h('th', null, t)))),
+      h('tbody', null, rows))) : h('p', { class: 'muted' }, 'هنوز هیچ مدلی آگهی تازهٔ کافی ندارد.'),
+    h('small', { class: 'muted' }, '«نامعلوم» یعنی قیمت‌ها روزبه‌روز بالا و پایین می‌روند و جهت روشنی ندارند؛ «داده کم» یعنی هنوز آگهی تازهٔ کافی نیست.'));
+
+  view.replaceChildren(h('div', { class: 'page narrow-ish market-page' },
+    pageHead('تحلیل بازار', 'جهت قیمت‌ها از روی آگهی‌هایی که ربات خوانده؛ هیچ آگهی‌ای دوباره باز نمی‌شود.', seg),
+    hero, summary, signs, table));
+}

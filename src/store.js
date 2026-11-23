@@ -13,6 +13,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const CRM = require('./crm');
 const P = require('./parser');
+const { newCarDay } = require('./market');
 
 const MAX_RUNS = 30;
 const BAMA_PRICES_KEY = '__bama_prices'; // see setBamaPrices
@@ -47,6 +48,7 @@ class Store {
     this.db = { ads: {}, searches: {}, version: 0 };
     try { this.db = { ads: {}, searches: {}, version: 0, ...JSON.parse(fs.readFileSync(this.adsFile, 'utf8')) }; } catch (_) { /* empty */ }
     this.reclassifyAll();
+    this.fillNewCarHistory();
 
     this.backupDir = path.join(dataDir, 'backups');
     fs.mkdirSync(this.backupDir, { recursive: true });
@@ -475,6 +477,36 @@ class Store {
    * Bama's daily new-car prices. Kept as a hidden entry of the searches list, so they reach the
    * online panel the way searches already do (the panel takes them out of the list).
    */
+  /**
+   * The new-car history began in Nov 2026; the days before it are in the daily backups (each
+   * holds that day's Bama list). Filled once, from the backups, for the days it lacks.
+   */
+  fillNewCarHistory() {
+    const entry = this.db.searches[BAMA_PRICES_KEY];
+    const bp = entry && entry.criteria && entry.criteria.bamaPrices;
+    if (!bp) return;
+    const history = { ...(bp.history || {}) };
+    const before = Object.keys(history).length;
+    const dir = path.join(this.dir, 'backups');
+    let files = [];
+    try { files = fs.readdirSync(dir).filter((f) => BACKUP_NAME_RE.test(f)); } catch (_) { /* none */ }
+    for (const f of files) {
+      const day = (f.match(/\d{4}-\d{2}-\d{2}/) || [])[0];
+      if (!day || history[day]) continue;
+      try {
+        const b = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(dir, f))));
+        const s = ((b.db && b.db.searches) || b.searches || {})[BAMA_PRICES_KEY];
+        const old = s && s.criteria && s.criteria.bamaPrices;
+        if (old && !old.partial && old.items && old.items.length >= 400) history[new Date(old.at).toLocaleDateString('en-CA')] = newCarDay(old.items);
+      } catch (_) { /* a broken backup: skip it */ }
+    }
+    if (!bp.partial && bp.items && bp.items.length >= 400) history[new Date(bp.at).toLocaleDateString('en-CA')] = history[new Date(bp.at).toLocaleDateString('en-CA')] || newCarDay(bp.items);
+    if (Object.keys(history).length === before) return;
+    for (const d of Object.keys(history).sort().slice(0, -45)) delete history[d];
+    bp.history = history;
+    this.changes.searches = true;
+  }
+
   setBamaPrices(items) {
     // A read cut short (stopped, or the page ended early) only renews the makes it reached; the
     // other makes keep yesterday's rows, so a partial list never wipes the full one.
@@ -484,7 +516,11 @@ class Store {
     // cut short: read again at the next Bama search (not «done for today»)
     const partial = oldItems.length > 0 && items.length < oldItems.length * 0.8;
     items = [...items, ...oldItems.filter((r) => !seen.has(r.make))];
-    this.db.searches[BAMA_PRICES_KEY] = { tokens: [], createdAt: Date.now(), criteria: { hidden: true, bamaPrices: { at: Date.now(), items, partial } } };
+    // one number a model a day, for «تحلیل بازار» (market.js): the last 45 days
+    const history = { ...((old && old.criteria && old.criteria.bamaPrices && old.criteria.bamaPrices.history) || {}) };
+    if (!partial) history[new Date().toLocaleDateString('en-CA')] = newCarDay(items);
+    for (const d of Object.keys(history).sort().slice(0, -45)) delete history[d];
+    this.db.searches[BAMA_PRICES_KEY] = { tokens: [], createdAt: Date.now(), criteria: { hidden: true, bamaPrices: { at: Date.now(), items, partial, history } } };
     this.changes.searches = true;
     this.bump();
     this.scheduleFlush();
