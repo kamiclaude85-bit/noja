@@ -299,3 +299,65 @@ function backup_restore(array $obj): int {
     $pdo->commit();
     return $n;
 }
+
+// ---------- the daily story (built on the PC, sent here by the bot; kept 7 days) ----------
+function story_dir(): string {
+    $d = RADYAB_ROOT . '/data/stories';
+    if (!is_dir($d)) @mkdir($d, 0750, true);
+    return $d;
+}
+
+/** Only «YYYY-MM-DD» days and «story.mp4» / «frame-N.png» files: nothing outside the folder. */
+function story_valid(string $day, string $name): bool {
+    return (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) && (bool) preg_match('/^(story\.mp4|frame-\d{1,2}\.png)$/', $name);
+}
+
+/** Keeps the newest $keep days. */
+function story_prune(int $keep): void {
+    $days = array_values(array_filter(scandir(story_dir()) ?: [], fn ($d) => (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)));
+    rsort($days);
+    foreach (array_slice($days, $keep) as $d) {
+        $dir = story_dir() . '/' . $d;
+        foreach (glob("$dir/*") ?: [] as $f) @unlink($f);
+        @rmdir($dir);
+    }
+}
+
+/** Same shape as the PC's /api/story (src/story.js), marked `host`. */
+function story_info(): array {
+    $days = array_values(array_filter(scandir(story_dir()) ?: [], fn ($d) => (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)));
+    rsort($days);
+    $out = [];
+    foreach (array_slice($days, 0, 7) as $d) {
+        $files = scandir(story_dir() . '/' . $d) ?: [];
+        $frames = array_values(array_filter($files, fn ($f) => (bool) preg_match('/^frame-\d+\.png$/', $f)));
+        usort($frames, fn ($a, $b) => (int) preg_replace('/\D/', '', $a) <=> (int) preg_replace('/\D/', '', $b));
+        $out[] = ['day' => $d, 'video' => in_array('story.mp4', $files, true), 'frames' => $frames];
+    }
+    return ['enabled' => true, 'host' => true, 'busy' => false, 'lastError' => '', 'today' => date('Y-m-d'), 'days' => $out];
+}
+
+/** Sends a story file; videos answer byte ranges (phones play only so). */
+function story_send(string $file, ?string $download): void {
+    if (!is_file($file)) json_out(404, ['error' => 'not found']);
+    $size = filesize($file);
+    header('Content-Type: ' . (substr($file, -4) === '.mp4' ? 'video/mp4' : 'image/png'));
+    header('Cache-Control: private, max-age=3600');
+    header('Accept-Ranges: bytes');
+    if ($download) header('Content-Disposition: attachment; filename="' . $download . '"');
+    $from = 0; $to = $size - 1;
+    if (!$download && preg_match('/^bytes=(\d*)-(\d*)$/', (string) ($_SERVER['HTTP_RANGE'] ?? ''), $r)) {
+        if ($r[1] === '' && $r[2] !== '') { $from = max(0, $size - (int) $r[2]); }
+        else { $from = (int) $r[1]; if ($r[2] !== '') $to = min($to, (int) $r[2]); }
+        if ($from > $to || $from >= $size) { header("Content-Range: bytes */$size"); http_response_code(416); exit; }
+        http_response_code(206);
+        header("Content-Range: bytes $from-$to/$size");
+    }
+    header('Content-Length: ' . ($to - $from + 1));
+    $fh = fopen($file, 'rb');
+    fseek($fh, $from);
+    $left = $to - $from + 1;
+    while ($left > 0 && !feof($fh)) { $chunk = fread($fh, min(65536, $left)); echo $chunk; $left -= strlen($chunk); }
+    fclose($fh);
+    exit;
+}

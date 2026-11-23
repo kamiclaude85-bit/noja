@@ -1417,9 +1417,9 @@ async function drawStory(box) {
     box.replaceChildren(
       h('section', { class: 'card' },
         h('div', { class: 'card-h' }, h('h2', null, icon('image', 'sm'), 'استوری روزانهٔ اینستاگرام'),
-          h('div', { class: 'card-actions' }, make)),
-        h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'هر روز یک ویدیوی عمودی از قیمت چند ماشین پرطرفدار، با عکس کارخانه و قیمت معمول بازار، روی همین کامپیوتر ساخته می‌شود.'),
-        h('label', { class: 'field-inline' }, 'هر روز از', hour),
+          s.host ? null : h('div', { class: 'card-actions' }, make)),
+        h('p', { class: 'muted', style: 'margin:0 0 12px' }, `هر روز یک ویدیوی عمودی از قیمت چند ماشین پرطرفدار، با عکس کارخانه و قیمت معمول بازار، روی کامپیوتر ربات ساخته می‌شود${s.host ? ' و چند دقیقه بعد اینجا می‌آید' : ' و به پنل آنلاین هم فرستاده می‌شود'}.`),
+        s.host ? null : h('label', { class: 'field-inline' }, 'هر روز از', hour),
         s.lastError ? h('div', { class: 'crm-alert' }, icon('alert'), `ساخت آخرین استوری ناموفق بود: ${s.lastError}`) : null),
       latest ? h('section', { class: 'card story-day' },
         h('div', { class: 'card-h' }, h('h2', null, latest.day === s.today ? 'امروز' : dayFa(latest.day)),

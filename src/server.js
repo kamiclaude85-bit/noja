@@ -215,7 +215,7 @@ function createServer({ scanner, store, context, notifier, cloud, story = null, 
       if (p === '/api/story' && req.method === 'POST' && story) {
         const b = await readBody(req);
         if (b.hour != null) story.setHour(b.hour);
-        if (b.make) { if (story.busy) return send(res, 409, { error: 'استوری در حال ساخته شدن است.' }); story.make(true); }
+        if (b.make) { if (story.busy) return send(res, 409, { error: 'استوری در حال ساخته شدن است.' }); story.make(true).then((built) => built && story.upload()).catch(() => {}); }
         return send(res, 200, story.info());
       }
       let sm = p.match(/^\/api\/story\/(\d{4}-\d{2}-\d{2})\/([\w.-]+)$/);

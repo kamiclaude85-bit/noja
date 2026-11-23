@@ -112,6 +112,7 @@ async function startApp(opts = {}) {
   if (cloud.enabled) cloud.sync().catch(() => {});
   // the daily story: only for the real data folder (not for tests)
   const story = new Story({ root: ROOT, dataDir, log, enabled: dataDir === path.join(ROOT, 'data') });
+  story.cloud = cloud; // each day's story also goes to the online panel
   const server = createServer({ scanner, store, context, notifier, cloud, story, quit: opts.onQuit });
   const port = await listen(server, opts.port || 4777);
   const panelUrl = `http://127.0.0.1:${port}/`;

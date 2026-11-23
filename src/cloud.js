@@ -47,6 +47,18 @@ function postJson(url, { headers = {}, body = '', timeout = 60000 } = {}) {
 }
 
 class Cloud {
+  /** Sends one file of the daily story to the online panel (see host /api/bot/story). */
+  async uploadStoryFile(day, name, buf) {
+    if (!this.enabled) return false;
+    const url = `${this.cfg.url}api/bot/story?${new URLSearchParams({ day, name })}`;
+    const headers = { 'content-type': 'application/octet-stream', 'x-radyab-key': this.cfg.key };
+    const res = this.fetch
+      ? await this.fetch(url, { method: 'POST', headers, body: buf, signal: AbortSignal.timeout(120000) })
+      : await postJson(url, { headers, body: buf, timeout: 120000 });
+    if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.error || `پاسخ پنل: ${res.status}`); }
+    return true;
+  }
+
   constructor({ store, scanner, context, dataDir, log = () => {}, fetchImpl }) {
     this.store = store;
     this.scanner = scanner;

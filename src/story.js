@@ -33,7 +33,9 @@ class Story {
   setHour(hour) {
     const h = Math.round(Number(hour));
     if (!(h >= 0 && h <= 23)) throw new Error('ساعت نامعتبر است.');
-    fs.writeFileSync(this.settingsFile, JSON.stringify({ hour: h }));
+    let s = {};
+    try { s = JSON.parse(fs.readFileSync(this.settingsFile, 'utf8')); } catch (_) { /* new */ }
+    fs.writeFileSync(this.settingsFile, JSON.stringify({ ...s, hour: h }));
     return h;
   }
 
@@ -55,10 +57,54 @@ class Story {
     });
   }
 
-  /** Time for today's? (its hour has come and it is not built yet) */
+  /** Time for today's? (its hour has come and it is not built yet) Then on to the online panel. */
   due() {
+    this.upload().catch(() => {}); // a day built earlier and not sent yet (no internet then)
     if (new Date().getHours() < this.hour) return;
-    this.make(false).catch(() => {});
+    this.make(false).then((built) => { if (built) this.upload().catch(() => {}); }).catch(() => {});
+  }
+
+  // ---------- sending to the online panel (so it can be seen on the phone) ----------
+  get sent() {
+    try { return JSON.parse(fs.readFileSync(this.settingsFile, 'utf8')).sent || {}; } catch (_) { return {}; }
+  }
+
+  setSent(sent) {
+    let s = {};
+    try { s = JSON.parse(fs.readFileSync(this.settingsFile, 'utf8')); } catch (_) { /* new */ }
+    fs.writeFileSync(this.settingsFile, JSON.stringify({ ...s, sent }));
+  }
+
+  /**
+   * Sends the days of the last week not sent yet (or built again since) to the online panel, one
+   * file after another. `cloud`: the bot's Cloud (set by app.js); nothing when not connected.
+   */
+  async upload() {
+    const cloud = this.cloud;
+    if (!this.enabled || this.uploading || !cloud || !cloud.enabled) return 0;
+    this.uploading = true;
+    let n = 0;
+    try {
+      const sent = this.sent;
+      for (const d of this.info(7).days) {
+        const dir = path.join(this.dir, d.day);
+        const files = [...d.frames, ...(d.video ? ['story.mp4'] : [])];
+        if (!d.video) continue; // still being built
+        // built again since it was sent: its video is newer
+        const stamp = Math.round(fs.statSync(path.join(dir, 'story.mp4')).mtimeMs);
+        if (sent[d.day] === stamp) continue;
+        for (const f of files) { await cloud.uploadStoryFile(d.day, f, fs.readFileSync(path.join(dir, f))); n++; }
+        sent[d.day] = stamp;
+        for (const k of Object.keys(sent)) if (!this.info(7).days.some((x) => x.day === k)) delete sent[k];
+        this.setSent(sent);
+      }
+    } catch (e) {
+      this.log(`story upload: ${e.message}`);
+    } finally {
+      this.uploading = false;
+    }
+    if (n) this.log(`story: ${n} file(s) sent to the online panel`);
+    return n;
   }
 
   /** The recent days: [{ day, video, frames: ['frame-1.png', …] }], newest first. */

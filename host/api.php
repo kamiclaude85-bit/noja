@@ -24,6 +24,23 @@ try {
         json_out(200, bot_sync(body_json()));
     }
 
+    // The daily story, built on the PC: the bot sends each file here after building it (raw body),
+    // so it can be watched and downloaded from the phone. The last 7 days are kept.
+    if ($path === '/bot/story' && $method === 'POST') {
+        require_bot();
+        $day = (string) ($_GET['day'] ?? '');
+        $name = (string) ($_GET['name'] ?? '');
+        if (!story_valid($day, $name)) json_out(400, ['error' => 'نام فایل نامعتبر است.']);
+        $data = file_get_contents('php://input', false, null, 0, 20 * 1024 * 1024 + 1);
+        if ($data === false || $data === '' || strlen($data) > 20 * 1024 * 1024) json_out(400, ['error' => 'فایل خالی یا خیلی بزرگ است.']);
+        $dir = story_dir() . '/' . $day;
+        if (!is_dir($dir)) mkdir($dir, 0755, true);
+        file_put_contents("$dir/$name.tmp", $data);
+        rename("$dir/$name.tmp", "$dir/$name");
+        story_prune(7);
+        json_out(200, ['ok' => true, 'size' => strlen($data)]);
+    }
+
     // ---------- sign-in ----------
     if ($path === '/session') {
         session_start_safe();
@@ -167,6 +184,13 @@ try {
     if ($path === '/settings/notify' && $method === 'POST') json_out(200, notify_update(body_json(100000)));
     if ($path === '/notify/find-chat' && $method === 'POST') json_out(200, notify_find_chat());
     if ($path === '/notify/test' && $method === 'POST') { notify_test(); json_out(200, ['ok' => true]); }
+
+    // ---------- the daily story (sent by the bot, see /bot/story) ----------
+    if ($path === '/story' && $method === 'GET') json_out(200, story_info());
+    if (preg_match('#^/story/(\d{4}-\d{2}-\d{2})/([\w.-]+)$#', $path, $m) && $method === 'GET') {
+        if (!story_valid($m[1], $m[2])) json_out(404, ['error' => 'not found']);
+        story_send(story_dir() . "/{$m[1]}/{$m[2]}", !empty($_GET['download']) ? "radyab-{$m[1]}-{$m[2]}" : null);
+    }
 
     // ---------- backups ----------
     if ($path === '/backups' && $method === 'GET') json_out(200, ['backups' => backups_list()]);

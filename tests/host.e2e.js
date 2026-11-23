@@ -87,7 +87,7 @@ async function main() {
 
     const started = [];
     const actions = [];
-    const scanner = { busy: false, current: null, start: (c) => { started.push(c); return { id: 'x' }; } };
+    const scanner = { busy: false, current: null, runs: [], runById: () => null, free() { return !this.busy; }, control(id, a) { actions.push(a); return true; }, start: (c) => { started.push(c); return { id: 'x' }; } };
     for (const a of ['stop', 'cancel', 'pause', 'resume', 'continue']) scanner[a] = () => actions.push(a);
     const cloud = new Cloud({ store, scanner, dataDir });
 
@@ -206,6 +206,27 @@ async function main() {
     await cloud.sync();
     assert.equal(cloud.events.length, 0, 'messages handed over');
 
+    // ---- the daily story goes up from the PC and plays on the phone ----
+    const { Story } = require('../src/story');
+    const storyRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'radyab-story-'));
+    const sday = path.join(storyRoot, 'media', 'stories', '2026-11-20');
+    fs.mkdirSync(sday, { recursive: true });
+    const video = Buffer.alloc(300000, 7);
+    fs.writeFileSync(path.join(sday, 'story.mp4'), video);
+    fs.writeFileSync(path.join(sday, 'frame-1.png'), Buffer.from('png1'));
+    const story = new Story({ root: storyRoot, dataDir });
+    story.cloud = cloud;
+    assert.equal(await story.upload(), 2, 'video and frame sent');
+    assert.equal(await story.upload(), 0, 'not sent twice');
+    const si = await api('/api/story');
+    assert.equal(si.host, true);
+    assert.deepEqual(si.days[0], { day: '2026-11-20', video: true, frames: ['frame-1.png'] });
+    const part = await fetch(`${BASE}api/story/2026-11-20/story.mp4`, { headers: { cookie, range: 'bytes=100-199' } });
+    assert.equal(part.status, 206, 'the video answers byte ranges (phones)');
+    assert.equal((await part.arrayBuffer()).byteLength, 100);
+    assert.equal((await fetch(`${BASE}api/story/2026-11-20/story.mp4`)).status, 401, 'needs sign-in');
+    assert.equal((await fetch(`${BASE}api/bot/story?day=2026-11-20&name=../config.php`, { method: 'POST', headers: { 'x-radyab-key': key }, body: 'x' })).status, 400, 'no other files');
+
     // ---- backups ----
     const b = await api('/api/backups', { method: 'POST' });
     assert.match(b.name, /^radyab-\d{4}-\d{2}-\d{2}/);
@@ -233,10 +254,12 @@ async function main() {
     // Not while that very search is running.
     scanner.busy = true;
     scanner.current = { id: 'run_tiba', status: 'reading', criteria: tiba, posts: {}, items: [] };
+    scanner.runs = [scanner.current]; // the pool of site bots (pool.js) lists its running searches
     await cloud.sync();
     await assert.rejects(api('/api/search-delete', { method: 'POST', body: { key: tibaKey } }), /409/);
     scanner.busy = false;
     scanner.current = null;
+    scanner.runs = [];
     // Deleted on the PC: gone from the online panel too (search, its own ads, its run).
     assert.deepEqual(store.deleteSearch(tibaKey, searchKey), { removedAds: 2, keptAds: 1, removedRuns: 1 });
     await cloud.sync();
@@ -253,10 +276,10 @@ async function main() {
     assert.ok(del.keptAds >= 2 && del.removedAds >= 20, JSON.stringify(del));
     ads = await api('/api/ads');
     assert.equal(ads.ads.length, del.keptAds + 1);
-    assert.equal(ads.searches.length, 0);
+    assert.equal(ads.searches.filter((s) => !(s.criteria && s.criteria.hidden)).length, 0); // hidden entries (caps…) stay
     await cloud.sync();
     await cloud.sync();
-    assert.deepEqual(Object.keys(store.db.searches), [], 'the bot deleted it too');
+    assert.deepEqual(Object.keys(store.db.searches).filter((k) => !k.startsWith('__')), [], 'the bot deleted it too');
     assert.equal(Object.keys(store.db.ads).length, del.keptAds + 1, 'same ads left on the PC');
     assert.equal((await api('/api/ads')).ads.length, del.keptAds + 1, 'and nothing came back');
     await assert.rejects(api('/api/search-delete', { method: 'POST', body: { key: 'nope' } }), /404/);
