@@ -410,10 +410,23 @@
   /** Which car model an ad is: { key, label, trim }. Uses Divar's breadcrumbs when read, else «برند و مدل». */
   // Models whose second word is a different vehicle (پیکان وانت / پیکان سواری).
   const WITH_BODY = ['پیکان'];
+  // The same name gives the same model: pricing asks this for every ad many times over (each
+  // market is built again for each ad), so the answer is kept by the ad's name.
+  const modelCache = new Map();
   function modelOf(post) {
+    const raw = String(post.brand || (post.make ? `${post.make} ${post.model || ''} ${post.trim || ''}` : ''));
+    let m = modelCache.get(raw);
+    if (!m) {
+      if (modelCache.size > 20000) modelCache.clear();
+      m = modelOfName(raw);
+      modelCache.set(raw, m);
+    }
+    return { ...m };
+  }
+  function modelOfName(raw) {
     // «برند و مدل» is the most consistent source (Divar's breadcrumbs sometimes skip a level:
     // «شاهین › G», «کیا › نسل دوم»); breadcrumbs are used only when it is missing.
-    const brand = String(post.brand || (post.make ? `${post.make} ${post.model || ''} ${post.trim || ''}` : ''))
+    const brand = raw
       // a link's text read along with the name: «… بنزینیآگهی‌های بیشتر برای سمند …»
       .replace(/آگهی(?:‌|\s)?های بیشتر برای.*$/, '')
       .replace(/\s+/g, ' ').trim();

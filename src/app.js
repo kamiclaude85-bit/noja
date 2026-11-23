@@ -120,6 +120,27 @@ async function startApp(opts = {}) {
     context.on('page', (p) => { hideWindow(p).catch(() => {}); });
     for (const p of context.pages()) hideWindow(p).catch(() => {});
   }
+  // After 10 minutes with no search, the bot's Chrome lets go of the sites' pages (they held
+  // ~2.5 GB while doing nothing): every tab but one is closed and that one goes blank. The next
+  // search opens its own tab as always; signing in to the sites is kept (it is in the profile).
+  if (!opts.context) {
+    const IDLE_MS = opts.idleTrimMs || Number(process.env.NOJA_IDLE_TRIM_MS) || 10 * 60 * 1000;
+    let lastBusy = Date.now();
+    let trimmed = false;
+    const trim = async () => {
+      if (scanner.busy || (cloud && cloud.pending.length)) { lastBusy = Date.now(); trimmed = false; return; }
+      // a sign-in window opened from the panel: left alone for half an hour
+      if (context.radyabHoldUntil && Date.now() < context.radyabHoldUntil) return;
+      if (trimmed || Date.now() - lastBusy < IDLE_MS) return;
+      trimmed = true;
+      const pages = context.pages();
+      for (const p of pages.slice(1)) await p.close().catch(() => {});
+      if (pages[0]) await pages[0].goto('about:blank').catch(() => {});
+    };
+    const trimTimer = setInterval(() => { trim().catch(log); }, 60 * 1000);
+    trimTimer.unref();
+  }
+
   // The panel opens in your own browser (http://127.0.0.1:4777), not in the bot's Chrome.
   if (opts.openPanel === true) {
     const [first] = context.pages();

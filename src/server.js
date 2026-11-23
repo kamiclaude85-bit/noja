@@ -202,6 +202,7 @@ function createServer({ scanner, store, context, notifier, cloud, quit }) {
       }
       if (p === '/api/login' && req.method === 'POST') {
         const page = await context.newPage();
+        context.radyabHoldUntil = Date.now() + 30 * 60 * 1000; // not tidied away while signing in (app.js)
         await page.goto('https://divar.ir/', { waitUntil: 'domcontentloaded' }).catch(() => {});
         // signing in is up to you: the window comes forward (close the tab when done)
         await require('./window').showWindow(page);

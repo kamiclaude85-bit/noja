@@ -114,6 +114,7 @@ const FILTER_MEM = new Map();
 function saveFilters() { FILTER_MEM.set(B.opts.key, { ...B.filters }); }
 function setFilter(patch) {
   Object.assign(B.filters, patch);
+  B.limit = LIST_PAGE;
   saveFilters();
   renderFilters(true);
   renderResults();
@@ -185,7 +186,7 @@ function renderFilters(force) {
 
   const search = h('input', { type: 'search', placeholder: 'جستجو (محله، رنگ، شماره، یادداشت…)', value: B.q, 'aria-label': 'جستجو در آگهی‌ها' });
   let st = null;
-  search.addEventListener('input', () => { clearTimeout(st); st = setTimeout(() => { B.q = search.value.trim(); renderResults(); }, 200); });
+  search.addEventListener('input', () => { clearTimeout(st); st = setTimeout(() => { B.q = search.value.trim(); B.limit = LIST_PAGE; renderResults(); }, 200); });
 
   box.replaceChildren(...[
     h('div', { class: 'filters-head' }, h('b', null, icon('sliders', 'sm'), 'فیلترها'),
@@ -286,6 +287,15 @@ function priceChangeBadge(p) {
     `${formatPrice(Math.abs(diff))} ${diff < 0 ? 'ارزان‌تر شد' : 'گران‌تر شد'}`);
 }
 
+// Only the first ads are drawn (drawing all 1,400 cards took 8 seconds); more come while scrolling.
+const LIST_PAGE = 50;
+let moreObserver = null;
+function showMore() {
+  if (!B || !B.list || (B.limit || LIST_PAGE) >= B.list.length) return;
+  B.limit = (B.limit || LIST_PAGE) + LIST_PAGE;
+  renderResults();
+}
+
 function renderResults() {
   if (!B || !$('#results')) return;
   const list = sortList(B.posts.filter((p) => passes(p, B.filters)));
@@ -305,7 +315,7 @@ function renderResults() {
 
   const sortOpts = [['default', 'جدیدترین در سایت'], ['price-asc', 'ارزان‌ترین'], ['price-desc', 'گران‌ترین'], ['km-asc', 'کم‌کارکردترین'], ['year-desc', 'جدیدترین مدل'], ['published', 'تازه‌ترین انتشار'], ['model-year', 'مدل و سال'],
     ['deal', 'بهترین پیشنهاد'], ['updated', 'آخرین پیگیری'], ['next-call', 'نزدیک‌ترین تماس']];
-  const sortSel = h('select', { 'aria-label': 'مرتب‌سازی', onchange: (e) => { B.sort = e.target.value; prefs.set('noja.sort', B.sort); renderResults(); } },
+  const sortSel = h('select', { 'aria-label': 'مرتب‌سازی', onchange: (e) => { B.sort = e.target.value; B.limit = LIST_PAGE; prefs.set('noja.sort', B.sort); renderResults(); } },
     sortOpts.map(([v, t]) => h('option', { value: v, selected: B.sort === v }, t)));
   const viewBtn = (v, ic, label) => h('button', { type: 'button', 'aria-pressed': String(B.view === v), 'aria-label': label, title: label,
     onclick: () => { B.view = v; prefs.set('noja.view', v); B.rows.clear(); renderResults(); } }, icon(ic));
@@ -322,6 +332,7 @@ function renderResults() {
       h('button', { class: 'btn icon-only', type: 'button', title: 'خروجی اکسل (CSV)', 'aria-label': 'خروجی اکسل', onclick: exportCsv }, icon('download'))));
 
   const box = $('#results');
+  const drawn = list.slice(0, B.limit || LIST_PAGE);
   if (!list.length) {
     if (!B.posts.length && active) box.replaceChildren(skeletons());
     else if (!B.posts.length) box.replaceChildren(h('div', { class: 'empty' }, icon('search'), h('b', null, B.opts.emptyTitle || 'آگهی‌ای نیست'), B.opts.emptyText || ''));
@@ -332,13 +343,13 @@ function renderResults() {
     }
     B.rows.clear();
   } else if (B.view === 'table') {
-    box.replaceChildren(renderTable(list, med));
+    box.replaceChildren(renderTable(drawn, med));
     B.rows.clear();
   } else {
     let ul = $('.list', box);
     if (!ul || $('.skeleton', box) || $('.empty', box)) { ul = h('div', { class: 'list' }); box.replaceChildren(ul); B.rows.clear(); }
     const seen = new Set();
-    list.forEach((p, i) => {
+    drawn.forEach((p, i) => {
       const d = delta(p, med);
       const c = (p._ad && p._ad.crm) || {};
       const sig = `${B.compare.has(p.token)}|${d ? d.text : ''}|${c.updatedAt || 0}|${p._f.sold}|${p._f.callDue}|${p.price}|${p._deal ? `${p._deal.level}${p._deal.discount.toFixed(3)}` : ''}`;
@@ -355,7 +366,7 @@ function renderResults() {
     for (const [token, entry] of B.rows) if (!seen.has(token)) { entry.el.remove(); B.rows.delete(token); }
     // «مدل و سال»: a small heading above the first ad of each model + year.
     let prev = '';
-    list.forEach((p) => {
+    drawn.forEach((p) => {
       const el = B.rows.get(p.token).el;
       const m = P.modelOf(p);
       const key = `${m.key}|${p.year || ''}`;
@@ -363,6 +374,18 @@ function renderResults() {
       else delete el.dataset.group;
       prev = key;
     });
+    let more = $('.more-row', ul);
+    if (drawn.length < list.length) {
+      if (!more) more = h('button', { class: 'btn more-row', type: 'button', onclick: showMore });
+      more.textContent = `نمایش ${fa(Math.min(LIST_PAGE, list.length - drawn.length))} آگهی دیگر (${fa(list.length - drawn.length)} مانده)`;
+      ul.append(more);
+      // while scrolling, the next ones come by themselves
+      if (typeof IntersectionObserver === 'function') {
+        if (moreObserver) moreObserver.disconnect();
+        moreObserver = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) showMore(); }, { rootMargin: '600px' });
+        moreObserver.observe(more);
+      }
+    } else if (more) { more.remove(); if (moreObserver) moreObserver.disconnect(); }
     const sk = $('.skeleton', ul);
     if (active) { if (!sk) ul.append(h('div', { class: 'skeleton', 'aria-hidden': 'true' })); else ul.append(sk); } else if (sk) sk.remove();
   }

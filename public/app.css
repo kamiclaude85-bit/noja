@@ -227,6 +227,7 @@ button { cursor: pointer; }
 
 /* ===== Listing rows ===== */
 .list { display: flex; flex-direction: column; gap: 12px; }
+.more-row { align-self: center; margin: 4px auto 8px; }
 .row {
   position: relative; display: grid; grid-template-columns: 208px minmax(0, 1fr) 190px; gap: 16px;
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 12px;

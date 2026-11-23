@@ -62,15 +62,17 @@
   //     litres («2.0 لیتر»), a word written twice; «5 دنده» / «6 دنده» (the speeds) stay.
   const GEAR_WORD = /^(دنده|دستی|ای|اتوماتیک|اتومات|cvt|dct|at|mt|automatic|manual)$/;
   const FILLER = /^(تیپ|بنزینی|بنزین|لیتر)$/;
-  function gearOf(s) {
+  // Pure on their text and asked again and again while pricing: kept by text.
+  const memo = (fn) => { const c = new Map(); return (s) => { const k = s == null ? '' : String(s); let v = c.get(k); if (v === undefined) { if (c.size > 20000) c.clear(); v = fn(k); c.set(k, v); } return v; }; };
+  const gearOf = memo((s) => {
     const t = P.normalizeText(s || '').toLowerCase();
     return /اتومات|automatic|cvt|dct|(^| )at( |$)/.test(t) ? 'auto' : /دنده|دستی|manual|(^| )mt( |$)/.test(t) ? 'manual' : '';
-  }
-  function trimWords(trim) {
+  });
+  const trimWords = memo((trim) => {
     let s = P.normalizeText(trim).toLowerCase().replace(/[()«»"'،,]/g, ' ');
     s = s.replace(/(\d)\s*دنده/g, ' $1speed ').replace(/\d+(\.\d+)?\s*لیتر/g, ' ');
     return [...new Set(s.split(' ').filter((w) => w && !GEAR_WORD.test(w) && !FILLER.test(w)))].sort().join(' ');
-  }
+  });
   // The site's catalog name says the gearbox best («G CVT», «اتوماتیک TU5P»: sellers sometimes pick
   // the wrong one in the gearbox box); then the gearbox box; then what most ads of the trim have.
   function trimKey(trim, gearbox = '', usual = '') {
@@ -80,6 +82,7 @@
   // ads with no gearbox at all (Khodro45): the gearbox most ads of the same model and trim have
   const usualGear = new Map();
   function learnGears(posts) {
+    kindCache.clear();
     const count = new Map();
     for (const p of posts || []) {
       const m = P.modelOf(p);
@@ -99,10 +102,17 @@
   };
 
   /** Gearbox and engine of an ad (or of a new-car row): { gear: 'auto' | 'manual' | '', turbo }. */
+  const kindCache = new Map();
   function kindOf(p) {
+    const ck = `${p.brand || ''}|${p.make || ''}|${p.model || ''}|${p.trim || ''}|${p.title || ''}|${p.gearbox || ''}`;
+    const hit = kindCache.get(ck);
+    if (hit) return hit;
     const m = P.modelOf(p);
     const t = P.normalizeText(`${m.trim} ${p.title || ''}`).toLowerCase();
-    return { gear: gearOf(m.trim) || gearOf(p.gearbox) || usualGear.get(`${m.key}|${trimWords(m.trim)}`) || '', turbo: /توربو|turbo|(^| )tc( |$)/.test(t) };
+    if (kindCache.size > 20000) kindCache.clear();
+    const k = { gear: gearOf(m.trim) || gearOf(p.gearbox) || usualGear.get(`${m.key}|${trimWords(m.trim)}`) || '', turbo: /توربو|turbo|(^| )tc( |$)/.test(t) };
+    kindCache.set(ck, k);
+    return k;
   }
   /** Same gearbox (when both are known) and the same engine (turbo or not): comparable trims. */
   const sameKind = (a, b) => {
