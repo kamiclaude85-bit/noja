@@ -368,3 +368,9 @@ test('audit Nov 2026: buy-ads, trim mix-ups and far-too-cheap ads are not specia
   assert.equal(d.get('frame').body.level, 'accident', 'damage to the frame is an accident');
   assert.equal(d.get('fine').level, 'hot', 'a well-described clean car far under the price stays an offer');
 });
+
+test('«میخوام» is not «وام»: not an installment ad', () => {
+  const { isInstallment } = require('../src/deals');
+  assert.equal(isInstallment({ description: 'وقت تعمیرات رو ندارم میخوام همینجوری رد کنم بره' }), false);
+  assert.equal(isInstallment({ description: 'امکان وام بانکی' }), true);
+});

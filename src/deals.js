@@ -27,7 +27,8 @@
   const STRICT_MIN = 0.15; // from 15% under, an ad must say enough about itself to be a special offer
   const GUIDE_MIN = 3; // fewer comparable ads: no numbers
   const GUIDE_SURE = 5; // fewer: «کم‌اطمینان»
-  const INSTALLMENT_RE = /پیش\s?پرداخت|اقساط|قسطی|وام|لیزینگ|بیعانه|ضامن|شرایطی|چک\s?(صیادی|ماهانه)/;
+  // «وام» as a word of its own: «میخوام» («I want») is not a loan
+  const INSTALLMENT_RE = /پیش\s?پرداخت|اقساط|قسطی|(?<![؀-ۿ])وام(?![؀-ۿ])|لیزینگ|بیعانه|ضامن|شرایطی|چک\s?(صیادی|ماهانه)/;
   const HAVALEH_RE = /حواله/;
 
   /** A price that can be compared: there is one, and it is not a made-up one («۱٬۰۰۰ تومان»). */
