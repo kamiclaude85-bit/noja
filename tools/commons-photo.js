@@ -60,8 +60,13 @@ async function commonsPhoto(modelLabel) {
   for (const p of Object.values((j.query && j.query.pages) || {})) {
     const ii = p.imageinfo && p.imageinfo[0];
     if (!ii || !/jpeg/.test(ii.mime)) continue;
-    const lic = String(((ii.extmetadata || {}).LicenseShortName || {}).value || '');
-    if (!/public domain|cc0|pd/i.test(lic)) continue; // only free to use with no credit
+    const meta = ii.extmetadata || {};
+    const lic = String((meta.LicenseShortName || {}).value || '').trim();
+    // public domain first; else CC BY / CC BY-SA, which only ask for the photographer's name on
+    // the post (make-story prints it on the frame); nothing with «NC» / «ND»
+    const free = /public domain|cc0|^pd/i.test(lic);
+    if (!free && !/^cc by(-sa)? [\d.]+$/i.test(lic)) continue;
+    const artist = String((meta.Artist || {}).value || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
     const title = p.title.replace(/^File:/, '');
     const t = title.toLowerCase().replace(/[_-]+/g, ' ');
     if (SKIP.test(t)) continue;
@@ -70,24 +75,53 @@ async function commonsPhoto(modelLabel) {
     const ratio = ii.width / ii.height;
     if (ii.width < 1000 || ratio < 1.2 || ratio > 2.2) continue;
     // more of the model's words, a «front» shot, a bigger photo
-    const score = hits * 10 + (/front|vorne|frontal/.test(t) ? 5 : 0) + Math.min(ii.width, 3000) / 1000;
-    cands.push({ title, url: ii.thumburl || ii.url, score });
+    const score = (free ? 100 : 0) + hits * 10 + (/front|vorne|frontal/.test(t) ? 5 : 0) + Math.min(ii.width, 3000) / 1000;
+    cands.push({ title, url: ii.thumburl || ii.url, small: ii.width <= 1600, score, credit: free ? '' : `${artist || 'Wikimedia Commons'} / ${lic.toUpperCase()}` });
   }
   cands.sort((a, b) => b.score - a.score);
-  const best = cands[0];
-  if (!best) return null;
-  const r = await fetch(best.url, { headers: { 'user-agent': UA } });
-  if (!r.ok) throw new Error(`download ${r.status}: ${best.title}`);
+  if (!cands.length) return null;
+  // Wikimedia answers «429 too many» to some downloads (mostly full-size files): wait once as it
+  // asks (or 10 s), then go on to the next best photo; three tries at most
+  let best = null;
+  let r = null;
+  for (const c of cands.slice(0, 3)) {
+    // a photo smaller than 1600 px has no 1600 px copy, and its full-size file is often refused:
+    // its 960 px copy instead (one of Wikimedia's ready sizes)
+    if (c.small) {
+      const t = await api({ action: 'query', titles: `File:${c.title}`, prop: 'imageinfo', iiprop: 'url', iiurlwidth: '960' }).catch(() => null);
+      const ti = t && Object.values((t.query && t.query.pages) || {})[0];
+      if (ti && ti.imageinfo && ti.imageinfo[0].thumburl) c.url = ti.imageinfo[0].thumburl;
+    }
+    r = await fetch(c.url, { headers: { 'user-agent': UA } });
+    if (r.status === 429) {
+      await new Promise((ok) => setTimeout(ok, Math.min(60, Number(r.headers.get('retry-after')) || 10) * 1000));
+      r = await fetch(c.url, { headers: { 'user-agent': UA } });
+    }
+    if (r.ok) { best = c; break; }
+  }
+  if (!best) throw new Error(`download ${r.status}: ${cands[0].title}`);
   fs.mkdirSync(CARS_DIR, { recursive: true });
   const file = path.join(CARS_DIR, `${modelLabel}.jpg`);
   fs.writeFileSync(file, Buffer.from(await r.arrayBuffer()));
   fs.appendFileSync(path.join(CARS_DIR, 'sources.txt'),
-    `${modelLabel}.jpg — Wikimedia Commons «${best.title}», public domain (found by the bot, check before posting)\nhttps://commons.wikimedia.org/wiki/File:${encodeURIComponent(best.title.replace(/ /g, '_'))}\n`);
-  return { file, title: best.title, url: best.url };
+    `${modelLabel}.jpg — Wikimedia Commons «${best.title}», ${best.credit || 'public domain'} (found by the bot, check before posting)\nhttps://commons.wikimedia.org/wiki/File:${encodeURIComponent(best.title.replace(/ /g, '_'))}\n`);
+  setCredit(`${modelLabel}.jpg`, best.credit);
+  return { file, title: best.title, url: best.url, credit: best.credit };
 }
 
-module.exports = { commonsPhoto, englishName };
+// Photos that need their photographer named: media/cars/credits.json { "<file>": "name / CC BY-SA 4.0" }
+const CREDITS = path.join(CARS_DIR, 'credits.json');
+function credits() { try { return JSON.parse(fs.readFileSync(CREDITS, 'utf8')); } catch (_) { return {}; } }
+function setCredit(file, credit) {
+  const c = credits();
+  if (credit) c[file] = credit; else delete c[file];
+  fs.writeFileSync(CREDITS, JSON.stringify(c, null, 2));
+}
+/** The credit to print for a photo file, or ''. */
+function creditFor(file) { return credits()[path.basename(file)] || ''; }
+
+module.exports = { commonsPhoto, englishName, creditFor, setCredit };
 
 if (require.main === module) {
-  commonsPhoto(process.argv[2] || '').then((r) => console.log(r || 'no public-domain photo found')).catch((e) => { console.error(e.message); process.exit(1); });
+  commonsPhoto(process.argv[2] || '').then((r) => console.log(r || 'no free photo found')).catch((e) => { console.error(e.message); process.exit(1); });
 }

@@ -1,7 +1,9 @@
 /*
- * Instagram story / reel sample: «today's price of a new car vs a used one» for a few Iran Khodro
- * and Saipa models, from the bot's own ads (used: the usual market price of the trim and year) and
- * Bama's daily new-car list (market price of the newest year, same gearbox and engine).
+ * Instagram story: «today's price of a new car vs a used one», from the bot's own ads (used: the
+ * usual market price of the trim and year) and Bama's daily new-car list (market price of the
+ * newest year, same gearbox and engine).
+ * Which cars: the most advertised ones (their prices are the surest and their market the liveliest),
+ * a different few each day — the top 12 take turns, 5 a day, so two days in a row do not repeat.
  *
  * Output (media/stories/<day>/): frame-1.png … one 1080×1920 image per car, and story.mp4 where
  * each car's bars grow and then hold (about 3.5 s a car).
@@ -19,21 +21,103 @@ const { chromium } = require('playwright-core');
 const P = require('../src/parser');
 const D = require('../src/deals');
 const { cutPhoto } = require('./cut-photo');
-const { commonsPhoto } = require('./commons-photo');
+const { commonsPhoto, creditFor } = require('./commons-photo');
 
 const ROOT = path.join(__dirname, '..');
 const DATA = path.join(ROOT, 'data');
 
-// the cars of the story: name on the frame, how the ads write it, model year, maker. The photo is
-// found by the model's name in media/cars (see photoFor).
-const CARS = [
-  { name: 'دنا پلاس توربو اتوماتیک', maker: 'ایران‌خودرو', brand: 'دنا پلاس EF7 اتوماتیک توربو آپشنال', gearbox: 'اتوماتیک', year: 1403 },
-  { name: 'پژو ۲۰۷ دنده‌ای', maker: 'ایران‌خودرو', brand: 'پژو 207i دنده‌ای TU5', gearbox: 'دنده‌ای', year: 1402 },
-  { name: 'شاهین G', maker: 'سایپا', brand: 'شاهین G', gearbox: 'دنده‌ای', year: 1401 },
-  { name: 'ساینا S', maker: 'سایپا', brand: 'ساینا دنده‌ای S', gearbox: 'دنده‌ای', year: 1404 },
-  { name: 'رانا پلاس', maker: 'ایران‌خودرو', brand: 'رانا پلاس TU5P', gearbox: 'دنده‌ای', year: 1402 },
-  { name: 'سمند سورن پلاس', maker: 'ایران‌خودرو', brand: 'سمند سورن پلاس XU7P بنزینی', gearbox: 'دنده‌ای', year: 1401 },
-];
+// ---------- which cars today ----------
+// (until Nov 2026 the story had a fixed list of six cars; now it picks them from the ads)
+const POOL = 12; // the most advertised cars that take turns
+const PER_DAY = 5;
+const MIN_ADS = 8; // fewer ads of a model, trim and year: its usual price is not sure enough to post
+
+// The maker under the name. Divar's catalog files Iran Khodro and Saipa cars under the model
+// («دنا», «شاهین»), so these two go by the model's first word; others by the catalog's brand.
+const IKCO = /^(دنا|پژو|سمند|رانا|سورن|تارا|ری|هایما)$/;
+const SAIPA = /^(شاهین|ساینا|کوییک|سایپا|پراید|تیبا|اطلس|سهند|زامیاد)$/;
+let CATALOG = null;
+function makerOf(modelKey) {
+  const first = modelKey.split(' ')[0];
+  if (IKCO.test(first)) return 'ایران‌خودرو';
+  if (SAIPA.test(first)) return first === 'زامیاد' ? 'زامیاد' : 'سایپا';
+  if (!CATALOG) { try { CATALOG = JSON.parse(fs.readFileSync(path.join(ROOT, 'public', 'divar-models.json'), 'utf8')); } catch (_) { CATALOG = { brands: [] }; } }
+  for (const b of CATALOG.brands || []) {
+    for (const m of b.models || []) {
+      const k = P.normalizeText(m.fa);
+      if (k === modelKey || modelKey.startsWith(`${k} `) || k.startsWith(`${modelKey} `)) return P.normalizeText(b.fa) === first ? '' : b.fa;
+    }
+  }
+  return '';
+}
+
+/** A short name for the frame: the model and its trim, without the engine size and filler words. */
+function frameName(label, trim) {
+  const words = String(trim || '').split(/\s+/).filter((w) => w && !/^\d+(\.\d+)?$|^لیتر$|^بنزینی$/.test(w));
+  let name = label;
+  for (const w of words) { if (`${name} ${w}`.length > 30) break; name += ` ${w}`; }
+  return name;
+}
+
+/**
+ * Every car the story may show: each model + trim + year with MIN_ADS+ ads (with today's new price
+ * when Bama has it), one per model family (its most advertised trim and year).
+ * A car no longer made (no new price) is compared with another model year of the same trim
+ * (`other`), so every frame has its two bars.
+ */
+function candidates({ posts, newItems }) {
+  const byToken = new Map(posts.map((p) => [p.token, p]));
+  const best = new Map();
+  const guide = D.priceGuide(posts);
+  for (const g of guide) {
+    if (!g.enough || g.n < MIN_ADS) continue;
+    const ref = byToken.get(g.tokens[0]);
+    if (!ref) continue;
+    // today's new price of the same kind, when Bama lists one (not for cars no longer made)
+    let nc = D.newCarFor(ref, newItems);
+    if (nc && !(g.market < nc.max)) nc = null;
+    // one car of a family a day: «هیوندای سوناتا» and «هیوندای سوناتا YF» are the same car to a viewer
+    const family = g.modelKey.split(' ').slice(0, 2).join(' ');
+    const old = best.get(family);
+    if (old && old.n >= g.n) continue;
+    const m = P.modelOf(ref);
+    const year = P.shamsiYear(g.year) || g.year;
+    // no new price: the nearest other model year of the same trim with enough ads (else none)
+    let other = null;
+    if (!nc) {
+      const trimOf = g.key.split('|').slice(0, -1).join('|');
+      for (const o of guide) {
+        if (o === g || !o.enough || o.key.split('|').slice(0, -1).join('|') !== trimOf) continue;
+        const oy = P.shamsiYear(o.year) || o.year;
+        if (oy === year) continue;
+        if (!other || Math.abs(oy - year) < Math.abs(other.year - year) || (Math.abs(oy - year) === Math.abs(other.year - year) && o.n > other.n)) other = { year: oy, used: o.market, n: o.n };
+      }
+    }
+    best.set(family, {
+      modelKey: g.modelKey, label: m.label, name: frameName(m.label, m.trim), maker: makerOf(g.modelKey), brand: ref.brand, gearbox: ref.gearbox, year,
+      used: g.market, n: g.n, buyGood: g.buyGood, medKm: g.medKm, other,
+      ...(nc ? { fresh: nc.max, freshYear: nc.year, off: Math.round((1 - g.market / nc.max) * 100) } : {}),
+    });
+  }
+  return Array.from(best.values());
+}
+
+/**
+ * Today's cars: of the candidates with a photo in media/cars (the missing ones are looked for
+ * first, see the main part), the POOL most advertised, PER_DAY a day in turn.
+ */
+function pickCars(data, now = new Date()) {
+  const all = candidates(data);
+  for (const c of all) { c.photo = photoFor(c.modelKey); c.hasPhoto = !!c.photo; }
+  const noPhoto = all.filter((c) => !c.hasPhoto).map((c) => c.name);
+  if (noPhoto.length && require.main === module) console.log('left out, no photo found:', noPhoto.join('، '));
+  const pool = all.filter((c) => c.hasPhoto).sort((a, b) => b.n - a.n).slice(0, POOL);
+  if (pool.length <= PER_DAY) return pool;
+  // today's turn starts where yesterday's ended
+  const dayNo = Math.floor((now.getTime() - now.getTimezoneOffset() * 60000) / 864e5);
+  const start = (dayNo * PER_DAY) % pool.length;
+  return Array.from({ length: PER_DAY }, (_, i) => pool[(start + i) % pool.length]);
+}
 
 // ---------- photos: media/cars/<model name>.jpg|png — the makers' own photos ----------
 const CARS_DIR = path.join(ROOT, 'media', 'cars');
@@ -69,20 +153,35 @@ function load() {
   return { posts, newItems: bp ? bp.items : [], newAt: bp ? bp.at : null };
 }
 
-function figures({ posts, newItems }) {
-  const guide = D.priceGuide(posts);
-  return CARS.map((c) => {
-    const ref = { brand: c.brand, gearbox: c.gearbox, year: c.year, title: c.brand };
-    const key = `${P.modelOf(ref).key}|${D.trimOf(ref)}|${c.year}`;
-    const g = guide.find((x) => x.key === key && x.enough);
-    const nc = D.newCarFor(ref, newItems);
-    if (!g || !nc) return { ...c, missing: !g ? 'آگهی کافی نیست' : 'قیمت صفر نیست' };
-    return { ...c, used: g.market, n: g.n, fresh: nc.max, freshYear: nc.year, off: Math.round((1 - g.market / nc.max) * 100) };
-  });
+module.exports = { pickCars, candidates };
+
+/**
+ * The two bars of a frame, the same layout for every car (one look all through the video):
+ *   made today:      used (this model year)  vs  new (Bama, today)
+ *   no longer made:  this model year         vs  the nearest other model year
+ *   neither:         a good buy (up to)      vs  the usual price
+ */
+function barsOf(car) {
+  if (car.fresh) {
+    return { h1: 'صفر یا کارکرده؟', badge: `کارکردهٔ ${faYear(car.year)} حدود ${fa(car.off)}٪ ارزان‌تر از صفر`,
+      a: { v: car.used, lab: `کارکردهٔ ${faYear(car.year)}` }, b: { v: car.fresh, lab: `صفر ${faYear(car.freshYear)}` },
+      foot: `کارکرده: قیمت معمول بازار از روی ${fa(car.n)} آگهی، بدنهٔ سالم<br>صفر: قیمت روز بازار (باما)` };
+  }
+  if (car.other) {
+    const [lo, hi] = car.other.year < car.year ? [car.other, { year: car.year, used: car.used }] : [{ year: car.year, used: car.used }, car.other];
+    const pc = Math.round((1 - lo.used / hi.used) * 100);
+    return { h1: 'کدام مدل؟', badge: pc > 0 ? `مدل ${faYear(lo.year)} حدود ${fa(pc)}٪ ارزان‌تر از ${faYear(hi.year)}` : `مدل ${faYear(lo.year)} و ${faYear(hi.year)} هم‌قیمت‌اند`,
+      a: { v: lo.used, lab: `کارکردهٔ ${faYear(lo.year)}` }, b: { v: hi.used, lab: `کارکردهٔ ${faYear(hi.year)}` },
+      foot: `قیمت معمول بازار از روی ${fa(car.n + car.other.n)} آگهی، بدنهٔ سالم — این مدل دیگر صفر فروخته نمی‌شود` };
+  }
+  return { h1: 'قیمت روز کارکرده', badge: `مدل ${faYear(car.year)}`,
+    a: { v: car.buyGood, lab: 'خرید خوب تا' }, b: { v: car.used, lab: 'قیمت معمول' },
+    foot: `از روی ${fa(car.n)} آگهی، بدنهٔ سالم${car.medKm ? `، کارکرد معمول ${fa(Math.round(car.medKm / 1000))} هزار` : ''}` };
 }
 
 function html(car, p, day) {
-  const max = Math.max(car.used, car.fresh);
+  const B = barsOf(car);
+  const max = Math.max(B.a.v, B.b.v);
   const h = (v) => Math.round((v / max) * 380 * p);
   const photo = car.photoFile ? `file:///${car.photoFile.replace(/\\/g, '/')}` : '';
   const logo = `file:///${path.join(ROOT, 'media', 'brand', 'cargozin-logo-crop.png').replace(/\\/g, '/')}`;
@@ -113,28 +212,38 @@ h1 { font-size: 74px; font-weight: 700; color: #111; margin-top: 10px; text-alig
 .labels { width: 100%; display: flex; justify-content: center; gap: 130px; }
 .lab { width: 250px; text-align: center; font-size: 36px; font-weight: 700; margin-top: 18px; }
 .foot { font-size: 27px; color: #7a879c; text-align: center; margin-top: 40px; line-height: 1.6; }
-</style></head><body>
+.credit { position: absolute; left: 0; right: 0; bottom: 22px; text-align: center; font: 20px Arial, sans-serif; color: #a3adbd; direction: ltr; }
+</style></head><body style="position:relative">
 <img class="logo" src="${logo}">
 <div class="kicker">قیمت روز خودرو — ${day}</div>
-<h1>صفر یا کارکرده؟</h1>
-${photo ? `<div class="photo ${car.photoStyle}"><img src="${photo}"></div>` : '<div class="photo none"></div>'}
+<h1>${B.h1}</h1>
+<div class="photo ${car.photoStyle}"><img src="${photo}"></div>
 <div class="name">${car.name}</div>
-<div class="maker">${car.maker}</div>
-<div class="badge">کارکردهٔ ${faYear(car.year)} حدود ${fa(car.off)}٪ ارزان‌تر از صفر</div>
+${car.maker ? `<div class="maker">${car.maker}</div>` : ''}
+<div class="badge">${B.badge}</div>
 <div class="bars">
-  <div class="bar used"><div class="val">${price(car.used)}</div><div class="unit">تومان</div><div class="col" style="height:${h(car.used)}px"></div></div>
-  <div class="bar new"><div class="val">${price(car.fresh)}</div><div class="unit">تومان</div><div class="col" style="height:${h(car.fresh)}px"></div></div>
+  <div class="bar used"><div class="val">${price(B.a.v)}</div><div class="unit">تومان</div><div class="col" style="height:${h(B.a.v)}px"></div></div>
+  <div class="bar new"><div class="val">${price(B.b.v)}</div><div class="unit">تومان</div><div class="col" style="height:${h(B.b.v)}px"></div></div>
 </div>
 <div class="base"></div>
-<div class="labels"><div class="lab">کارکردهٔ ${faYear(car.year)}</div><div class="lab">صفر ${faYear(car.freshYear)}</div></div>
-<div class="foot">کارکرده: قیمت معمول بازار از روی ${fa(car.n)} آگهی، بدنهٔ سالم<br>صفر: قیمت روز بازار (باما) — قیمت‌ها پیشنهادی است، نه معامله</div>
+<div class="labels"><div class="lab">${B.a.lab}</div><div class="lab">${B.b.lab}</div></div>
+<div class="foot">${B.foot} — قیمت‌ها پیشنهادی است، نه معامله</div>
+${car.credit ? `<div class="credit">Photo: ${car.credit.replace(/</g, '')}</div>` : ''}
 </body></html>`;
 }
 
-(async () => {
+if (require.main === module) (async () => {
   const data = load();
-  const cars = figures(data);
-  for (const c of cars) console.log(c.missing ? `${c.name}: ${c.missing}` : `${c.name} ${c.year}: used ${Math.round(c.used / 1e6)} (n=${c.n}) · new ${Math.round(c.fresh / 1e6)} (${c.freshYear}) · −${c.off}%`);
+  // a car with no photo yet: one is looked for (Wikimedia Commons) and kept in media/cars, so no
+  // frame is ever without a photo; one that still has none is left out of the turn
+  for (const c of candidates(data)) {
+    if (photoFor(c.modelKey)) continue;
+    const found = await commonsPhoto(c.label).catch((e) => { console.log(`Commons (${c.label}): ${e.message}`); return null; });
+    if (found) console.log(`photo of ${c.label} found on Wikimedia Commons («${found.title}»${found.credit ? `, ${found.credit}` : ''}) — check before posting`);
+    await new Promise((ok) => setTimeout(ok, 3000)); // gently, one after another
+  }
+  const cars = pickCars(data);
+  for (const c of cars) console.log(`${c.name} ${c.year}: used ${Math.round(c.used / 1e6)} (n=${c.n})${c.fresh ? ` · new ${Math.round(c.fresh / 1e6)} (${c.freshYear})` : c.other ? ` · vs ${c.other.year}: ${Math.round(c.other.used / 1e6)}` : ' · good buy vs usual'}`);
   const ok = cars.filter((c) => !c.missing);
   if (!ok.length) { console.log('done: no car had enough ads today'); return; }
   const now = new Date();
@@ -145,21 +254,12 @@ ${photo ? `<div class="photo ${car.photoStyle}"><img src="${photo}"></div>` : '<
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   const page = await browser.newPage({ viewport: { width: 1080, height: 1920 } });
   // each car's photo: cut out when its background is a plain studio one, else shown as a card
-  const noPhoto = [];
   for (const car of ok) {
-    const model = P.modelOf({ brand: car.brand });
-    let src = photoFor(model.key);
-    // none in the folder: a public-domain photo from Wikimedia Commons, saved there for next time
-    if (!src) {
-      const found = await commonsPhoto(model.label).catch((e) => { console.log(`Commons: ${e.message}`); return null; });
-      if (found) { console.log(`photo of ${model.label} found on Wikimedia Commons («${found.title}») — check before posting`); src = found.file; }
-    }
-    if (!src) { noPhoto.push(car.name); continue; }
-    const r = await cutPhoto(page, src);
-    car.photoFile = r.clean ? r.file : src;
+    const r = await cutPhoto(page, car.photo);
+    car.photoFile = r.clean ? r.file : car.photo;
     car.photoStyle = r.clean ? 'cut' : 'card';
+    car.credit = creditFor(car.photo); // a CC BY photo: its photographer under the frame
   }
-  if (noPhoto.length) console.log('no photo in media/cars for:', noPhoto.join('، '));
   const list = [];
   const FPS = 30;
   const GROW = 24; // frames of the bars growing
