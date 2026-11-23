@@ -295,7 +295,8 @@
     [/دور\s*رنگ/, 'twoTone'],
     // «۲ تیکه رنگ»، also «۳ الی ۴ لکه رنگ» / «سه چار لکه» (the larger number counts)
     // (one or two digits only: «فیس 2014، 2 تیکه رنگ» is two spots, not 2014)
-    [/(?<!\d)(\d{1,2}|یک|یه|دو|سه|چهار|چار|پنج|شش|چند|نیم)(?:\s*(?:الی|تا|یا|-|\/|و)?\s*(\d{1,2}|دو|سه|چهار|چار|پنج|شش))?\s*(?:تا\s*)?(?:تیکه|تکه|لکه|قطعه|جا|ناحیه|درب|در|گلگیر)\s*(?:ی\s*)?(?:رنگ|تعویض)/, 'count'],
+    // (where on the car may come between: «سه تیکه جلو رنگ»، «دو تیکه سمت راننده رنگ»)
+    [/(?<!\d)(\d{1,2}|یک|یه|دو|سه|چهار|چار|پنج|شش|چند|نیم)(?:\s*(?:الی|تا|یا|-|\/|و)?\s*(\d{1,2}|دو|سه|چهار|چار|پنج|شش))?\s*(?:تا\s*)?(?:تیکه|تکه|لکه|قطعه|جا|ناحیه|درب|در|گلگیر)\s*(?:ی\s*)?(?:(?:جلو|عقب|راننده|شاگرد|چپ|راست|سمت|بغل|کنار|طرف|و)\s*){0,3}(?:رنگ|تعویض)/, 'count'],
     [new RegExp(`${PART}\\s*(?:\\S+\\s*){0,3}?(?:تعویض|تعویضی|عوض)`), 'replaced'],
     [/تعویضی/, 'replaced'],
     [new RegExp(`${PART}\\s*(?:\\S+\\s*)?(?:رنگ|لکه)`), 'paint'],
@@ -363,7 +364,9 @@
         let level = kind;
         let count;
         if (kind === 'count') {
-          const n = (s) => (s == null ? 0 : /^\d+$/.test(s) ? Number(s) : NUM_WORDS[s] || 1);
+          // more than 12 is not a number of spots but a model year or the like («مدل 96 گلگیر
+          // سمت عقب رنگ»): one painted part
+          const n = (s) => { const v = s == null ? 0 : /^\d+$/.test(s) ? Number(s) : NUM_WORDS[s] || 1; return v > 12 ? 1 : v; };
           count = Math.max(n(m[1]), n(m[2])) || 1;
           level = /تعویض/.test(m[0]) ? 'replaced' : count >= 3 ? 'paintMany' : 'paint';
         }

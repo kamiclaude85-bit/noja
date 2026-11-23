@@ -294,3 +294,11 @@ test('body: «رنک», «۳ الی ۴ لکه», frame damage a few words away, 
   assert.equal(lv('شاسی ها و سینی ها سالم و پلمپ.بدون کوچکترین ضربه'), null);
   assert.equal(lv('داخل اتاق تمیز. ماشین سه چارلکه رنگ داره'), 'paintMany');
 });
+
+test('paint count with where on the car in between: «سه تیکه جلو رنگ»', () => {
+  const lv = (d) => P.bodyCondition({ description: d }).level;
+  assert.equal(lv('سه تیکه جلو رنگ بقیه بی عیب'), 'paintMany');
+  assert.equal(lv('دو تیکه سمت راننده رنگ'), 'paint');
+  assert.equal(lv('سه تیکه جلو بی رنگ'), null);
+  assert.equal(lv('مدل 96 گلگیر سمت عقب رنگ'), 'paint', 'a model year is not a count');
+});
