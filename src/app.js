@@ -10,6 +10,7 @@ const { followUpSearches } = require('./budget');
 const { Notifier } = require('./notify');
 const { Cloud } = require('./cloud');
 const { PriceHistory } = require('./history');
+const { Story } = require('./story');
 const { dueSearches, localDay, planPriceCheck, dailyCheckDue } = require('./daily');
 const CRM = require('./crm');
 const { searchKey } = require('./scanner');
@@ -109,7 +110,9 @@ async function startApp(opts = {}) {
   Object.defineProperty(notifier, 'forward', { get: () => (cloud.enabled ? (m) => cloud.forward(m) : null) });
   cloud.start();
   if (cloud.enabled) cloud.sync().catch(() => {});
-  const server = createServer({ scanner, store, context, notifier, cloud, quit: opts.onQuit });
+  // the daily story: only for the real data folder (not for tests)
+  const story = new Story({ root: ROOT, dataDir, log, enabled: dataDir === path.join(ROOT, 'data') });
+  const server = createServer({ scanner, store, context, notifier, cloud, story, quit: opts.onQuit });
   const port = await listen(server, opts.port || 4777);
   const panelUrl = `http://127.0.0.1:${port}/`;
 
@@ -159,23 +162,8 @@ async function startApp(opts = {}) {
   const backupTimer = setInterval(() => { try { store.backupNow(false); } catch (_) { /* retry next hour */ } snapshot(); }, 60 * 60 * 1000);
   backupTimer.unref();
 
-  // Daily Instagram story (tools/make-story.js): once a day from 11:00 (after the morning price
-  // check), built on this PC into media/stories/<day>/ — frames and story.mp4. Only for the real
-  // data folder (not for tests).
-  const STORY_HOUR = 11;
-  let storyBusy = false;
-  const storyDue = () => {
-    const now = new Date();
-    if (storyBusy || now.getHours() < STORY_HOUR || dataDir !== path.join(ROOT, 'data')) return;
-    const out = path.join(ROOT, 'media', 'stories', localDay(now.getTime()), 'story.mp4');
-    if (fs.existsSync(out)) return;
-    storyBusy = true;
-    const { execFile } = require('node:child_process');
-    execFile(process.execPath, [path.join(ROOT, 'tools', 'make-story.js')], { cwd: ROOT, timeout: 15 * 60 * 1000 }, (err, stdout) => {
-      storyBusy = false;
-      if (err) log(err); else log(`story: ${String(stdout).trim().split('\n').pop()}`);
-    });
-  };
+  // Daily Instagram story (story.js): once a day from its hour, built on this PC.
+  const storyDue = () => story.due();
   const storyTimer = setInterval(storyDue, 30 * 60 * 1000);
   storyTimer.unref();
   setTimeout(storyDue, 2 * 60 * 1000).unref();

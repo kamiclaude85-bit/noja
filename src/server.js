@@ -121,7 +121,7 @@ function publicRun(run, store) {
   };
 }
 
-function createServer({ scanner, store, context, notifier, cloud, quit }) {
+function createServer({ scanner, store, context, notifier, cloud, story = null, quit }) {
   return http.createServer(async (req, res) => {
     try {
       // Only accept requests from the panel itself (blocks other websites poking the local API).
@@ -207,6 +207,27 @@ function createServer({ scanner, store, context, notifier, cloud, quit }) {
         // signing in is up to you: the window comes forward (close the tab when done)
         await require('./window').showWindow(page);
         return send(res, 200, { ok: true });
+      }
+      // «استوری روزانه» in the settings (story.js)
+      if (p === '/api/story' && req.method === 'GET') {
+        return send(res, 200, story ? story.info() : { enabled: false, days: [] });
+      }
+      if (p === '/api/story' && req.method === 'POST' && story) {
+        const b = await readBody(req);
+        if (b.hour != null) story.setHour(b.hour);
+        if (b.make) { if (story.busy) return send(res, 409, { error: 'استوری در حال ساخته شدن است.' }); story.make(true); }
+        return send(res, 200, story.info());
+      }
+      let sm = p.match(/^\/api\/story\/(\d{4}-\d{2}-\d{2})\/([\w.-]+)$/);
+      if (sm && req.method === 'GET' && story) {
+        const f = story.file(sm[1], sm[2]);
+        if (!f) return send(res, 404, { error: 'not found' });
+        const type = f.endsWith('.mp4') ? 'video/mp4' : 'image/png';
+        const headers = { 'content-type': type, 'cache-control': 'no-store' };
+        if (url.searchParams.get('download')) headers['content-disposition'] = `attachment; filename="radyab-${sm[1]}-${sm[2]}"`;
+        res.writeHead(200, headers);
+        fs.createReadStream(f).pipe(res);
+        return;
       }
       // «خاموش کردن ربات» in the settings (the bot runs out of sight, with no window to close)
       if (p === "/api/quit" && req.method === "POST" && quit) {

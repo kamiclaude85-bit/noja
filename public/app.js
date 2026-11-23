@@ -92,7 +92,8 @@ function updateShell() {
   let newCount = 0; let due = 0;
   for (const a of App.ads.values()) {
     const f = adFlags(a);
-    if (f.stage === 'new' && !f.sold) newCount++;
+    // only today's new ads (almost every ad stays «جدید» until reviewed, so that count meant nothing)
+    if (f.isNewToday && !f.sold) newCount++;
     if (f.callDue) due++;
   }
   const badge = (id, n, cls) => { for (const el of $$(`[data-badge="${id}"]`)) { el.textContent = n ? fa(n) : ''; el.className = `nav-badge${cls ? ` ${cls}` : ''}`; el.hidden = !n; } };
@@ -190,6 +191,7 @@ function toggleSide(open) { side.classList.toggle('open', open); $('#sideScrim')
 $('#moreBtn').addEventListener('click', () => toggleSide(true));
 $('#menuBtn').addEventListener('click', () => toggleSide(true));
 $('#sideScrim').addEventListener('click', () => toggleSide(false));
+$('#sideClose').addEventListener('click', () => toggleSide(false));
 
 // ---------- router ----------
 function parseRoute() {
@@ -203,7 +205,7 @@ function parseRoute() {
 }
 
 function markNav(route) {
-  const key = route.name === 'ads' && route.params.get('view') === 'calls' ? 'calls' : route.name === 'run' ? 'runs' : route.name;
+  const key = route.name === 'ads' && route.params.get('view') === 'calls' ? 'calls' : route.name === 'run' ? 'runs' : route.name === 'backup' ? 'settings' : route.name;
   for (const a of $$('[data-nav]')) a.setAttribute('aria-current', a.dataset.nav === key ? 'page' : 'false');
 }
 
@@ -234,8 +236,9 @@ function render() {
     case 'search': setTitle('جستجوی ماشین'); renderBudget(view, route.params); PAGE.update = () => renderBudget(view, parseRoute().params); break;
     case 'runs': setTitle('جستجوهای من'); renderRuns(view); PAGE.update = () => renderRuns(view); break;
     case 'run': setTitle('جستجو'); renderRun(view, route.id); break;
-    case 'backup': setTitle('پشتیبان'); renderBackup(view); break;
-    case 'settings': setTitle('تنظیمات'); renderSettings(view); break;
+    // «پشتیبان» is a part of «تنظیمات» now (old links still work)
+    case 'backup': setTitle('تنظیمات'); renderSettings(view, new URLSearchParams('tab=backup')); break;
+    case 'settings': setTitle('تنظیمات'); renderSettings(view, route.params); break;
     default:
       setTitle('پیشخوان');
       renderDashboard(view);

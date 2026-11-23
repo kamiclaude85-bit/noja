@@ -83,6 +83,7 @@
   const usualGear = new Map();
   function learnGears(posts) {
     kindCache.clear();
+    if (newIndex) newIndex = new WeakMap(); // the list's gearboxes may lean on usualGear
     const count = new Map();
     for (const p of posts || []) {
       const m = P.modelOf(p);
@@ -125,24 +126,41 @@
    * Today's new-car price of this ad's model and kind (same gearbox and engine), from Bama's daily
    * «قیمت روز خودرو» list (market prices, not dealers' ads): { min, max, year } of the newest year.
    */
+  // Bama's list read once (model, gearbox, engine of each row), not again for every ad; and the
+  // answer kept per model + kind (it took ~5 s when the panel opened).
+  let newIndex = typeof WeakMap === 'function' ? new WeakMap() : null;
+  function newCarIndex(items) {
+    let ix = newIndex && newIndex.get(items);
+    if (ix) return ix;
+    ix = { rows: new Map(), answers: new Map() };
+    for (const r of items) {
+      if (r.kind !== 'بازار' || !(r.price > 0)) continue;
+      const row = { brand: `${P.divarModelName(`${r.make} ${r.model}`)} ${r.trim || ''}`, title: r.note || '' };
+      const key = P.modelOf(row).key;
+      const rk = kindOf(row);
+      if (!ix.rows.has(key)) ix.rows.set(key, []);
+      ix.rows.get(key).push({ ...r, year: P.shamsiYear(r.year), gear: rk.gear, turbo: rk.turbo });
+    }
+    if (newIndex) newIndex.set(items, ix);
+    return ix;
+  }
   function newCarFor(p, items) {
     if (!items || !items.length) return null;
     const m = P.modelOf(p);
     const k = kindOf(p);
     if (!k.gear) return null;
-    const rows = [];
-    for (const r of items) {
-      if (r.kind !== 'بازار' || !(r.price > 0)) continue;
-      const row = { brand: `${P.divarModelName(`${r.make} ${r.model}`)} ${r.trim || ''}`, title: r.note || '' };
-      if (P.modelOf(row).key !== m.key) continue;
-      const rk = kindOf(row);
-      if (rk.gear !== k.gear || rk.turbo !== k.turbo) continue;
-      rows.push({ ...r, year: P.shamsiYear(r.year) });
+    const ix = newCarIndex(items);
+    const ak = `${m.key}|${k.gear}|${k.turbo}`;
+    if (ix.answers.has(ak)) return ix.answers.get(ak);
+    const rows = (ix.rows.get(m.key) || []).filter((r) => r.gear === k.gear && r.turbo === k.turbo);
+    let out = null;
+    if (rows.length) {
+      const year = Math.max(...rows.map((r) => r.year));
+      const newest = rows.filter((r) => r.year === year);
+      out = { min: Math.min(...newest.map((r) => r.price)), max: Math.max(...newest.map((r) => r.price)), year };
     }
-    if (!rows.length) return null;
-    const year = Math.max(...rows.map((r) => r.year));
-    const newest = rows.filter((r) => r.year === year);
-    return { min: Math.min(...newest.map((r) => r.price)), max: Math.max(...newest.map((r) => r.price)), year };
+    ix.answers.set(ak, out);
+    return out;
   }
 
   /** The most a used car of this model year should cost: today's new price less ~4% a year. */

@@ -1220,13 +1220,14 @@ async function renderBackup(view) {
     file.value = '';
   });
 
-  view.replaceChildren(h('div', { class: 'page' },
-    pageHead('پشتیبان', 'هر روز خودکار یک نسخه از همهٔ آگهی‌ها، یادداشت‌ها و وضعیت‌های پیگیری گرفته می‌شود (۳۰ روز نگه داشته می‌شود).',
-      [now, h('label', { class: 'btn', for: 'restoreFile' }, icon('upload', 'sm'), 'بارگذاری پشتیبان'), file]),
-    h('div', { class: 'notice soft' }, icon('shield'), h('div', { class: 'grow' },
-      'پشتیبان‌ها در پوشهٔ ', h('code', null, 'data/backups'), ' کنار برنامه هستند. گاهی یکی را دانلود کنید و جای دیگری (فلش یا ایمیل) نگه دارید.')),
-    h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, icon('database', 'sm'), 'پشتیبان‌ها')), list),
-    App.host ? updateCard() : null));
+  // a section of «تنظیمات»: no page of its own
+  view.replaceChildren(
+    h('section', { class: 'card' },
+      h('div', { class: 'card-h' }, h('h2', null, icon('database', 'sm'), 'پشتیبان‌ها'),
+        h('div', { class: 'card-actions' }, now, h('label', { class: 'btn', for: 'restoreFile' }, icon('upload', 'sm'), 'بارگذاری پشتیبان'), file)),
+      h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'هر روز خودکار یک نسخه از همهٔ آگهی‌ها، یادداشت‌ها و وضعیت‌های پیگیری گرفته می‌شود و ۳۰ روز نگه داشته می‌شود. گاهی یکی را دانلود کنید و جای دیگری (فلش یا ایمیل) نگه دارید.'),
+      list),
+    App.host ? updateCard() : '');
   load().catch((e) => toast(e.message, 'err'));
 }
 
@@ -1386,13 +1387,87 @@ function quitCard() {
     btn);
 }
 
-async function renderSettings(view) {  let s = await api('/api/settings/notify').catch(() => null);
-  if (!s) { view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'empty' }, 'ارتباط با ربات برقرار نیست.'))); return; }
-  const box = h('div');
-  const cloudBox = h('div');
+/** Signing in to the ads site (optional: reading ads needs no account). PC panel only. */
+function siteLoginCard() {
+  const on = !!App.state.loggedIn;
+  return h('section', { class: 'card' },
+    h('div', { class: 'card-h' }, h('h2', null, icon('login', 'sm'), 'ورود به سایت آگهی‌ها'),
+      h('span', { class: `chip-status${on ? ' on' : ''}` }, on ? 'وارد شده‌اید' : 'وارد نشده‌اید')),
+    h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'اختیاری است: ربات برای خواندن آگهی‌ها به حساب نیاز ندارد. با زدن دکمه، پنجرهٔ سایت جلو می‌آید و خودتان با شماره و کد پیامکی وارد می‌شوید.'),
+    on ? null : h('button', { class: 'btn', type: 'button', onclick: () => { api('/api/login', { method: 'POST' }).then(() => toast('پنجرهٔ سایت باز شد؛ وارد شوید.')).catch((e) => toast(e.message, 'err')); } }, icon('login', 'sm'), 'باز کردن صفحهٔ ورود'));
+}
+
+/** «استوری روزانه»: when it is built, today's video and frames to watch and download, build again. PC only. */
+async function drawStory(box) {
+  let s = await api('/api/story').catch(() => null);
+  if (!s || !s.enabled) { box.replaceChildren(h('div', { class: 'empty' }, 'استوری فقط روی کامپیوتری که ربات روی آن است ساخته می‌شود.')); return; }
+  let timer = null;
+  const fileUrl = (day, f, dl) => `/api/story/${day}/${f}${dl ? '?download=1' : ''}`;
+  const draw = () => {
+    clearTimeout(timer);
+    const hour = h('select', { 'aria-label': 'ساعت ساخت استوری', onchange: async () => {
+      try { s = await api('/api/story', { method: 'POST', body: { hour: Number(hour.value) } }); toast(`از این به بعد هر روز ساعت ${faDigits(s.hour)} ساخته می‌شود.`); draw(); } catch (e) { toast(e.message, 'err'); }
+    } }, Array.from({ length: 18 }, (_, i) => i + 6).map((hr) => h('option', { value: hr, selected: hr === s.hour }, `ساعت ${faDigits(hr)}`)));
+    const make = h('button', { class: 'btn', type: 'button', disabled: s.busy, onclick: async () => {
+      make.disabled = true;
+      try { s = await api('/api/story', { method: 'POST', body: { make: true } }); toast('ساختن استوری شروع شد؛ چند دقیقه طول می‌کشد.'); draw(); } catch (e) { toast(e.message, 'err'); make.disabled = false; }
+    } }, icon('refresh', 'sm'), s.busy ? 'در حال ساختن…' : 'ساختن دوبارهٔ امروز');
+    const [latest, ...older] = s.days;
+    const dayFa = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('fa-IR', { weekday: 'long', day: 'numeric', month: 'long' });
+    box.replaceChildren(
+      h('section', { class: 'card' },
+        h('div', { class: 'card-h' }, h('h2', null, icon('image', 'sm'), 'استوری روزانهٔ اینستاگرام'),
+          h('div', { class: 'card-actions' }, make)),
+        h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'هر روز یک ویدیوی عمودی از قیمت چند ماشین پرطرفدار، با عکس کارخانه و قیمت معمول بازار، روی همین کامپیوتر ساخته می‌شود.'),
+        h('label', { class: 'field-inline' }, 'هر روز از', hour),
+        s.lastError ? h('div', { class: 'crm-alert' }, icon('alert'), `ساخت آخرین استوری ناموفق بود: ${s.lastError}`) : null),
+      latest ? h('section', { class: 'card story-day' },
+        h('div', { class: 'card-h' }, h('h2', null, latest.day === s.today ? 'امروز' : dayFa(latest.day)),
+          latest.video ? h('a', { class: 'btn primary sm', href: fileUrl(latest.day, 'story.mp4', true) }, icon('download', 'sm'), 'دانلود ویدیو') : null),
+        h('div', { class: 'story-media' },
+          latest.video ? h('video', { src: fileUrl(latest.day, 'story.mp4'), controls: true, playsinline: true, preload: 'metadata' }) : h('div', { class: 'empty' }, 'ویدیو هنوز ساخته نشده.'),
+          h('div', { class: 'story-frames' }, latest.frames.map((f) => h('a', { href: fileUrl(latest.day, f, true), title: 'دانلود عکس' }, h('img', { src: fileUrl(latest.day, f), alt: f, loading: 'lazy' })))))) : h('div', { class: 'empty' }, 'هنوز استوری‌ای ساخته نشده.'),
+      older.length ? h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'روزهای قبل')),
+        h('ul', { class: 'items' }, older.map((d) => h('li', { class: 'item' },
+          h('div', { class: 'item-main' }, h('b', null, dayFa(d.day)), h('small', null, `${d.video ? 'ویدیو و ' : ''}${fa(d.frames.length)} عکس`)),
+          h('div', { class: 'item-actions' }, d.video ? h('a', { class: 'btn sm', href: fileUrl(d.day, 'story.mp4', true) }, icon('download', 'sm'), 'ویدیو') : null))))) : null);
+    // while it is being built, look again now and then
+    if (s.busy) timer = setTimeout(async () => { if (!box.isConnected) return; s = await api('/api/story').catch(() => s); draw(); }, 8000);
+  };
+  draw();
+}
+
+const SETTINGS_TABS = [
+  ['bot', 'ربات', 'sliders'],
+  ['cloud', 'پنل آنلاین', 'refresh', 'pc'],
+  ['notify', 'یادآوری روی گوشی', 'bell'],
+  ['story', 'استوری روزانه', 'image', 'pc'],
+  ['backup', 'پشتیبان', 'database'],
+];
+
+async function renderSettings(view, params = new URLSearchParams()) {
+  // the online panel has no bot of its own: no «پنل آنلاین» or story there
+  const tabs = SETTINGS_TABS.filter((t) => !(App.host && t[3] === 'pc'));
+  const tab = tabs.some((t) => t[0] === params.get('tab')) ? params.get('tab') : 'bot';
+  const body = h('div', { class: 'settings-body' });
   view.replaceChildren(h('div', { class: 'page narrow-ish' },
-    pageHead('تنظیمات', 'سقف روزانهٔ هر سایت، و یادآوری تماس‌ها، بازدیدها و آگهی‌های جدید روی گوشی‌تان.'), capsCard(), cloudBox, box, App.host ? null : quitCard()));
-  if (!App.host) drawCloud(cloudBox);
+    pageHead('تنظیمات', 'کار ربات، اتصال‌ها، یادآوری‌ها، استوری و پشتیبان.'),
+    h('div', { class: 'stage-tabs settings-tabs', role: 'tablist' }, tabs.map(([id, label, ic]) =>
+      h('a', { role: 'tab', href: `#/settings?tab=${id}`, 'aria-selected': String(id === tab) }, icon(ic, 'sm'), label))),
+    body));
+  if (tab === 'bot') {
+    body.replaceChildren(capsCard(), dailyCheckCard(allAds().map((a) => ({ a, f: adFlags(a) }))) || '',
+      App.host ? '' : siteLoginCard(), App.host ? '' : quitCard());
+  } else if (tab === 'cloud') drawCloud(body);
+  else if (tab === 'story') drawStory(body);
+  else if (tab === 'backup') renderBackup(body);
+  else renderNotify(body);
+}
+
+/** «یادآوری روی گوشی»: bale / telegram / SMS, what to send, quiet hours. */
+async function renderNotify(box) {
+  let s = await api('/api/settings/notify').catch(() => null);
+  if (!s) { box.replaceChildren(h('div', { class: 'empty' }, 'ارتباط با ربات برقرار نیست.')); return; }
 
   const save = async (patch, msg) => {
     try { s = await api('/api/settings/notify', { method: 'POST', body: patch }); if (msg) toast(msg); draw(); } catch (e) { toast(e.message, 'err'); }
