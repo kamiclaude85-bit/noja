@@ -263,7 +263,10 @@ if (require.main === module) (async () => {
   const list = [];
   const FPS = 30;
   const GROW = 24; // frames of the bars growing
-  const HOLD = 2.6; // seconds a car stays
+  // each car is 4 s on screen (0.8 s growing + 3.2 s still) = two bars of the music at 120 bpm,
+  // so every slide starts on a bar, with the music's «whoosh» and hit (tools/make-music.js)
+  const HOLD = 3.2;
+  const SLIDE = GROW / FPS + HOLD;
   for (const [i, car] of ok.entries()) {
     for (let f = 0; f <= GROW; f++) {
       const t = f / GROW;
@@ -282,7 +285,14 @@ if (require.main === module) (async () => {
   list.push(list[list.length - 1].split('\n')[0]); // the concat list repeats the last file once
   const listFile = path.join(tmp, 'list.txt');
   fs.writeFileSync(listFile, list.join('\n'));
-  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-movflags', '+faststart', path.join(out, 'story.mp4')]);
+  // the same music under every story, cut to the video and faded out at its end
+  const music = path.join(ROOT, 'media', 'brand', 'story-music.wav');
+  if (!fs.existsSync(music)) execFileSync(process.execPath, [path.join(__dirname, 'make-music.js'), 'news', '--use']);
+  const len = ok.length * SLIDE;
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-i', music,
+    '-filter_complex', `[1:a]atrim=0:${len},loudnorm=I=-14:TP=-1.5:LRA=11,afade=t=in:d=0.05,afade=t=out:st=${len - 1.2}:d=1.2[a]`,
+    '-map', '0:v', '-map', '[a]', '-vf', 'fps=30,format=yuv420p', '-c:v', 'libx264', '-preset', 'medium', '-crf', '20',
+    '-c:a', 'aac', '-b:a', '160k', '-t', String(len), '-movflags', '+faststart', path.join(out, 'story.mp4')]);
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(`done: ${out}`);
 })().catch((e) => { console.error(e); process.exit(1); });
