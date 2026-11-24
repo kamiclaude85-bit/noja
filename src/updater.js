@@ -55,7 +55,7 @@ class Updater {
   }
 
   status() {
-    return { version: this.version || 'dev', enabled: this.enabled, waiting: this.waiting, lastError: this.lastError, last: readJson(path.join(this.dir, 'last.json')) };
+    return { version: this.version || 'dev', enabled: this.enabled, waiting: this.waiting, lastError: this.lastError, lastCheckAt: this.lastCheckAt || null, last: readJson(path.join(this.dir, 'last.json')) };
   }
 
   /** Called after the bot has run a minute: the update in trial worked. */
@@ -72,6 +72,9 @@ class Updater {
     this.busy = true;
     try {
       const info = await this.cloud.botRelease();
+      // reached the panel: an older error no longer says anything
+      this.lastError = '';
+      this.lastCheckAt = Date.now();
       if (!info || !info.version || !(info.version > this.version)) { this.waiting = null; return false; }
       const failed = readJson(path.join(this.dir, 'failed.json')) || {};
       if (failed[info.version]) return false;

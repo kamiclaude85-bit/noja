@@ -46,6 +46,32 @@ function postJson(url, { headers = {}, body = '', timeout = 60000 } = {}) {
   });
 }
 
+/**
+ * GET the same way as postJson (Node's own https, a fresh connection each time): on some PCs
+ * Node's fetch() to the host fails («fetch failed») while this always works (seen on the
+ * laptop in Nov 2026: its update checks failed, its syncs did not).
+ */
+function getRaw(url, { headers = {}, timeout = 60000 } = {}) {
+  const u = new URL(url);
+  const mod = u.protocol === 'https:' ? require('node:https') : require('node:http');
+  return new Promise((resolve, reject) => {
+    const req = mod.request(u, { method: 'GET', agent: false, timeout: 30000, headers }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const buf = Buffer.concat(chunks);
+        resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, buffer: buf, json: async () => JSON.parse(buf.toString('utf8')) });
+      });
+      res.on('error', reject);
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    const all = setTimeout(() => req.destroy(new Error('timeout')), timeout);
+    req.on('close', () => clearTimeout(all));
+    req.on('error', reject);
+    req.end();
+  });
+}
+
 class Cloud {
   /** Sends one file of the daily story to the online panel (see host /api/bot/story). */
   async uploadStoryFile(day, name, buf) {
@@ -60,9 +86,24 @@ class Cloud {
   }
 
   // ---------- remote update (updater.js) ----------
+  /** GET from the online panel with the bot key; tried 3 times, like the sync. */
   async botGet(pathname, timeout) {
-    const f = this.fetch || fetch;
-    const res = await f(`${this.cfg.url}${pathname}`, { headers: { 'x-radyab-key': this.cfg.key }, signal: AbortSignal.timeout(timeout) });
+    const url = `${this.cfg.url}${pathname}`;
+    const headers = { 'x-radyab-key': this.cfg.key };
+    let res;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        if (this.fetch) {
+          const r = await this.fetch(url, { headers, signal: AbortSignal.timeout(timeout) });
+          const buf = Buffer.from(await r.arrayBuffer());
+          res = { ok: r.ok, status: r.status, buffer: buf, json: async () => JSON.parse(buf.toString('utf8')) };
+        } else res = await getRaw(url, { headers, timeout });
+        break;
+      } catch (e) {
+        if (attempt >= 3) throw new Error('اتصال به پنل آنلاین برای آپدیت برقرار نشد؛ کمی بعد دوباره امتحان می‌شود');
+        await new Promise((r) => setTimeout(r, 1500 * attempt));
+      }
+    }
     if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.error || `پاسخ پنل: ${res.status}`); }
     return res;
   }
@@ -74,7 +115,7 @@ class Cloud {
   }
 
   async botReleaseZip() {
-    return Buffer.from(await (await this.botGet('api/bot/release/zip', 180000)).arrayBuffer());
+    return (await this.botGet('api/bot/release/zip', 180000)).buffer;
   }
 
   constructor({ store, scanner, context, dataDir, log = () => {}, fetchImpl }) {
