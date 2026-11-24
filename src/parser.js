@@ -305,12 +305,25 @@
   ];
   // «بدون رنگ و تعویضی»، «بی‌رنگ»، «رنگ نداره»، «تصادف نداشته» mean the opposite.
   // whole words only: the «نه» at the end of «هیچگونه» is not «no»
-  const BODY_NEG_BEFORE = /(?<![؀-ۿ])و?(?:بدون|بی|فاقد|عدم|نه|هیچ)\s*(?:\S+\s*){0,3}$/;
+  // A «بدون» list goes on with «و»: «بدون هیچگونه رنگ ولکه وغوری وصافکاری» — every item of it
+  // is «no» (up to three words, then words that start with «و», but not «ولی»/«وگرنه»).
+  // Never past a comma or full stop: «بی خط و خش، گلگیر جلو رنگ» has paint.
+  // The long form only when the word itself is joined on with «و» («… وغوری وصافکاری»), so
+  // «بدون سر و صدا و ایراد دو سه لکه رنگ داره» still has paint.
+  // (letters only before «بدون»: «،بدون» after a comma is still «بدون»)
+  const BODY_NEG_BEFORE = /(?<![ء-يپچژکگی])و?(?:بدون|بی|فاقد|عدم|نه|هیچ)\s*(?:(?:[^\s،,.؛;!؟?]+\s*){0,3}|(?:[^\s،,.؛;!؟?]+\s*){0,3}(?:و(?!لی|لیکن|گرنه)\s*[^\s،,.؛;!؟?]+\s*){1,6}و\s*)$/;
+  // a list of body words only, even with commas: «بدون رنگ ،لیسه ، خط و خش و قلمگیری»
+  // (only for a defect word itself, not a named part: «بی خط و خش، گلگیر جلو رنگ» has paint; and
+  // not when it is said where or how much: «بدون رنگ، لیسه جزئی درب» has a scuff — DEFECT_AFTER)
+  const BODY_NEG_DEFECTS = /(?<![ء-يپچژکگی])و?(?:بدون|بی|فاقد|هیچ)(?:گونه)?(?:\s*[،,]|\s*و(?![ء-يپچژکگی])|\s*(?:رنگ|رنگی|لیسه|خط|خش|وخش|صافکاری|تعویض|تعویضی|ضربه|قلمگیری|لکه|ولکه|تصادف|غوری|وغوری|pdr|پی|دی|ار)(?![ء-يپچژکگی]))+\s*$/;
+  const DEFECT_WORD = /^(?:رنگ|لیسه|خط|صافکاری|لکه|قلمگیری|بتونه)/;
+  const DEFECT_AFTER = /^\s*(?:جزئی|جزیی|کوچک|ریز|دارد|داره|داشته|روی|رو|سمت|در|درب|گلگیر|کاپوت|سپر|صندوق|سقف)/;
   const BODY_NEG_AFTER = /^\s*(?:و\s*\S+\s*)?(?:هم\s*|اصلا\s*)?(?:ن(?:داره|دارد|داشته|یست|خورده|شده|دیده)|ندارد|کاملا\s*سالم|سالم)/;
   // the phrase goes on as a list («… یا …») that ends in «وجود ندارد / نداره / نیست», with no «دارد» before it
   const BODY_LIST_NEG = /^\s*(?:یا|و|،)(?:(?!(?:^|\s)(?:دارد|داره|ولی|اما)(?:[\s.،!؟?]|$))[^!؟?])*?(?:وجود\s*)?(?:ندارد|نداره|نیست|ندیده|نخورده)/;
   // Words a dealership writes about its stock or terms, not about this car.
-  const BODY_NOISE = /رنگ\s*بندی|رنگبندی|تنوع\s*(?:در\s*)?(?:انتخاب\s*)?رنگ|رنگ\s*های\s*(?:متنوع|مختلف)|رنگ\s*دلخواه|(?:بدنه|بیمه\s*بدنه)\s*و\s*رنگ|کارشناسی\s*(?:فنی|بدنه|رنگ)|(?:ضمانت|تخفیف|بیمه)\s*(?:\S+\s*)?(?:رنگ|بدنه)/;
+  const BODY_NOISE = /رنگ\s*بندی|رنگبندی|تنوع\s*(?:در\s*)?(?:انتخاب\s*)?رنگ|رنگ\s*های\s*(?:متنوع|مختلف)|رنگ\s*دلخواه|(?:بدنه|بیمه\s*بدنه)\s*و\s*رنگ|کارشناسی\s*(?:فنی|بدنه|رنگ)|(?:ضمانت|تخفیف|بیمه)\s*(?:\S+\s*)?(?:رنگ|بدنه)|(?:تعویضی|تعویض)\s*(?:ها\s*)?[(\s]*(?:دیسک|صفحه|لنت|تسمه|روغن|فیلتر|باطری|باتری|لاستیک|کلاچ|شمع|واتر|پمپ)/;
+  // (the last: replaced wear parts — «تعویضی‌ها (دیسک و صفحه…)» — not body panels)
   // (until Nov 2026 any «بیمه» nearby hid the paint: «کامل رنگ، بیمه تا برج ۱۲» read as clean)
   // «برگه کارشناسی گذاشتم»: the inspection sheet is in the photos (the bot does not read photos).
   const SHEET_RE = /(?:برگه|برگ|فرم|عکس|تصویر)\s*(?:ی\s*)?(?:ها\s*ی?\s*)?کارشناسی/;
@@ -346,9 +359,10 @@
       while ((m = re.exec(text))) {
         const at = m.index;
         const end = at + m[0].length;
-        const before = text.slice(Math.max(0, at - 24), at);
+        const before = text.slice(Math.max(0, at - 48), at); // long enough for a «بدون … و … و …» list
         const around = text.slice(Math.max(0, at - 20), end + 20);
         if (BODY_NEG_BEFORE.test(before) || BODY_NEG_AFTER.test(text.slice(end, end + 16))) continue;
+        if (DEFECT_WORD.test(m[0]) && BODY_NEG_DEFECTS.test(before) && !DEFECT_AFTER.test(text.slice(end, end + 12))) continue;
         // a list said «no» at its end: «کوچک‌ترین زدگی یا خط و خش یا … روی بدنه وجود نداره»
         if (BODY_LIST_NEG.test(text.slice(end, end + 80).split('\n')[0])) continue;
         if (BODY_NOISE.test(around)) continue;

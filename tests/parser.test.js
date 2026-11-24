@@ -302,3 +302,16 @@ test('paint count with where on the car in between: «سه تیکه جلو رن�
   assert.equal(lv('سه تیکه جلو بی رنگ'), null);
   assert.equal(lv('مدل 96 گلگیر سمت عقب رنگ'), 'paint', 'a model year is not a count');
 });
+
+test('«بدون …» lists: long with «و», with commas of body words; not past a named part or a full stop', () => {
+  const lv = (d) => P.bodyCondition({ description: d }).level;
+  assert.equal(lv('بدون هیچگونه رنگ ولکه وغوری وصافکاری شاسی ها کاملا فابریک'), null);
+  assert.equal(lv('بدون رنگ ،لیسه ، خط و خش و قلمگیری'), null);
+  assert.equal(lv('خودرو بیرنگ ،بدون خط وخش ،سند تک برگ'), null);
+  assert.equal(lv('زاپاس نو بی خط و خش، تعویضی ها (دیسک و صفحه،باطری) نو'), null, 'replaced wear parts are not body');
+  assert.equal(lv('بدون سر و صدا و ایراد دو سه لکه رنگ جزئی داره'), 'paintMany');
+  assert.equal(lv('بی خط و خش، گلگیر جلو رنگ'), 'paint');
+  assert.equal(lv('وضعیت بدنه: بدون رنگ، لیسه جزئی درب'), 'minor');
+  assert.equal(lv('بدون تصادف. کاپوت رنگ شده'), 'paint');
+  assert.equal(lv('بدون رنگ ولی گلگیر جلو صافکاری شده'), 'minor');
+});
