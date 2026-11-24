@@ -117,7 +117,10 @@ async function startApp(opts = {}) {
   // remote update (updater.js): put in when the bot is free, then index.js restarts under boot.js
   const updater = new Updater({
     root: ROOT, dataDir, cloud, log, onReady: opts.onUpdate || null,
-    isIdle: () => !scanner.busy && !cloud.pending.length && !story.busy,
+    // free = no search running and no story being built; searches waiting in line do not count
+    // (they are kept on disk and start again after the restart — a line held by a full daily
+    // cap kept an update waiting a whole day, Nov 2026)
+    isIdle: () => !scanner.busy && !story.busy,
   });
   cloud.updater = updater; // its version and state go up with every sync
   const server = createServer({ scanner, store, context, notifier, cloud, story, updater, quit: opts.onQuit });
