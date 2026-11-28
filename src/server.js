@@ -160,7 +160,7 @@ function createServer({ scanner, store, context, notifier, cloud, story = null, 
           return send(res, 200, { ok: true, auto: s.auto });
         } catch (e) { return send(res, 404, { error: e.message }); }
       }
-      // Daily cap of each site: { divar: 300, bama: 300, hamrah: 300, k45: 300 }.
+      // Daily cap of each site: { divar: 2000, bama: 2000, hamrah: 2000, k45: 2000 }.
       if (p === '/api/caps' && req.method === 'POST') {
         const caps = store.setCaps(await readBody(req));
         if (cloud) { cloud.syncSoon(); cloud.startPending(); }

@@ -17,10 +17,10 @@ const { newCarDay } = require('./market');
 
 const MAX_RUNS = 30;
 const BAMA_PRICES_KEY = '__bama_prices'; // see setBamaPrices
-// Daily cap of each site (see caps()): 1 to 2000 ad pages a day, 300 unless set.
+// Daily cap of each site (see caps()): 1 to 2000 ad pages a day, 2000 unless set.
 const CAPS_KEY = '__caps';
 const CAP_SITES = ['divar', 'bama', 'hamrah', 'k45'];
-const DEFAULT_CAP = 300;
+const DEFAULT_CAP = 2000;
 const cleanCap = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 1 ? Math.min(n, 2000) : DEFAULT_CAP; };
 const MAX_BACKUPS = 30;
 /** Backup files: radyab-YYYY-MM-DD(-n).json.gz; older ones from before the rename are noja-…. */
@@ -198,7 +198,10 @@ class Store {
     // newest first by time («reread_…» runs used to sort above every dated run by their name)
     const stamp = (f) => { try { return fs.statSync(path.join(this.runsDir, f)).mtimeMs; } catch (_) { return 0; } };
     const files = fs.readdirSync(this.runsDir).filter((f) => f.endsWith('.json')).map((f) => [f, stamp(f)]).sort((a, b) => b[1] - a[1]).map(([f]) => f);
-    for (const old of files.slice(MAX_RUNS)) fs.rmSync(path.join(this.runsDir, old), { force: true });
+    for (const old of files.slice(MAX_RUNS)) {
+      fs.rmSync(path.join(this.runsDir, old), { force: true });
+      this.changes.runs.delete(old.replace(/\.json$/, ''));
+    }
     return files.slice(0, MAX_RUNS).map((f) => {
       const run = this.loadRun(f.replace(/\.json$/, ''));
       if (!run) return null;

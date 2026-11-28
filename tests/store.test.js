@@ -47,3 +47,18 @@ test('deleting a saved search removes its own ads and runs, and keeps the rest',
   again.flush();
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('runs dropped past the newest 30 leave the upload list too', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'radyab-store-'));
+  const store = new Store(dir);
+  const t0 = Date.now() / 1000 - 1000;
+  for (let i = 0; i < 35; i++) {
+    const id = `r${String(i).padStart(2, '0')}`;
+    store.saveRunNow({ id, status: 'done', criteria: { query: 'تیبا' }, createdAt: i, items: [], posts: {}, stats: {} });
+    fs.utimesSync(store.runFile(id), t0 + i, t0 + i);
+  }
+  store.listRuns();
+  assert.strictEqual(fs.existsSync(store.runFile('r00')), false);
+  assert.strictEqual(store.changes.runs.has('r00'), false);
+  assert.strictEqual(store.changes.runs.has('r34'), true);
+});

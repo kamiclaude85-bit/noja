@@ -293,7 +293,7 @@ function toast(text, kind) {
 // App data: bot state + ad memory with follow-up (synced from the server)
 // =========================================================
 const App = {
-  state: { loggedIn: null, runs: [], busy: null, today: 0, dailyLimit: 300 },
+  state: { loggedIn: null, runs: [], busy: null, today: 0, dailyLimit: 2000 },
   version: 0,
   ads: new Map(), // token -> { token, post, crm, removed, firstSeenAt, lastReadAt, priceHistory, searches }
   deals: new Map(), // token -> special-offer analysis (see src/deals.js)

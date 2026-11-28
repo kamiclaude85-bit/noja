@@ -1328,7 +1328,7 @@ async function drawCloud(box) {
 
 // ---------- daily cap of each site ----------
 const CAP_SITES = ['divar', 'bama', 'hamrah', 'k45'];
-const capsOf = () => ({ divar: 300, bama: 300, hamrah: 300, k45: 300, ...(App.caps || {}) });
+const capsOf = () => ({ divar: 2000, bama: 2000, hamrah: 2000, k45: 2000, ...(App.caps || {}) });
 
 /** «تنظیمات»: how many ad pages a day the bot may open on each site, and today's count. */
 function capsCard() {
@@ -1352,7 +1352,7 @@ function capsCard() {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     saveBtn.disabled = true;
-    const body = Object.fromEntries(CAP_SITES.map((id) => [id, Number(inputs[id].value) || 300]));
+    const body = Object.fromEntries(CAP_SITES.map((id) => [id, Number(inputs[id].value) || 2000]));
     try {
       const r = await api('/api/caps', { method: 'POST', body });
       App.caps = r.caps;

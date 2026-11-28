@@ -226,9 +226,13 @@ class Cloud {
       ads.push(a);
     }
     const runs = [];
-    for (const id of Array.from(ch.runs).slice(0, 5)) {
+    // 5 at a time; a run whose file is gone (only the newest 30 are kept) is dropped from the
+    // list — left in, a few of them held the first places and no run went up (Nov 2026)
+    for (const id of Array.from(ch.runs)) {
+      if (runs.length >= 5) break;
       const run = this.scanner.runById(id) || s.loadRun(id);
       if (run) runs.push(this.slimRun(run));
+      else ch.runs.delete(id);
     }
     const busy = this.scanner.busy && this.scanner.current ? this.scanner.current.id : null;
     const busyAll = this.scanner.runs.map((r) => r.id);
@@ -239,7 +243,7 @@ class Cloud {
     return {
       payload: {
         since: this.st.cursor,
-        state: { busy, busyAll, busyKey: this.busyKey(), busyKeys: this.scanner.runs.map((r) => { try { return require('./scanner').searchKey(r.criteria); } catch (_) { return null; } }).filter(Boolean), loggedIn: this.loggedIn == null ? null : this.loggedIn, update: this.updater ? this.updater.status() : null, today: s.dailyCount(), todayBy: s.dailyCounts(), dailyLimit: this.dailyLimit || 300, pending: this.pending.length,
+        state: { busy, busyAll, busyKey: this.busyKey(), busyKeys: this.scanner.runs.map((r) => { try { return require('./scanner').searchKey(r.criteria); } catch (_) { return null; } }).filter(Boolean), loggedIn: this.loggedIn == null ? null : this.loggedIn, update: this.updater ? this.updater.status() : null, today: s.dailyCount(), todayBy: s.dailyCounts(), dailyLimit: this.dailyLimit || 2000, pending: this.pending.length,
           queue: this.pending.slice(0, 40).map((c) => ({ id: c.qid, createdAt: c.queuedAt, criteria: c })) },
         ads,
         gone: hasGone ? gone : undefined,

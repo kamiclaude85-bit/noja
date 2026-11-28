@@ -175,7 +175,7 @@ function panel_state(): array {
         'loggedIn' => $st['loggedIn'] ?? null,
         'today' => (int) ($st['today'] ?? 0),
         'todayBy' => is_array($st['todayBy'] ?? null) ? $st['todayBy'] : new stdClass(),
-        'dailyLimit' => (int) ($st['dailyLimit'] ?? 300),
+        'dailyLimit' => (int) ($st['dailyLimit'] ?? 2000),
         // the bot's version and remote updates (updater.js), and the newest package here
         'update' => is_array($st['update'] ?? null) ? $st['update'] : null,
         'release' => bot_release_info(),

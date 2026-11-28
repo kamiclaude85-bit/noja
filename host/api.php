@@ -112,7 +112,7 @@ try {
         $caps = $searches['__caps']['criteria']['caps'] ?? [];
         foreach (['divar', 'bama', 'hamrah', 'k45'] as $id) {
             if (isset($b[$id]) && $b[$id] !== '') $caps[$id] = max(1, min(2000, (int) $b[$id]));
-            elseif (!isset($caps[$id])) $caps[$id] = 300;
+            elseif (!isset($caps[$id])) $caps[$id] = 2000;
         }
         $searches['__caps'] = ['tokens' => [], 'createdAt' => now_ms(), 'criteria' => ['hidden' => true, 'caps' => $caps]];
         kv_set('searches', $searches);

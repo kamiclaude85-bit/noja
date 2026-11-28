@@ -27,7 +27,9 @@ const SPEEDS = {
   fast: { read: [3500, 8000], gap: [800, 2500], breakEvery: [25, 40], breakLen: [30000, 90000] },
   test: { read: [60, 120], gap: [20, 50], breakEvery: [8, 12], breakLen: [300, 600] }, // automated tests only
 };
-const DEFAULT_DAILY_LIMIT = 300;
+const DEFAULT_DAILY_LIMIT = 2000;
+/** The morning price check looks at the newest this-many ads of each search, no further. */
+const DAILY_CHECK_ADS = 50;
 /** Divar lists newest ads first: after this many already-known ads in a row, the rest is old. */
 const KNOWN_STREAK_STOP = 20;
 /** After this many ads in a row older than the chosen period («آگهی‌های تا چه مدت پیش»), stop scrolling. */
@@ -236,6 +238,7 @@ class Scanner {
       this.store.touchSearch(key, c);
       if (bama) await this.collectBama(run, page); else if (co) await this.collectCompany(run, page); else await this.collect(run, page);
       if (this.control.cancel) return this.finish(run, 'stopped', `متوقف شد. ${fa(run.items.length)} آگهی در فهرست پیدا شد و باز نشد.`);
+      if (c.daily && run.items.length > DAILY_CHECK_ADS) run.items = run.items.slice(0, DAILY_CHECK_ADS);
 
       // ---- 4. Decide what to open: only new ads, and old ads whose price changed ----
       const toVisit = [];
@@ -481,7 +484,7 @@ class Scanner {
     await add();
     while (!this.control.stop && idle < 6) {
       const { fresh, streak, oldStreak } = counts();
-      if (fresh >= maxNew) { reason = 'max'; break; }
+      if (fresh >= maxNew || (c.daily && run.items.length >= DAILY_CHECK_ADS)) { reason = 'max'; break; }
       if (oldStreak >= OLD_STREAK_STOP) { reason = 'old'; break; }
       if (useMemory && streak >= KNOWN_STREAK_STOP) { reason = 'known'; break; }
       await this.pauseGate(run);

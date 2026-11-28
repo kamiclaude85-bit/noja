@@ -218,8 +218,8 @@ test('daily cap: each site has its own, set in the settings; a full site does no
   const { Cloud } = require('../src/cloud.js');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'radyab-caps-'));
   const store = new Store(dir);
-  assert.deepEqual(store.caps(), { divar: 300, bama: 300, hamrah: 300, k45: 300 });
-  assert.deepEqual(store.setCaps({ divar: 2, bama: '5', hamrah: 0, k45: 99999 }), { divar: 2, bama: 5, hamrah: 300, k45: 2000 });
+  assert.deepEqual(store.caps(), { divar: 2000, bama: 2000, hamrah: 2000, k45: 2000 });
+  assert.deepEqual(store.setCaps({ divar: 2, bama: '5', hamrah: 0, k45: 99999 }), { divar: 2, bama: 5, hamrah: 2000, k45: 2000 });
   store.countView('divar'); store.countView('divar'); store.countView('bama');
   assert.equal(store.dailyCount('divar'), 2);
   assert.equal(store.dailyCount('bama'), 1);
