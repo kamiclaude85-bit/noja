@@ -328,3 +328,15 @@ test('model names: words in another order, «پیش فروش» / «حواله» 
   assert.strictEqual(key('پژو 206 تیپ 2'), 'پژو 206');
   assert.strictEqual(P.modelOf({ brand: 'هیوندای سوناتا چهار سیلندر اتوماتیک YF' }).label, 'هیوندای سوناتا YF');
 });
+
+test('mileage written in thousands on an older car («کارکرد ۲۵۰»), not on a new one', () => {
+  const P = require('../src/parser');
+  const now = new Date(2026, 10, 28).getTime(); // 1405
+  assert.strictEqual(P.fixMileage({ mileage: 250, year: 1394 }, now).mileage, 250000);
+  assert.strictEqual(P.fixMileage({ mileage: 188, year: 2014 }, now).mileage, 188000);
+  assert.strictEqual(P.fixMileage({ mileage: 250, year: 1405 }, now).mileage, 250);
+  assert.strictEqual(P.fixMileage({ mileage: 0, year: 1390 }, now).mileage, 0);
+  assert.strictEqual(P.fixMileage({ mileage: 120000, year: 1390 }, now).mileage, 120000);
+  const twice = P.fixMileage(P.fixMileage({ mileage: 44, year: 1402 }, now), now);
+  assert.strictEqual(twice.mileage, 44000);
+});

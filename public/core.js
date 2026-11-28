@@ -368,6 +368,8 @@ App.refreshAds = async (force) => {
     const r = await api(`/api/ads${!force && App.version ? `?since=${App.version}` : ''}`);
     if (r.unchanged) return false;
     App.version = r.version;
+    // mileage written in thousands («کارکرد ۲۵۰»), also on ads saved before it was read right
+    for (const a of r.ads) if (a.post) P.fixMileage(a.post);
     const ads = App.relevant(r.ads, r.searches);
     App.ads = new Map(ads.map((a) => [a.token, a]));
     // The market is every ad read, also the ones a search hides from its list (a «دنا پلاس توربو»

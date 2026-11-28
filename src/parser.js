@@ -778,6 +778,7 @@
     }
     classifySeller(post, { strongDealer, personalMarks });
     estimatePublished(post, Date.now());
+    fixMileage(post);
     return post;
   }
 
@@ -883,6 +884,18 @@
    */
   function shamsiYear(y) {
     return y != null && y > 1700 ? y - 621 : y;
+  }
+
+  /**
+   * Mileage written in thousands («کارکرد ۲۵۰» for 250,000 km) on a car two or more years old:
+   * read as 250 km it made a 10-year-old car look almost new, and its price a bargain (Nov 2026).
+   * Changes the post in place; a zero-km or a new car is left alone.
+   */
+  function fixMileage(post, now = Date.now()) {
+    if (!post || !(post.mileage > 0) || post.mileage >= 1000 || !post.year) return post;
+    const age = (new Date(now).getFullYear() - 621) - shamsiYear(post.year);
+    if (age >= 2) { post.mileage *= 1000; post.mileageInThousands = true; }
+    return post;
   }
 
   /**
@@ -1051,6 +1064,7 @@
   }
 
   const api = {
+    fixMileage,
     toEnDigits,
     normalizeText,
     parseNumber,

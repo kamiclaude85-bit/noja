@@ -234,7 +234,7 @@ function render() {
     case 'deals':
       setTitle('پیشنهاد ویژه');
       renderDeals(view, route.params);
-      PAGE.update = () => refreshBrowser();
+      PAGE.update = () => { if (refreshModelStrip) refreshModelStrip(); refreshBrowser(); };
       break;
     case 'search': setTitle('جستجوی ماشین'); renderBudget(view, route.params); PAGE.update = () => renderBudget(view, parseRoute().params); break;
     case 'runs': setTitle('جستجوهای من'); renderRuns(view); PAGE.update = () => renderRuns(view); break;
@@ -259,10 +259,11 @@ function render() {
 function refreshAdsPage(params) {
   const tabs = $('.stage-tabs');
   if (tabs) {
-    const searchKey = params.get('search') || '';
-    const ads = allAds().filter((a) => (!searchKey || a.searches.includes(searchKey)) && inPeriod(a) && inCity(a));
+    // the same search as on the first draw (all runs of it: pages.js searchKeysOf)
+    const sKeys = searchKeysOf(params.get('search') || '');
+    const ads = allAds().filter((a) => (!sKeys || a.searches.some((k) => sKeys.has(k))) && inPeriod(a) && inCity(a));
     $$('button', tabs).forEach((b, i) => { $('small', b).textContent = fa(ads.filter((a) => adTabMatch(adFlags(a), AD_TABS[i][0])).length); });
-    $$('.quick:not(.trims) button').forEach((b, i) => { $('small', b).textContent = fa(ads.filter((a) => adTabMatch(adFlags(a), null, Object.keys(AD_VIEWS)[i])).length); });
+    $$('.stage-tabs + .quick button').forEach((b, i) => { $('small', b).textContent = fa(ads.filter((a) => adTabMatch(adFlags(a), null, Object.keys(AD_VIEWS)[i])).length); });
   }
   if (refreshModelStrip) refreshModelStrip();
   refreshBrowser();

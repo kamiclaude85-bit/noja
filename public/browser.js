@@ -27,7 +27,8 @@ function mountBrowser(opts) {
     opts,
     posts: [],
     filters: { ...defaultFilters(opts.criteria), ...(FILTER_MEM.get(opts.key) || {}) },
-    sort: prefs.get('noja.sort', 'default'),
+    // a page can keep its own sort («پیشنهاد ویژه»: model and year unless you pick another)
+    sort: prefs.get(opts.sortKey || 'noja.sort', opts.defaultSort || 'default'),
     view: prefs.get('noja.view', 'list'),
     q: '',
     compare: new Set(),
@@ -315,7 +316,7 @@ function renderResults() {
 
   const sortOpts = [['default', 'جدیدترین در سایت'], ['price-asc', 'ارزان‌ترین'], ['price-desc', 'گران‌ترین'], ['km-asc', 'کم‌کارکردترین'], ['year-desc', 'جدیدترین مدل'], ['published', 'تازه‌ترین انتشار'], ['model-year', 'مدل و سال'],
     ['deal', 'بهترین پیشنهاد'], ['updated', 'آخرین پیگیری'], ['next-call', 'نزدیک‌ترین تماس']];
-  const sortSel = h('select', { 'aria-label': 'مرتب‌سازی', onchange: (e) => { B.sort = e.target.value; B.limit = LIST_PAGE; prefs.set('noja.sort', B.sort); renderResults(); } },
+  const sortSel = h('select', { 'aria-label': 'مرتب‌سازی', onchange: (e) => { B.sort = e.target.value; B.limit = LIST_PAGE; prefs.set(B.opts.sortKey || 'noja.sort', B.sort); renderResults(); } },
     sortOpts.map(([v, t]) => h('option', { value: v, selected: B.sort === v }, t)));
   const viewBtn = (v, ic, label) => h('button', { type: 'button', 'aria-pressed': String(B.view === v), 'aria-label': label, title: label,
     onclick: () => { B.view = v; prefs.set('noja.view', v); B.rows.clear(); renderResults(); } }, icon(ic));
@@ -461,7 +462,7 @@ function renderTable(list, med) {
     ['رنگ', null], ['گیربکس', null], ['بدنه', null], ['تماس بعدی', null], ['محل', null]];
   const sortFor = { price: 'price-asc', year: 'year-desc', km: 'km-asc' };
   const head = h('tr', null, cols.map(([t, k]) => h('th', null, k
-    ? h('button', { type: 'button', onclick: () => { B.sort = k === 'price' && B.sort === 'price-asc' ? 'price-desc' : sortFor[k]; prefs.set('noja.sort', B.sort); renderResults(); } }, t, icon('sort', 'sm'))
+    ? h('button', { type: 'button', onclick: () => { B.sort = k === 'price' && B.sort === 'price-asc' ? 'price-desc' : sortFor[k]; prefs.set(B.opts.sortKey || 'noja.sort', B.sort); renderResults(); } }, t, icon('sort', 'sm'))
     : t)));
   const rows = list.map((p) => {
     const img = safeImg((p.images || [])[0]);

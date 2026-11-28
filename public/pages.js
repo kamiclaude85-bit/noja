@@ -1779,8 +1779,14 @@ function renderDeals(view, params) {
     if (t === 'dealer') return d.level === 'dealer' && !isCompanyAd(a.post);
     return t ? d.level === t : d.deal;
   };
-  const picks = allAds().filter((a) => base(a) && isPick(a, tab));
-  const count = (c) => allAds().filter((a) => base(a) && isPick(a, c)).length;
+  // the same car advertised twice (same model, year, mileage and price: App.dups) is one offer
+  const oneOfTwins = (list) => {
+    const inList = new Set(list.map((a) => a.token));
+    return list.filter((a) => { const t = App.dups && App.dups.get(a.token); return !(t && inList.has(t) && t < a.token); });
+  };
+  const pickedAll = (t) => oneOfTwins(allAds().filter((a) => base(a) && isPick(a, t)));
+  const picks = pickedAll(tab);
+  const count = (c) => pickedAll(c).length;
   const nav = (patch) => {
     const keep = { ...(searchKey ? { search: searchKey } : {}), ...(tab ? { view: tab } : {}), ...pick };
     location.hash = `#/deals?${new URLSearchParams(Object.entries({ ...keep, ...patch }).filter(([, v]) => v))}`;
@@ -1798,9 +1804,14 @@ function renderDeals(view, params) {
   // Brand → model → year: deals are only comparable within the same model and model year.
   const tabNoun = tab === 'buy' ? 'خرید خوب' : !tab ? 'پیشنهاد ویژه' : 'آگهی';
   const pickerBox = h('div', { class: 'models-wrap' });
-  const drawPicker = () => pickerBox.replaceChildren(carPicker({ ads: picks, sel: pick, go: (p) => nav(p), noun: tabNoun }));
+  const TAB_KEYS = ['', 'buy', 'drops', 'dealer', 'hamrah', 'k45', 'caution'];
+  // also when new ads arrive (app.js): the brand counts and the tab counts follow them
+  const drawPicker = (fresh) => {
+    if (fresh) Array.from(tabs.children).forEach((b, i) => { const s = b.querySelector('small'); if (s) s.textContent = fa(count(TAB_KEYS[i])); });
+    pickerBox.replaceChildren(carPicker({ ads: fresh ? pickedAll(tab) : picks, sel: pick, go: (p) => nav(p), noun: tabNoun }));
+  };
   drawPicker();
-  refreshModelStrip = drawPicker;
+  refreshModelStrip = () => drawPicker(true);
   const selModel = modelKey ? (allAds().map((a) => P.modelOf(a.post)).find((m) => m.key === modelKey) || null) : null;
   const sel = selModel ? { label: selModel.label } : pick.brand ? { label: (carTree(picks).get(pick.brand) || { label: pick.brand }).label } : null;
   // The market for the chosen model + year, so each deal can be judged against it.
@@ -1826,8 +1837,9 @@ function renderDeals(view, params) {
   mountBrowser({
     root: box,
     key: `deals.${searchKey || 'all'}`,
+    sortKey: 'noja.sort.deals', defaultSort: 'model-year', // grouped by model and year unless another sort is picked
     criteria: {},
-    getPosts: () => allAds().filter((a) => base(a) && isPick(a, tab) && carPicked(a, pick))
+    getPosts: () => pickedAll(tab).filter((a) => carPicked(a, pick))
       .map((a, i) => ({ ...a.post, isNew: false, priceChange: null, order: i })),
     title: (n) => `${caution ? 'با احتیاط' : company ? SITE_FA[tab] : tab === 'dealer' ? 'نمایشگاهی' : tab === 'drops' ? 'ارزان‌شده' : tab === 'buy' ? 'خرید خوب' : 'پیشنهاد ویژه'}${sel ? ` — ${sel.label}${year ? ` ${faYear(year)}` : ''}` : ''} — ${fa(n)} آگهی`,
     emptyTitle: caution ? 'آگهی مشکوکی نیست' : company ? `ماشین ارزانی از ${SITE_FA[tab]} نیست` : tab === 'dealer' ? 'آگهی نمایشگاهیِ ارزانی نیست' : tab === 'drops' ? 'این هفته کسی قیمتش را پایین نیاورده' : tab === 'buy' ? 'خرید خوبی پیدا نشد' : 'فعلاً پیشنهاد ویژه‌ای نیست',
@@ -1838,9 +1850,6 @@ function renderDeals(view, params) {
       return v ? h('div', { class: `zone-note z-${v.zone}` }, ZONE_TEXT[v.zone], p._deal.approx ? ' (تقریبی)' : '', ` · خوب تا ${formatPrice(v.good)}`) : null;
     },
   });
-  // Grouped: model, then newest model year, then the best deal first.
-  B.sort = 'model-year';
-  renderResults();
   const open = params.get('open');
   if (open) setTimeout(() => openDrawer(open), 50);
 }

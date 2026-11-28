@@ -614,6 +614,8 @@
   }
 
   function computeDeals(posts, { now = Date.now(), newPrices = null } = {}) {
+    // ads saved before mileage in thousands was read right (parser.fixMileage)
+    if (P.fixMileage) for (const p of posts) P.fixMileage(p, now);
     const groups = marketGroups(posts, now);
     learnYearSteps(groups);
     learnOptionPremiums(groups);
