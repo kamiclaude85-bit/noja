@@ -241,13 +241,15 @@ class Notifier {
     return n;
   }
 
+  /** A message of one kind (needsYou, runs, health); connected to the online panel, the host sends it with the settings saved there. */
+  send(event, key, text, opts = {}) {
+    if (this.forward) return this.forward({ kind: event, key, text, urgent: !!opts.urgent });
+    return this.settings.events[event] !== false ? this.notify(key, text, opts) : false;
+  }
+
   /** Called by the bot: needs the user, or finished a run. */
   async runEvent(run, kind) {
-    // Connected to the online panel: the host sends it, with the settings saved there.
-    const send = (event, key, text, opts = {}) => {
-      if (this.forward) return this.forward({ kind: event, key, text, urgent: !!opts.urgent });
-      return this.settings.events[event] ? this.notify(key, text, opts) : false;
-    };
+    const send = (event, key, text, opts) => this.send(event, key, text, opts);
     if (kind === 'waiting-login') {
       return send('needsYou', `run:${run.id}:login`, '🔑 ربات ردیاب منتظر شماست: در پنجرهٔ کروم وارد حساب سایت آگهی‌ها شوید.', { urgent: true });
     }

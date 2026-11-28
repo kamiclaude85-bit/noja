@@ -200,6 +200,8 @@ function notify_send(string $key, string $text, bool $urgent = false): bool {
 }
 
 /** Due calls, visits soon, visits without a result. At most once a minute unless forced. */
+const BOT_SILENT_MS = 15 * 60000;
+
 function notify_tick(bool $force = false): int {
     $now = now_ms();
     if (!$force && $now - (int) kv_get('tick_at', 0) < 55000) return 0;
@@ -213,6 +215,18 @@ function notify_tick(bool $force = false): int {
             kv_set('notify_held', []);
             foreach ($held as $k => $text) if (notify_send((string) $k, $text)) $n++;
         }
+    }
+    // The PC bot has not checked in for 15 minutes (off, no internet, or stuck): told once per break,
+    // and again when it is back. A bot that is off cannot say so itself (health.js covers the rest).
+    $bot = kv_get('bot', []) ?: [];
+    $last = (int) ($bot['lastSeenAt'] ?? 0);
+    $out = (int) (kv_get('bot_outage', 0) ?: 0);
+    if ($last && !$out && $now - $last > BOT_SILENT_MS && $now - $last < 24 * CRM_HOUR) {
+        kv_set('bot_outage', $last);
+        if ($s['events']['needsYou']) notify_send("offline:$last", '⚠️ ربات ردیاب از ساعت ' . fa_time($last) . ' به پنل آنلاین وصل نشده. لپ‌تاپ روشن است و اینترنتش وصل است؟');
+    } elseif ($out && $last > $out && $now - $last < 5 * 60000) {
+        kv_set('bot_outage', 0);
+        if ($s['events']['needsYou']) notify_send("online:$out", '✅ ربات ردیاب دوباره به پنل وصل شد.');
     }
     $ev = $s['events'];
     $rows = db()->query('SELECT token, rec FROM radyab_ads')->fetchAll();

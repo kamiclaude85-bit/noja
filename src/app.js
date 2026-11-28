@@ -12,6 +12,7 @@ const { Cloud } = require('./cloud');
 const { PriceHistory } = require('./history');
 const { Story } = require('./story');
 const { Updater } = require('./updater');
+const { Health } = require('./health');
 const { dueSearches, localDay, planPriceCheck, dailyCheckDue } = require('./daily');
 const CRM = require('./crm');
 const { searchKey } = require('./scanner');
@@ -87,6 +88,7 @@ async function startApp(opts = {}) {
   }
   const notifier = new Notifier({ store, dataDir, log, apiBases: opts.notifyApiBases });
   let cloud = null;
+  let health = null;
   const onFinish = (run, kind) => {
     if (!cloud) return;
     // «پایان» on a batch search («خرید با بودجه») stops the rest of the batch too.
@@ -103,7 +105,7 @@ async function startApp(opts = {}) {
   // One bot for Divar and one for Bama, side by side (see pool.js).
   const scanner = new ScannerPool({ context, store, log, onEvent: (run, kind) => {
     if (cloud) cloud.syncSoon();
-    if (['done', 'stopped', 'error'].includes(kind)) onFinish(run, kind);
+    if (['done', 'stopped', 'error'].includes(kind)) { onFinish(run, kind); if (health) health.runEnded(run, kind); }
     return notifier.runEvent(run, kind);
   } });
   // Online panel (optional): set up from «پنل آنلاین» in the PC panel.
@@ -123,6 +125,14 @@ async function startApp(opts = {}) {
     isIdle: () => !scanner.busy && !story.busy,
   });
   cloud.updater = updater; // its version and state go up with every sync
+  // the bot's own health check (health.js): stuck searches ended, a still line started, a morning report
+  health = new Health({
+    dataDir, scanner, cloud, store, log,
+    send: (kind, key, text, o) => notifier.send(kind, key, text, o),
+    restart: process.env.RADYAB_SUPERVISED === '1' && opts.onUpdate ? () => opts.onUpdate(75) : null,
+  });
+  const healthTimer = setInterval(() => { health.check().catch(log); }, 2 * 60 * 1000);
+  healthTimer.unref();
   const server = createServer({ scanner, store, context, notifier, cloud, story, updater, quit: opts.onQuit });
   const port = await listen(server, opts.port || 4777);
   const panelUrl = `http://127.0.0.1:${port}/`;
@@ -224,6 +234,7 @@ async function startApp(opts = {}) {
     clearInterval(backupTimer);
     clearInterval(storyTimer);
     clearInterval(updateTimer);
+    clearInterval(healthTimer);
     clearInterval(notifyTimer);
     clearInterval(queueTimer);
     clearInterval(autoTimer);
@@ -236,7 +247,7 @@ async function startApp(opts = {}) {
   updateTimer.unref();
   setTimeout(() => { updater.check().catch(() => {}); }, 2 * 60 * 1000).unref();
 
-  return { context, scanner, store, notifier, cloud, server, port, panelUrl, close, autoCheck, updater };
+  return { context, scanner, store, notifier, cloud, server, port, panelUrl, close, autoCheck, updater, health };
 }
 
 module.exports = { startApp, launchChrome };
