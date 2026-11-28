@@ -266,6 +266,17 @@ class Scanner {
             run.stats.known++;
             continue;
           }
+          // the morning price check: the list's price is the ad's price, so a known ad whose
+          // price changed is not opened — the new price is written down from the list (an ad
+          // took ~30 s at the slow pace; Nov 2026). Ads you follow up are still opened below.
+          // a jump of more than a third (a down payment on the card, a typo) is opened to be sure
+          if (c.daily && now / before > 0.67 && now / before < 1.5 && !this.store.trackedTokens(key).includes(item.token)) {
+            const post = this.store.listPrice(item.token, now, key);
+            run.posts[item.token] = { ...post, order: item.order, isNew: false, firstSeenAt: rec.firstSeenAt, priceChange: { from: before, to: now } };
+            run.stats.priceChanged++;
+            run.stats.known++;
+            continue;
+          }
           item.priceFrom = before;
         }
         toVisit.push(item);
@@ -288,7 +299,9 @@ class Scanner {
       const trackedAll = [...new Set([key, ...(c.trackKeys || [])].flatMap((k) => this.store.trackedTokens(k)))];
       for (const token of trackedAll) {
         const rec = this.store.knownAd(token);
-        if (queued.has(token) || Date.now() - (rec.lastReadAt || 0) < recheckMs) continue;
+        // opened once a day at most: one ad found by several of the morning's searches is opened by the first
+        const today = c.daily && rec.lastReadAt && new Date(rec.lastReadAt).toDateString() === new Date().toDateString();
+        if (queued.has(token) || today || Date.now() - (rec.lastReadAt || 0) < recheckMs) continue;
         const it = run.items.find((x) => x.token === token) || { token, href: rec.post.url, title: rec.post.title, order: run.items.length };
         toVisit.push({ ...it, direct: !inList.has(token), priceFrom: rec.post.price, tracked: true });
         queued.add(token);

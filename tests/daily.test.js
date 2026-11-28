@@ -36,8 +36,8 @@ test('daily check: skipped when already checked by hand today', () => {
 
 test('daily check settings are cleaned', () => {
   assert.deepEqual(cleanAuto({ on: 1, hour: '7', full: 0 }), { on: true, hour: 7, full: false });
-  assert.deepEqual(cleanAuto({ on: true, hour: 99 }), { on: true, hour: 9, full: false });
-  assert.deepEqual(cleanAuto(null), { on: false, hour: 9, full: false });
+  assert.deepEqual(cleanAuto({ on: true, hour: 99 }), { on: true, hour: 6, full: false });
+  assert.deepEqual(cleanAuto(null), { on: false, hour: 6, full: false });
 });
 
 // ---------- daily price check of all saved searches ----------
@@ -99,4 +99,28 @@ test('price check is due once a day, from its hour, only when switched on', () =
   assert.equal(dailyCheckDue(dc(false), at(15)), false);
   assert.equal(dailyCheckDue(dc(true, localDay(at(9))), at(15)), false);
   assert.equal(dailyCheckDue(dc(true, localDay(at(9, 9))), at(15)), true); // checked yesterday
+});
+
+test('price check order: searches with followed-up ads, then one model, then wide price ranges', () => {
+  const now = Date.now();
+  const searches = {
+    wide: { criteria: { searchUrl: 'https://divar.ir/s/tehran/car?price=1-2' }, tokens: ['w1', 'w2', 'w3', 'w4', 'w5', 'w6'], lastRunAt: now },
+    model: { criteria: { searchUrl: 'https://divar.ir/s/tehran/car/peugeot/206' }, tokens: ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'], lastRunAt: now - 1000 },
+    tracked: { criteria: { query: 'تیبا' }, tokens: ['t1', 't2', 't3', 't4', 't5', 't6'], lastRunAt: now - 5000 },
+  };
+  const ads = { ...adsOf(['w1', 'w2', 'w3', 'w4', 'w5', 'w6', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6']), ...adsOf(['t1', 't2', 't3', 't4', 't5', 't6'], { t1: 'visit' }) };
+  const plan = planPriceCheck(searches, ads, STAGES, now);
+  assert.deepEqual(plan.items.map((x) => x.key), ['tracked', 'model', 'wide']);
+});
+
+test('a new price read from the list is written down without opening the ad', () => {
+  const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
+  const { Store } = require('../src/store');
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'radyab-lp-')));
+  store.rememberAd({ token: 'x1', title: 'پژو', price: 1000e6 }, 'k');
+  const read = store.knownAd('x1').lastReadAt;
+  const post = store.listPrice('x1', 950e6, 'k');
+  assert.equal(post.price, 950e6);
+  assert.deepEqual(store.knownAd('x1').priceHistory.map((h) => h.price), [1000e6, 950e6]);
+  assert.equal(store.knownAd('x1').lastReadAt, read, 'not counted as read');
 });

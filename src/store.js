@@ -243,6 +243,26 @@ class Store {
     return rec;
   }
 
+  /**
+   * A known ad's new price read from a search's list (the morning check), without opening it: the
+   * price and its history change; the rest of the ad stays as last read. Returns the ad.
+   */
+  listPrice(token, price, searchKey) {
+    const rec = this.db.ads[token];
+    if (!rec || !rec.post || !(price > 0)) return rec ? rec.post : null;
+    const now = Date.now();
+    rec.priceHistory = rec.priceHistory || [];
+    const last = rec.priceHistory[rec.priceHistory.length - 1];
+    if (!last || last.price !== price) rec.priceHistory.push({ t: now, price });
+    rec.post = { ...rec.post, price, priceFromList: now };
+    rec.lastListAt = now;
+    this.changes.ads.add(token);
+    if (searchKey) this.addToSearch(searchKey, token);
+    this.bump();
+    this.scheduleFlush();
+    return rec.post;
+  }
+
   /** Remember that an ad was deleted on Divar, so it is not retried. */
   markRemoved(token, searchKey) {
     const rec = this.db.ads[token] || { firstSeenAt: Date.now(), priceHistory: [] };

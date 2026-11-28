@@ -11,7 +11,7 @@
  */
 'use strict';
 
-const DEFAULT_HOUR = 9;
+const DEFAULT_HOUR = 6; // early, so the check is done by the start of the work day (was 9; Nov 2026)
 const DAY = 24 * 60 * 60 * 1000;
 
 function localDay(t) { return new Date(t).toLocaleDateString('en-CA'); }
@@ -116,6 +116,10 @@ function planPriceCheck(searches, ads, activeStages, now = Date.now(), busyKeys 
     }
     merged++;
   }
+  // the most useful first, so they are ready early: searches with ads you follow up, then those
+  // of one model, then the wide ones (a price range of every car: many ads, few of them for you)
+  const wide = (x) => { const c = x.s.criteria || {}; const u = String(c.searchUrl || ''); return !c.query && !/\/car\/[^/?]+/.test(u); };
+  chosen.sort((a, b) => b.tracked.length - a.tracked.length || Number(wide(a)) - Number(wide(b)) || b.used - a.used);
   return {
     items: chosen.map((x) => ({ key: x.key, criteria: { ...x.s.criteria, recheckAll: false, auto: true, daily: true, trackKeys: x.trackKeys } })),
     idle,
