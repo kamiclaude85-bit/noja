@@ -487,9 +487,13 @@ function sourceChip(p) {
   const other = App.dups && App.dups.get(p.token);
   const src = SITE_FA[p.source] ? p.source : 'divar';
   const oa = other && App.ads.get(other);
-  const osrc = oa && oa.post && SITE_FA[oa.post.source] ? oa.post.source : (src === 'divar' ? 'bama' : 'divar');
-  const text = `${SITE_FA[src]}${other ? ` · در ${SITE_FA[osrc]} هم هست` : ''}`;
-  return h('span', { class: `src-tag ${src}`, title: other ? 'همین ماشین (همان مدل، سال، کارکرد و قیمت) در دو سایت آگهی شده؛ در قیمت‌ها یک بار حساب می‌شود.' : `این آگهی از ${SITE_FA[src]} خوانده شده` }, text);
+  const osrc = oa && oa.post ? (SITE_FA[oa.post.source] ? oa.post.source : 'divar') : (src === 'divar' ? 'bama' : 'divar');
+  // the same ad posted twice on one site (deals.js reposted) or the same car on two sites
+  const again = other && osrc === src;
+  const text = `${SITE_FA[src]}${other ? (again ? ' · دوبار آگهی شده' : ` · در ${SITE_FA[osrc]} هم هست`) : ''}`;
+  const title = again ? `فروشنده همین آگهی را دوبار در ${SITE_FA[src]} گذاشته (همان توضیحات، قیمت و کارکرد)؛ یک ماشین است.`
+    : other ? 'همین ماشین (همان مدل، سال، کارکرد و قیمت) در دو سایت آگهی شده؛ در قیمت‌ها یک بار حساب می‌شود.' : `این آگهی از ${SITE_FA[src]} خوانده شده`;
+  return h('span', { class: `src-tag ${src}`, title }, text);
 }
 
 /**

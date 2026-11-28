@@ -390,3 +390,14 @@ test('far under the usual price is suspicious, never a bargain — also against 
   assert.equal(d.level, 'caution');
   assert.match(d.warnings[0], /کمتر از نصف قیمت معمول/);
 });
+
+test('the same ad posted twice on one site is one car; a dealer’s two cars are not', () => {
+  const { crossDuplicates } = require('../src/deals');
+  const desc = 'با سلام ماشین فوق تک برگ سند کم کارکرد همچنین بیمه کامل دارد';
+  const a = car('a1', 2295, 48000, { description: desc });
+  const b = car('a2', 2295, 48000, { description: desc });
+  const c = car('a3', 2295, 48000, { description: 'نمایشگاه ما: ماشین دوم با همین قیمت و کارکرد ولی متن دیگر' });
+  const d = crossDuplicates([a, b, c]);
+  assert.equal(d.get('a1'), 'a2');
+  assert.equal(d.get('a3'), undefined);
+});

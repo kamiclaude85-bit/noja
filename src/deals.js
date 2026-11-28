@@ -328,6 +328,14 @@
     const dp = Math.abs(a.price - b.price) / Math.max(a.price, b.price);
     return dk <= 100 && dp <= ((a.mileage || 0) % 1000 === 0 ? 0.005 : 0.015);
   };
+  /**
+   * The same ad posted again on the same site (a new address, the seller's very own words): the same
+   * description, price and mileage. Not a dealer's stock, whose cars differ in km or text (Nov 2026:
+   * a 207 showed twice among the special offers).
+   */
+  const descSig = (p) => P.normalizeText(String(p.description || '')).slice(0, 160);
+  const reposted = (a, b) => (a.source || 'divar') === (b.source || 'divar')
+    && a.price === b.price && a.mileage === b.mileage && descSig(a).length >= 30 && descSig(a) === descSig(b);
   function crossDuplicates(posts) {
     const out = new Map();
     const buckets = new Map();
@@ -341,7 +349,7 @@
     for (const list of buckets.values()) {
       for (const a of list) {
         if (out.has(a.token)) continue;
-        const b = list.find((x) => x !== a && !out.has(x.token) && sameCar(a, x));
+        const b = list.find((x) => x !== a && !out.has(x.token) && (sameCar(a, x) || reposted(a, x)));
         if (b) { out.set(a.token, b.token); out.set(b.token, a.token); }
       }
     }
