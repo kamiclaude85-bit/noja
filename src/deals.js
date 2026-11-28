@@ -27,6 +27,7 @@
   const SPECIAL_MIN = 0.10;
   const HOT_MIN = 0.12;
   const TOO_CHEAP = 0.3; // more than 30% under: suspicious
+  const ABSURD = 0.5; // more than half under: the price is not the car's price
   const STRICT_MIN = 0.15; // from 15% under, an ad must say enough about itself to be a special offer
   const GUIDE_MIN = 3; // fewer comparable ads: no numbers
   const GUIDE_SURE = 5; // fewer: «کم‌اطمینان»
@@ -435,7 +436,9 @@
     const tooCheap = discount > TOO_CHEAP;
     const accident = c.level === 'accident';
     if (installment) warnings.unshift('قیمت احتمالاً پیش‌پرداخت یا اقساطی است');
-    if (tooCheap) warnings.unshift('خیلی ارزان‌تر از بقیه؛ ممکن است تصادفی، پیش‌پرداخت یا کلاهبرداری باشد');
+    // under half the usual price (3 billion → 300 million): not a bargain, the price is not real
+    if (discount > ABSURD) warnings.unshift(`کمتر از نصف قیمت معمول (${fa(Math.round(discount * 100))}٪ پایین‌تر)؛ تقریباً حتماً پیش‌پرداخت، قسطی، قیمت اشتباه یا کلاهبرداری است`);
+    else if (tooCheap) warnings.unshift('خیلی ارزان‌تر از بقیه؛ ممکن است تصادفی، پیش‌پرداخت یا کلاهبرداری باشد');
     if (accident) warnings.unshift('تصادفی یا ضربهٔ شاسی');
     const tip = tipConflict(p);
     if (tip) warnings.unshift(`در عنوان «تیپ ${fa(tip.title)}» آمده ولی در مشخصات «تیپ ${fa(tip.spec)}»؛ قیمت معمول شاید برای تیپ دیگری باشد`);
@@ -454,9 +457,12 @@
     const cheap = score >= DEAL_MIN;
     const caution = (installment || tooCheap || accident || doubts.length) && discount > DEAL_MIN;
     // An approximate comparison is good enough to judge a price (the bar), not to put an ad in
-    // the special-offer, dealer or caution lists; nor is an ad that buys cars or whose trim is unsure.
+    // the special-offer or dealer lists; nor is an ad that buys cars or whose trim is unsure.
+    // Far too cheap is suspicious even against an approximate price: «با احتیاط» (Nov 2026: such
+    // ads were in no list at all, and their price bar said «عالی»).
     let level = null;
-    if (g.approx || buyAd || tip) level = null;
+    if (buyAd || tip) level = null;
+    else if (g.approx) level = tooCheap ? 'caution' : null;
     else if (caution) level = 'caution';
     else if (cheap && dealer) level = 'dealer';
     else if (cheap) level = score >= HOT_MIN ? 'hot' : score >= SPECIAL_MIN ? 'good' : 'buy';
@@ -704,7 +710,8 @@
     const great = round5m(expected * ZONES.great);
     const good = round5m(expected * ZONES.good);
     const fair = round5m(expected * fairTop);
-    const zone = price <= great ? 'great' : price <= good ? 'good' : price <= fair ? 'fair' : 'high';
+    // far under the usual price is not «عالی» but suspicious
+    const zone = price < expected * (1 - TOO_CHEAP) ? 'suspect' : price <= great ? 'great' : price <= good ? 'good' : price <= fair ? 'fair' : 'high';
     return { zone, great, good, fair, expected: round5m(expected), diff: price - expected };
   }
 

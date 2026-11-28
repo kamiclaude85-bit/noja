@@ -730,7 +730,7 @@ function usedNewLine(p, d) {
       cap ? h('small', null, ` — کارکردهٔ مدل ${faYear(p.year)} نباید بیشتر از حدود ${formatPrice(cap)} حساب شود${d.capped ? ' (قیمت معمول به همین محدود شد)' : ''}`) : null));
 }
 
-const ZONE_TEXT = { great: 'قیمت عالی', good: 'قیمت خوب', fair: 'قیمت معقول', high: 'گران' };
+const ZONE_TEXT = { suspect: 'مشکوک — خیلی ارزان', great: 'قیمت عالی', good: 'قیمت خوب', fair: 'قیمت معقول', high: 'گران' };
 
 /**
  * Drawer: where the price sits on a bar of the usual price for this car (model, trim, year,
@@ -767,7 +767,7 @@ function priceBar(p) {
   const bubble = Math.abs(v.diff) < d.expected * 0.01 ? 'هم‌قیمت بازار'
     : v.diff < 0 ? `${amount} پایین‌تر از قیمت معمول` : `${amount} بالاتر از قیمت معمول`;
   return h('div', { class: `pbar z-${v.zone}` },
-    h('div', { class: 'pbar-h' }, h('b', null, 'ارزیابی قیمت'), h('span', { class: `pbar-verdict${d.caution ? ' warn' : ''}` }, ZONE_TEXT[v.zone], d.caution ? ' — با احتیاط' : d.approx || d.spread > 0.15 ? ' (تقریبی)' : '')),
+    h('div', { class: 'pbar-h' }, h('b', null, 'ارزیابی قیمت'), h('span', { class: `pbar-verdict${d.caution ? ' warn' : ''}` }, ZONE_TEXT[v.zone], d.caution && v.zone !== 'suspect' ? ' — با احتیاط' : v.zone === 'suspect' ? '' : d.approx || d.spread > 0.15 ? ' (تقریبی)' : '')),
     h('div', { class: 'pbar-track-wrap' },
       // shifted by its own width in the same proportion, so it stays inside the box at the ends
       h('div', { class: 'pbar-bubble', style: `inset-inline-start:${at(p.price)};transform:translateX(-${at(p.price)})` }, bubble),
@@ -778,6 +778,8 @@ function priceBar(p) {
         h('span', { class: 'seg high', style: `inset-inline-start:${at(v.fair)};inset-inline-end:0` }),
         was > p.price ? h('span', { class: 'pbar-was', title: `قیمت قبلی: ${formatPrice(was)}`, style: `inset-inline-start:${at(was)}` }) : null,
         h('span', { class: 'pbar-dot', style: `inset-inline-start:${at(p.price)}` }))),
+    v.zone === 'suspect' ? h('div', { class: 'pbar-suspect' }, icon('alert', 'sm'),
+      `${fa(Math.round((1 - p.price / d.expected) * 100))}٪ زیر قیمت معمول؛ ماشین سالم این‌قدر ارزان نیست. احتمالاً پیش‌پرداخت، قسطی، قیمت اشتباه، تصادفی سنگین یا کلاهبرداری است — بدون دیدن مدارک و ماشین هیچ پولی واریز نکنید.`) : null,
     dropLine,
     newLine,
     h('ul', { class: 'pbar-advice' },

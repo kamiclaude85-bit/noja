@@ -376,3 +376,17 @@ test('«میخوام» is not «وام»: not an installment ad', () => {
   assert.equal(isInstallment({ description: 'وقت تعمیرات رو ندارم میخوام همینجوری رد کنم بره' }), false);
   assert.equal(isInstallment({ description: 'امکان وام بانکی' }), true);
 });
+
+test('far under the usual price is suspicious, never a bargain — also against an approximate price', () => {
+  const { priceVerdict } = require('../src/deals');
+  assert.equal(priceVerdict(300e6, 3000e6).zone, 'suspect');
+  assert.equal(priceVerdict(2000e6, 3000e6).zone, 'suspect');
+  assert.equal(priceVerdict(2700e6, 3000e6).zone, 'great');
+  // ten ads of one model around 3 billion, and one at 300 million
+  const posts = Array.from({ length: 10 }, (_, i) => car(`p${i}`, 3000 + i * 10, 100000));
+  posts.push(car('cheap', 300, 100000));
+  const d = computeDeals(posts).get('cheap');
+  assert.equal(d.deal, false);
+  assert.equal(d.level, 'caution');
+  assert.match(d.warnings[0], /کمتر از نصف قیمت معمول/);
+});
