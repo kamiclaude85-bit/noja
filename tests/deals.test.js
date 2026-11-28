@@ -70,7 +70,9 @@ test('paint counts in the usual price, from the specs or the description', () =>
   assert.ok(d.get('two-tone').discount < 0.15, 'judged against a two-tone price, not a clean one');
   const np = d.get('no-paint');
   assert.equal(np.body.level, 'clean');
-  assert.equal(np.deal, true);
+  // 6% under: «خرید خوب» (a special offer starts at 10% under)
+  assert.equal(np.deal, false);
+  assert.equal(np.goodBuy, true);
   assert.ok(np.warnings.some((w) => w.includes('برگهٔ کارشناسی')));
 });
 

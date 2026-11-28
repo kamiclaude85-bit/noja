@@ -23,14 +23,25 @@
   }
 
   /** Lower-cased, Persian-normalized text used for matching. */
+  // the same short texts (model names, trims, colors) come back thousands of times when the
+  // panel judges every ad: they are kept (Nov 2026: this alone was a third of the time)
+  const NORM_CACHE = new Map();
   function normalizeText(input) {
-    return toEnDigits(input)
+    const key = typeof input === 'string' ? input : String(input == null ? '' : input);
+    const short = key.length <= 120;
+    if (short) { const hit = NORM_CACHE.get(key); if (hit !== undefined) return hit; }
+    const out = toEnDigits(key)
       .replace(/ي/g, 'ی')
       .replace(/ك/g, 'ک')
       .replace(/[‌‏‎]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
       .toLowerCase();
+    if (short) {
+      if (NORM_CACHE.size > 50000) NORM_CACHE.clear();
+      NORM_CACHE.set(key, out);
+    }
+    return out;
   }
 
   /**
@@ -455,6 +466,9 @@
     const brand = raw
       // a link's text read along with the name: «… بنزینیآگهی‌های بیشتر برای سمند …»
       .replace(/آگهی(?:‌|\s)?های بیشتر برای.*$/, '')
+      // how the car is sold, not part of its name (Bama, Hamrah Mechanic): «پیش فروش …», «حواله …», «صفر کیلومتر …»
+      .replace(/^\s*(?:پیش(?:‌|\s)?فروش|حواله|صفر(?:\s*کیلومتر)?)\s+/, '')
+      .replace(/هاچ\s+بک/g, 'هاچبک')
       .replace(/\s+/g, ' ').trim();
     if (!brand) return { key: '', label: 'نامشخص', trim: '' };
     // The model from Divar's own catalog (car-models.js): the longest catalog name the ad's name
@@ -462,6 +476,18 @@
     // Mechanic and Khodro45 names are already in Divar's words, so all four sites meet here.
     const norm = normalizeText(brand).split(' ').filter(Boolean);
     const hit = catalogModelOf(norm);
+    // the catalog name's words in another order («هیوندای سوناتا چهار سیلندر اتوماتیک YF» →
+    // «هیوندای سوناتا YF», longer than the «هیوندای سوناتا» it starts with), or, with no catalog
+    // name at its start, only a shared start («فونیکس تیگو 7 پرو مکس (F7)» → «فونیکس تیگو 7 پرو مکس»)
+    const loose = catalogLooseOf(norm, !!hit);
+    if (loose && (!hit || loose.split(' ').length > hit.split(' ').length)) {
+      {
+        const orig = brand.split(' ');
+        const byNorm = new Map(orig.map((o) => [normalizeText(o), o]));
+        const used = new Set(loose.split(' '));
+        return { key: loose, label: loose.split(' ').map((x) => byNorm.get(x) || x).join(' '), trim: orig.filter((o) => !used.has(normalizeText(o))).join(' ') };
+      }
+    }
     if (hit) {
       // the label and trim in the ad's own spelling («جک S5», not «جک s5»)
       const n = hit.split(' ').length;
@@ -496,6 +522,21 @@
       if (w.length <= words.length && w.every((x, i) => words[i] === x)) return w.join(' ');
     }
     return null;
+  }
+  /** Looser: all of a catalog name's words in the ad's name (same first two), or the longest shared start of 3+ words. */
+  function catalogLooseOf(words, subsetOnly) {
+    const list = CATALOG_INDEX && CATALOG_INDEX.get(words[0]);
+    if (!list || words.length < 2) return null;
+    const have = new Set(words);
+    for (const w of list) if (w.length >= 3 && w[1] === words[1] && w.every((x) => have.has(x))) return w.join(' ');
+    if (subsetOnly) return null;
+    let best = 0;
+    for (const w of list) {
+      let i = 0;
+      while (i < w.length && i < words.length && w[i] === words[i]) i++;
+      if (i > best) best = i;
+    }
+    return best >= 3 ? words.slice(0, best).join(' ') : null;
   }
 
 

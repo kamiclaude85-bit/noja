@@ -416,7 +416,46 @@ td.good { color: var(--good); }
 .bot-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
 .bot-chip.on { background: var(--good-soft); color: var(--good); }
 .bot-chip.on .dot { background: var(--good); }
-/* Car model cards (ads page) */
+/* Car picker: brand → model → year, with a search box (ads and special-offer pages) */
+.car-picker { padding: 12px; margin: 6px 0 10px; display: flex; flex-direction: column; gap: 10px; }
+.cp-search { position: relative; }
+.cp-search > .icon { position: absolute; inset-inline-start: 12px; top: 12px; color: var(--text-3); pointer-events: none; }
+.cp-input { width: 100%; height: 42px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding-inline: 36px 12px; font: inherit; font-size: 15px; background: var(--surface); color: var(--text); }
+.cp-input:focus { outline: 3px solid var(--primary-soft); border-color: var(--primary); }
+.cp-sugg { position: absolute; inset-inline: 0; top: 46px; z-index: 30; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); box-shadow: var(--shadow-md); overflow: hidden; }
+.cp-sugg button { display: flex; width: 100%; align-items: center; gap: 8px; border: 0; background: none; padding: 10px 12px; font: inherit; color: var(--text); text-align: start; cursor: pointer; }
+.cp-sugg button:hover, .cp-sugg button.on { background: var(--primary-soft); }
+.cp-sugg small { color: var(--text-3); margin-inline-start: auto; white-space: nowrap; }
+.cp-kind { font-size: 11px; color: var(--text-3); background: var(--surface-2); border-radius: 5px; padding: 1px 6px; }
+.cp-none { padding: 10px 12px; color: var(--text-3); }
+.cp-crumbs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; }
+.cp-crumbs button { border: 0; background: none; color: var(--primary); font: inherit; cursor: pointer; padding: 2px 0; }
+.cp-crumbs span { color: var(--text-3); }
+.cp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+.cp-tile { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font: inherit; text-align: start; cursor: pointer; min-height: 58px; }
+.cp-tile:hover { border-color: var(--primary); }
+.cp-tile b { font-size: 14.5px; }
+.cp-tile small { color: var(--text-3); font-size: 12.5px; }
+.cp-more { align-self: flex-start; border: 0; background: none; color: var(--primary); font: inherit; cursor: pointer; padding: 2px 0; }
+.car-picker .quick { margin: 0; }
+.cp-yearbox { display: flex; gap: 8px; align-items: stretch; }
+.cp-yall { flex: 0 0 auto; min-width: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: var(--surface); color: var(--text); font: inherit; font-weight: 700; cursor: pointer; }
+.cp-yall small { font-size: 11.5px; font-weight: 400; opacity: .75; }
+.cp-yall[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.cp-years { flex: 1; display: flex; gap: 4px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
+.cp-year { flex: 0 0 42px; display: flex; flex-direction: column; align-items: center; gap: 3px; border: 0; background: none; padding: 0; font: inherit; color: var(--text-2); cursor: pointer; }
+.cp-yn { font-size: 11px; color: var(--text-3); }
+.cp-ycol { width: 100%; height: 56px; display: flex; align-items: flex-end; border-radius: 6px; background: var(--surface-2); overflow: hidden; }
+.cp-yfill { width: 100%; border-radius: 6px; background: #c9d1e6; transition: background .15s; }
+.cp-yy { font-size: 11.5px; }
+.cp-year:hover .cp-yfill { background: #a9b5d4; }
+.cp-year[aria-pressed="true"] .cp-yfill { background: var(--primary); }
+.cp-year[aria-pressed="true"] .cp-yy { color: var(--primary); font-weight: 700; }
+.cp-year:focus-visible, .cp-yall:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 6px; }
+.cp-extra { display: flex; justify-content: flex-end; }
+@media (prefers-color-scheme: dark) { .cp-yfill { background: #3a4466; } .cp-year:hover .cp-yfill { background: #4b5784; } }
+@media (max-width: 560px) { .cp-grid { grid-template-columns: repeat(2, 1fr); } }
+/* Car model cards */
 .models-wrap:empty { display: none; }
 .models { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 10px; margin: 4px 0 6px; scroll-snap-type: x proximity; scrollbar-width: thin; }
 .model-card { flex: 0 0 156px; scroll-snap-align: start; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); color: var(--text); text-align: center; cursor: pointer; font: inherit; transition: border-color .15s var(--ease), box-shadow .15s var(--ease); }
@@ -710,6 +749,7 @@ tr.sold { opacity: .55; }
 .deal-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 700; padding: 2px 10px; border-radius: 99px; white-space: nowrap; }
 .deal-badge.hot { background: #fff1e6; color: #c2410c; }
 .deal-badge.good { background: #fff7e0; color: #a16207; }
+.deal-badge.buy { background: var(--good-soft); color: var(--good); }
 .deal-badge.caution { background: var(--bad-soft); color: var(--bad); }
 .deal-badge.dealer { background: var(--line-soft, #eef1f5); color: var(--muted, #5b6472); }
 .nav-badge.deal { background: #ea580c; color: #fff; }

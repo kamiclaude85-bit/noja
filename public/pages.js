@@ -232,6 +232,174 @@ function adTabMatch(f, tab, viewName) {
 // =========================================================
 let refreshModelStrip = null;
 
+// =========================================================
+// Car picker: brand → model → year, with a search box that suggests as you type (like Divar).
+// Used on «پیگیری آگهی‌ها» and «پیشنهاد ویژه» instead of one long row of every model.
+// =========================================================
+/**
+ * «همهٔ جستجوها»: the same search run again (same car, same filters) is one choice, not one per run.
+ * Returns [{ key, label, keys:Set, n }] (key: the one in the address; n: its ads, counted once).
+ */
+function searchChoices() {
+  const byLabel = new Map();
+  const of = new Map();
+  for (const s of App.searches) {
+    const label = describeCriteria(s.criteria);
+    let c = byLabel.get(label);
+    if (!c) byLabel.set(label, (c = { key: s.key, label, keys: new Set(), n: 0 }));
+    c.keys.add(s.key);
+    of.set(s.key, c);
+  }
+  for (const a of allAds()) {
+    const seen = new Set();
+    for (const k of a.searches || []) { const c = of.get(k); if (c && !seen.has(c)) { seen.add(c); c.n++; } }
+  }
+  return Array.from(byLabel.values());
+}
+/** The keys of the chosen search and of the same search's other runs. */
+function searchKeysOf(key) {
+  if (!key) return null;
+  const c = searchChoices().find((x) => x.keys.has(key));
+  return c ? c.keys : new Set([key]);
+}
+function searchSelect(searchKey, onPick, withCount) {
+  const list = searchChoices();
+  if (list.length < 2) return null;
+  const cur = list.find((c) => c.keys.has(searchKey));
+  return h('select', { class: 'search-sel', 'aria-label': 'جستجو', onchange: (e) => onPick(e.target.value) },
+    h('option', { value: '' }, 'همهٔ جستجوها'),
+    list.map((c) => h('option', { value: c.key, selected: c === cur }, withCount ? `${c.label} (${fa(c.n)})` : c.label)));
+}
+
+/** The brand of a model key («پژو 206» → «پژو»), from Divar's list of makes (divar-models.json). */
+function brandOfModel(key) {
+  if (!CATALOG.brands) return String(key || '').split(' ')[0] || 'سایر';
+  if (!CATALOG.brandIndex) {
+    CATALOG.brandIndex = CATALOG.brands.map((b) => ({ fa: b.fa, n: P.normalizeText(b.fa) })).filter((b) => b.n).sort((x, y) => y.n.length - x.n.length);
+  }
+  const k = P.normalizeText(key || '');
+  const b = CATALOG.brandIndex.find((x) => k === x.n || k.startsWith(`${x.n} `));
+  return b ? P.normalizeText(b.fa) : (k.split(' ')[0] || 'سایر');
+}
+const PICKER_TOP = 12; // brands shown before «+ n برند دیگر»
+let pickerAllBrands = false;
+
+/** Brands → models → years of `ads`, with counts. */
+function carTree(ads) {
+  const brands = new Map();
+  for (const a of ads) {
+    const m = P.modelOf(a.post);
+    if (!m.key) continue;
+    const bk = brandOfModel(m.key);
+    let b = brands.get(bk);
+    if (!b) brands.set(bk, (b = { key: bk, label: '', n: 0, models: new Map() }));
+    b.n++;
+    let g = b.models.get(m.key);
+    if (!g) b.models.set(m.key, (g = { key: m.key, label: m.label, n: 0, years: new Map() }));
+    g.n++;
+    if (a.post.year) g.years.set(a.post.year, (g.years.get(a.post.year) || 0) + 1);
+  }
+  for (const b of brands.values()) {
+    // the brand's name as ads write it (the first words of its most common model)
+    const top = Array.from(b.models.values()).sort((x, y) => y.n - x.n)[0];
+    b.label = top.label.split(' ').slice(0, b.key.split(' ').length).join(' ') || b.key;
+  }
+  return brands;
+}
+/** Does an ad match the picked brand / model / year? */
+function carPicked(a, sel) {
+  if (!sel.brand && !sel.model && !sel.year) return true;
+  const m = P.modelOf(a.post);
+  if (sel.model && m.key !== sel.model) return false;
+  if (sel.brand && !sel.model && brandOfModel(m.key) !== sel.brand) return false;
+  return !sel.year || a.post.year === sel.year;
+}
+/**
+ * The picker. ads: what is counted (the page's list before the pick); sel: { brand, model, year };
+ * go(patch): changes the page's address; noun: what is counted («آگهی», «پیشنهاد ویژه»);
+ * extra(model): more chips for a picked model.
+ */
+function carPicker({ ads, sel, go, noun = 'آگهی', extra }) {
+  if (!CATALOG.brands) loadCatalog().then(() => { if (refreshModelStrip) refreshModelStrip(); });
+  const tree = carTree(ads);
+  const brandKey = sel.brand || (sel.model ? brandOfModel(sel.model) : '');
+  const brand = tree.get(brandKey);
+  const model = brand && sel.model ? brand.models.get(sel.model) : null;
+  const count = (n) => h('small', { class: 'num' }, `${fa(n)} ${noun}`);
+
+  // ---- search with suggestions ----
+  const items = [];
+  for (const b of tree.values()) {
+    items.push({ kind: 'برند', text: b.label, n: b.n, pick: { brand: b.key, model: '', year: '' } });
+    for (const g of b.models.values()) if (b.models.size > 1 || P.normalizeText(g.label) !== b.key) items.push({ kind: 'مدل', text: g.label, n: g.n, pick: { brand: '', model: g.key, year: '' } });
+  }
+  const box = h('div', { class: 'cp-sugg', role: 'listbox', hidden: true });
+  let hits = [];
+  let at = 0;
+  const input = h('input', { type: 'search', class: 'cp-input', placeholder: 'جستجوی ماشین… مثلاً ۲۰۶، النترا، جک', 'aria-label': 'جستجوی ماشین', autocomplete: 'off' });
+  const mark = () => Array.from(box.children).forEach((c, i) => c.classList.toggle('on', i === at));
+  const suggest = () => {
+    const words = P.normalizeText(input.value).split(' ').filter(Boolean);
+    if (!words.length) { box.hidden = true; return; }
+    hits = items.filter((x) => { const t = P.normalizeText(x.text); return words.every((w) => t.includes(w)); })
+      .sort((x, y) => y.n - x.n).slice(0, 8);
+    at = 0;
+    box.replaceChildren(...(hits.length
+      ? hits.map((x, i) => h('button', { type: 'button', role: 'option', class: i ? null : 'on', onmousedown: (e) => { e.preventDefault(); go(x.pick); } },
+        h('span', { class: 'cp-kind' }, x.kind), h('bdi', null, x.text), count(x.n)))
+      : [h('div', { class: 'cp-none' }, 'چیزی پیدا نشد')]));
+    box.hidden = false;
+  };
+  input.addEventListener('input', suggest);
+  input.addEventListener('blur', () => setTimeout(() => { box.hidden = true; }, 120));
+  input.addEventListener('keydown', (e) => {
+    if (box.hidden || !hits.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : hits.length - 1)) % hits.length; mark(); }
+    else if (e.key === 'Enter') { e.preventDefault(); go(hits[at].pick); }
+    else if (e.key === 'Escape') box.hidden = true;
+  });
+
+  // ---- where you are: همه › پژو › 206 › ۱۳۸۸ ----
+  const crumb = (label, patch, last) => (last ? h('b', null, label) : h('button', { type: 'button', onclick: () => go(patch) }, label));
+  const one = brand && brand.models.size === 1; // «دنا», «ساینا»: the brand is the model
+  const crumbs = h('nav', { class: 'cp-crumbs', 'aria-label': 'ماشین انتخاب‌شده' },
+    crumb('همهٔ ماشین‌ها', { brand: '', model: '', year: '' }, !brand && !sel.year),
+    brand ? [h('span', { 'aria-hidden': 'true' }, '‹'), crumb(brand.label, { brand: brand.key, model: '', year: '' }, !model && !sel.year)] : null,
+    model && !one ? [h('span', { 'aria-hidden': 'true' }, '‹'), crumb(model.label.slice(brand.label.length).trim() || model.label, { brand: '', model: model.key, year: '' }, !sel.year)] : null,
+    sel.year ? [h('span', { 'aria-hidden': 'true' }, '‹'), h('b', null, faYear(sel.year))] : null);
+
+  // ---- brands, then models, then years ----
+  let body;
+  if (!brand) {
+    const list = Array.from(tree.values()).sort((x, y) => y.n - x.n);
+    const shown = pickerAllBrands ? list : list.slice(0, PICKER_TOP);
+    body = [h('div', { class: 'cp-grid' }, shown.map((b) => h('button', { type: 'button', class: 'cp-tile', onclick: () => go(b.models.size === 1 ? { brand: '', model: Array.from(b.models.keys())[0], year: '' } : { brand: b.key, model: '', year: '' }) },
+      h('b', null, b.label), count(b.n)))),
+    list.length > shown.length ? h('button', { type: 'button', class: 'cp-more', onclick: () => { pickerAllBrands = true; if (refreshModelStrip) refreshModelStrip(); } }, `+ ${fa(list.length - shown.length)} برند دیگر`) : null];
+  } else if (!model) {
+    body = h('div', { class: 'cp-grid' }, Array.from(brand.models.values()).sort((x, y) => y.n - x.n).map((g) => h('button', { type: 'button', class: 'cp-tile', onclick: () => go({ brand: '', model: g.key, year: '' }) },
+      h('b', null, g.label.slice(brand.label.length).trim() || g.label), count(g.n))));
+  } else {
+    const years = Array.from(model.years.entries()).sort((x, y) => y[0] - x[0]);
+    // a small chart of the years: one column each, as tall as its number of ads; sideways scroll
+    const max = Math.max(1, ...years.map(([, n]) => n));
+    const row = h('div', { class: 'cp-years', role: 'group', 'aria-label': 'سال ساخت' },
+      years.map(([y, n]) => h('button', { type: 'button', class: 'cp-year', 'aria-pressed': String(y === sel.year), 'aria-label': `${faYear(y)}: ${fa(n)} ${noun}`, onclick: () => go({ year: y === sel.year ? '' : y }) },
+        h('span', { class: 'cp-yn num' }, fa(n)),
+        h('span', { class: 'cp-ycol' }, h('span', { class: 'cp-yfill', style: `height:${Math.max(8, Math.round((n / max) * 100))}%` })),
+        h('span', { class: 'cp-yy num' }, faYear(y)))));
+    body = [
+      h('div', { class: 'cp-yearbox' },
+        h('button', { type: 'button', class: 'cp-yall', 'aria-pressed': String(!sel.year), onclick: () => go({ year: '' }) }, 'همه', h('small', { class: 'num' }, fa(model.n))),
+        row),
+      extra ? h('div', { class: 'cp-extra' }, extra(model)) : null];
+    // the picked year in sight
+    if (sel.year) setTimeout(() => { const on = row.querySelector('[aria-pressed="true"]'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' }); }, 0);
+  }
+  return h('section', { class: 'card car-picker' },
+    h('div', { class: 'cp-search' }, icon('search', 'sm'), input, box), crumbs, body);
+}
+
 function modelGroups(ads) {
   const groups = new Map();
   for (const a of ads) {
@@ -752,29 +920,27 @@ function renderAds(view, params) {
   const viewName = AD_VIEWS[params.get('view')] ? params.get('view') : null;
   const tab = viewName ? null : (params.get('stage') || 'active');
   const searchKey = params.get('search') || '';
-  const modelKey = params.get('model') || '';
-  const trimKey = params.get('trim') || '';
+  const pick = { brand: params.get('brand') || '', model: params.get('model') || '', year: Number(params.get('year')) || 0 };
   const period = reviewPeriod();
   const city = reviewCity();
-  const inSearch = (a) => (!searchKey || a.searches.includes(searchKey)) && inPeriod(a, period) && inCity(a, city);
-  const inModel = (a) => {
-    if (!modelKey) return true;
-    const m = P.modelOf(a.post);
-    return m.key === modelKey && (!trimKey || P.normalizeText(m.trim) === trimKey);
-  };
+  const sKeys = searchKeysOf(searchKey);
+  const inSearch = (a) => (!sKeys || a.searches.some((k) => sKeys.has(k))) && inPeriod(a, period) && inCity(a, city);
+  const inModel = (a) => carPicked(a, pick);
   const ads = allAds().filter(inSearch);
-  // Switching tabs keeps the chosen model; choosing a model keeps the tab.
+  // Switching tabs keeps the chosen car; choosing a car keeps the tab.
   const nav = (patch) => {
-    const keep = { ...(searchKey ? { search: searchKey } : {}), ...(modelKey ? { model: modelKey } : {}), ...(trimKey ? { trim: trimKey } : {}) };
+    const keep = { ...(searchKey ? { search: searchKey } : {}), ...pick };
     const q = new URLSearchParams(Object.entries({ ...keep, ...patch }).filter(([, v]) => v));
     location.hash = `#/ads?${q}`;
   };
   const here = viewName ? { view: viewName } : { stage: tab };
   const strip = h('div', { class: 'models-wrap' });
-  const drawStrip = () => strip.replaceChildren(...modelStrip(
-    allAds().filter(inSearch).filter((a) => adTabMatch(adFlags(a), tab, viewName)),
-    modelKey, trimKey,
-    (m, t) => nav({ ...here, model: m || '', trim: t || '' })));
+  const drawStrip = () => strip.replaceChildren(carPicker({
+    ads: allAds().filter(inSearch).filter((a) => adTabMatch(adFlags(a), tab, viewName)),
+    sel: pick,
+    go: (p) => nav({ ...here, ...p }),
+    extra: (m) => h('a', { class: 'chip-btn', href: `#/prices?model=${encodeURIComponent(m.key)}` }, icon('trend', 'sm'), `قیمت‌یاب ${m.label}`),
+  }));
   refreshModelStrip = drawStrip;
 
   const tabs = h('div', { class: 'stage-tabs', role: 'tablist' },
@@ -788,9 +954,9 @@ function renderAds(view, params) {
     return h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': String(viewName === k), onclick: () => (viewName === k ? nav({}) : nav({ view: k })) },
       k === 'calls' ? icon('phone', 'sm') : k === 'drops' ? icon('trend', 'sm') : icon('alert', 'sm'), label, h('small', null, fa(n)));
   }));
-  const searchSel = App.searches.length > 1 ? h('select', { class: 'search-sel', 'aria-label': 'جستجو', onchange: (e) => {
-    const q = new URLSearchParams(params); if (e.target.value) q.set('search', e.target.value); else q.delete('search'); location.hash = `#/ads?${q}`;
-  } }, h('option', { value: '' }, 'همهٔ جستجوها'), App.searches.map((s) => h('option', { value: s.key, selected: s.key === searchKey }, `${describeCriteria(s.criteria)} (${fa(s.count)})`))) : null;
+  const searchSel = searchSelect(searchKey, (v) => {
+    const q = new URLSearchParams(params); if (v) q.set('search', v); else q.delete('search'); location.hash = `#/ads?${q}`;
+  }, true);
 
   const box = h('div');
   view.replaceChildren(h('div', { class: 'page wide' },
@@ -1592,15 +1758,17 @@ function budgetCity() { return (CITIES.find(([, n]) => n === reviewCity()) || ['
 // renderBudget: see budget.js
 
 function renderDeals(view, params) {
-  const tab = ['caution', 'dealer', 'drops', 'hamrah', 'k45'].includes(params.get('view')) ? params.get('view') : '';
+  const tab = ['buy', 'caution', 'dealer', 'drops', 'hamrah', 'k45'].includes(params.get('view')) ? params.get('view') : '';
   const company = tab === 'hamrah' || tab === 'k45';
   const caution = tab === 'caution';
   const searchKey = params.get('search') || '';
-  const modelKey = params.get('model') || '';
-  const year = Number(params.get('year')) || 0;
+  const pick = { brand: params.get('brand') || '', model: params.get('model') || '', year: Number(params.get('year')) || 0 };
+  const modelKey = pick.model;
+  const year = pick.year;
   const city = reviewCity();
   const period = reviewPeriod();
-  const base = (a) => (!searchKey || a.searches.includes(searchKey)) && inCity(a, city) && inPeriod(a, period) && !a.removed && stageOf(a) !== 'rejected';
+  const sKeys = searchKeysOf(searchKey);
+  const base = (a) => (!sKeys || a.searches.some((k) => sKeys.has(k))) && inCity(a, city) && inPeriod(a, period) && !a.removed && stageOf(a) !== 'rejected';
   // «ارزان‌شده»: the seller lowered the price in the last 7 days (judged on the price bar).
   // «همراه مکانیک» / «خودرو۴۵»: their cars under the usual price; «نمایشگاهی»: the other dealers
   const isPick = (a, t) => {
@@ -1614,36 +1782,27 @@ function renderDeals(view, params) {
   const picks = allAds().filter((a) => base(a) && isPick(a, tab));
   const count = (c) => allAds().filter((a) => base(a) && isPick(a, c)).length;
   const nav = (patch) => {
-    const keep = { ...(searchKey ? { search: searchKey } : {}), ...(tab ? { view: tab } : {}), ...(modelKey ? { model: modelKey } : {}), ...(year ? { year } : {}) };
+    const keep = { ...(searchKey ? { search: searchKey } : {}), ...(tab ? { view: tab } : {}), ...pick };
     location.hash = `#/deals?${new URLSearchParams(Object.entries({ ...keep, ...patch }).filter(([, v]) => v))}`;
   };
   const tabs = h('div', { class: 'stage-tabs', role: 'tablist' },
     h('button', { role: 'tab', type: 'button', 'aria-selected': String(!tab), onclick: () => nav({ view: '' }) }, icon('flame', 'sm'), 'پیشنهاد ویژه', h('small', { class: 'num' }, fa(count('')))),
+    h('button', { role: 'tab', type: 'button', 'aria-selected': String(tab === 'buy'), onclick: () => nav({ view: 'buy' }) }, icon('check', 'sm'), 'خرید خوب', h('small', { class: 'num' }, fa(count('buy')))),
     h('button', { role: 'tab', type: 'button', 'aria-selected': String(tab === 'drops'), onclick: () => nav({ view: 'drops' }) }, icon('trend', 'sm'), 'ارزان‌شده', h('small', { class: 'num' }, fa(count('drops')))),
     h('button', { role: 'tab', type: 'button', 'aria-selected': String(tab === 'dealer'), onclick: () => nav({ view: 'dealer' }) }, icon('store', 'sm'), 'نمایشگاهی', h('small', { class: 'num' }, fa(count('dealer')))),
     h('button', { role: 'tab', type: 'button', 'aria-selected': String(tab === 'hamrah'), onclick: () => nav({ view: 'hamrah' }) }, icon('check', 'sm'), 'همراه مکانیک', h('small', { class: 'num' }, fa(count('hamrah')))),
     h('button', { role: 'tab', type: 'button', 'aria-selected': String(tab === 'k45'), onclick: () => nav({ view: 'k45' }) }, icon('check', 'sm'), 'خودرو۴۵', h('small', { class: 'num' }, fa(count('k45')))),
     h('button', { role: 'tab', type: 'button', 'aria-selected': String(caution), onclick: () => nav({ view: 'caution' }) }, icon('alert', 'sm'), 'با احتیاط', h('small', { class: 'num' }, fa(count('caution')))));
-  const searchSel = App.searches.length > 1 ? h('select', { class: 'search-sel', 'aria-label': 'جستجو', onchange: (e) => nav({ search: e.target.value }) },
-    h('option', { value: '' }, 'همهٔ جستجوها'), App.searches.map((s) => h('option', { value: s.key, selected: s.key === searchKey }, describeCriteria(s.criteria)))) : null;
+  const searchSel = searchSelect(searchKey, (v) => nav({ search: v, brand: '', model: '', year: '' }));
 
-  // Model → year: deals are only comparable within the same model and model year.
-  const models = new Map();
-  for (const a of picks) {
-    const m = P.modelOf(a.post);
-    const g = models.get(m.key) || { key: m.key, label: m.label, n: 0, years: new Map() };
-    g.n++;
-    if (a.post.year) g.years.set(a.post.year, (g.years.get(a.post.year) || 0) + 1);
-    models.set(m.key, g);
-  }
-  const list = Array.from(models.values()).sort((x, y) => y.n - x.n);
-  const sel = models.get(modelKey);
-  const modelChips = list.length > 1 || modelKey ? h('div', { class: 'quick' },
-    h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': String(!modelKey), onclick: () => nav({ model: '', year: '' }) }, 'همهٔ مدل‌ها', h('small', null, fa(picks.length))),
-    list.map((g) => h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': String(g.key === modelKey), onclick: () => nav({ model: g.key, year: '' }) }, g.label, h('small', null, fa(g.n))))) : null;
-  const yearChips = sel && sel.years.size ? h('div', { class: 'quick trims' },
-    h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': String(!year), onclick: () => nav({ year: '' }) }, 'همهٔ سال‌ها', h('small', null, fa(sel.n))),
-    Array.from(sel.years.entries()).sort((x, y) => y[0] - x[0]).map(([y, n]) => h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': String(y === year), onclick: () => nav({ year: y }) }, faYear(y), h('small', null, fa(n))))) : null;
+  // Brand → model → year: deals are only comparable within the same model and model year.
+  const tabNoun = tab === 'buy' ? 'خرید خوب' : !tab ? 'پیشنهاد ویژه' : 'آگهی';
+  const pickerBox = h('div', { class: 'models-wrap' });
+  const drawPicker = () => pickerBox.replaceChildren(carPicker({ ads: picks, sel: pick, go: (p) => nav(p), noun: tabNoun }));
+  drawPicker();
+  refreshModelStrip = drawPicker;
+  const selModel = modelKey ? (allAds().map((a) => P.modelOf(a.post)).find((m) => m.key === modelKey) || null) : null;
+  const sel = selModel ? { label: selModel.label } : pick.brand ? { label: (carTree(picks).get(pick.brand) || { label: pick.brand }).label } : null;
   // The market for the chosen model + year, so each deal can be judged against it.
   const market = sel && year ? App.guide.filter((g) => g.enough && g.modelKey === modelKey && g.year === year) : [];
   const marketLine = market.length ? h('div', { class: 'notice soft' }, icon('trend'), h('div', { class: 'grow' },
@@ -1655,23 +1814,23 @@ function renderDeals(view, params) {
       ? 'خیلی ارزان‌تر از بقیه، تصادفی، یا قیمتی که احتمالاً پیش‌پرداخت/اقساطی است. قبل از هر کاری با دقت بررسی کنید.'
       : company
         ? `ماشین‌هایی که ${SITE_FA[tab]} کارشناسی کرده و خودش می‌فروشد و زیر قیمت معمول هم‌مدل‌هایشان است؛ گزارش کارشناسی در صفحهٔ هر آگهی است.`
+      : tab === 'buy'
+        ? 'فروشندهٔ شخصی، ۵ تا ۱۰ درصد زیر قیمت معمول هم‌مدل و هم‌سال‌هایش؛ پیشنهاد ویژه از ۱۰٪ زیر قیمت شروع می‌شود.'
       : tab === 'dealer'
         ? 'ارزان‌تر از هم‌مدل‌ها، ولی فروشنده نمایشگاه، واسطه یا فروشندهٔ حواله است.'
         : tab === 'drops'
           ? 'فروشنده در ۷ روز گذشته قیمت را پایین آورده. در صفحهٔ هر آگهی، نوار قیمت می‌گوید قیمت تازه عالی، خوب، معقول یا گران است.'
         : 'فقط فروشندهٔ شخصی. هر آگهی با آگهی‌های همان مدل، تیپ و سال مقایسه شده؛ کارکرد و رنگ و تعویضی (از مشخصات و توضیحات) در قیمت معمولش حساب شده.',
     [citySelect(() => render()), periodSelect(() => render()), searchSel]),
-    tabs, modelChips, yearChips, marketLine, box));
+    tabs, pickerBox, marketLine, box));
   mountBrowser({
     root: box,
     key: `deals.${searchKey || 'all'}`,
     criteria: {},
-    getPosts: () => allAds().filter((a) => base(a) && isPick(a, tab))
-      .filter((a) => !modelKey || P.modelOf(a.post).key === modelKey)
-      .filter((a) => !year || a.post.year === year)
+    getPosts: () => allAds().filter((a) => base(a) && isPick(a, tab) && carPicked(a, pick))
       .map((a, i) => ({ ...a.post, isNew: false, priceChange: null, order: i })),
-    title: (n) => `${caution ? 'با احتیاط' : company ? SITE_FA[tab] : tab === 'dealer' ? 'نمایشگاهی' : tab === 'drops' ? 'ارزان‌شده' : 'پیشنهاد ویژه'}${sel ? ` — ${sel.label}${year ? ` ${faYear(year)}` : ''}` : ''} — ${fa(n)} آگهی`,
-    emptyTitle: caution ? 'آگهی مشکوکی نیست' : company ? `ماشین ارزانی از ${SITE_FA[tab]} نیست` : tab === 'dealer' ? 'آگهی نمایشگاهیِ ارزانی نیست' : tab === 'drops' ? 'این هفته کسی قیمتش را پایین نیاورده' : 'فعلاً پیشنهاد ویژه‌ای نیست',
+    title: (n) => `${caution ? 'با احتیاط' : company ? SITE_FA[tab] : tab === 'dealer' ? 'نمایشگاهی' : tab === 'drops' ? 'ارزان‌شده' : tab === 'buy' ? 'خرید خوب' : 'پیشنهاد ویژه'}${sel ? ` — ${sel.label}${year ? ` ${faYear(year)}` : ''}` : ''} — ${fa(n)} آگهی`,
+    emptyTitle: caution ? 'آگهی مشکوکی نیست' : company ? `ماشین ارزانی از ${SITE_FA[tab]} نیست` : tab === 'dealer' ? 'آگهی نمایشگاهیِ ارزانی نیست' : tab === 'drops' ? 'این هفته کسی قیمتش را پایین نیاورده' : tab === 'buy' ? 'خرید خوبی پیدا نشد' : 'فعلاً پیشنهاد ویژه‌ای نیست',
     emptyText: tab === 'drops' ? 'وقتی فروشنده‌ای قیمتش را پایین بیاورد، اینجا می‌آید.' : 'وقتی آگهی‌ای از هم‌مدل‌ها و هم‌سال‌هایش ارزان‌تر باشد، اینجا می‌آید.',
     // the verdict of the price bar, so a lowered price can be judged from the list
     rowNote: (p) => {

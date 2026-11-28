@@ -22,6 +22,9 @@
   const DAY = 864e5;
   const MARKET_DAYS = 60; // the market is the asking prices of the last two months
   const DEAL_MIN = 0.05; // at least 5% under the usual price (after extras / problems)
+  // «پیشنهاد ویژه» from 10% under (Nov 2026: from 5%, a third of a model's ads were «ویژه»);
+  // 5 to 10% under is «خرید خوب»
+  const SPECIAL_MIN = 0.10;
   const HOT_MIN = 0.12;
   const TOO_CHEAP = 0.3; // more than 30% under: suspicious
   const STRICT_MIN = 0.15; // from 15% under, an ad must say enough about itself to be a special offer
@@ -95,6 +98,7 @@
   const usualGear = new Map();
   function learnGears(posts) {
     kindCache.clear();
+    trimMemo = new WeakMap();
     if (newIndex) newIndex = new WeakMap(); // the list's gearboxes may lean on usualGear
     const count = new Map();
     for (const p of posts || []) {
@@ -109,7 +113,14 @@
     for (const [k, c] of count) usualGear.set(k, c.auto > c.manual ? 'auto' : 'manual');
   }
   /** The trim of an ad, as above. */
+  // asked many times for each ad while judging; renewed with the gearboxes (learnGears)
+  let trimMemo = new WeakMap();
   const trimOf = (p) => {
+    let t = trimMemo.get(p);
+    if (t === undefined) { t = trimOfRaw(p); trimMemo.set(p, t); }
+    return t;
+  };
+  const trimOfRaw = (p) => {
     const m = P.modelOf(p);
     // no «تیپ N» in the specs but one in the title («پژو 206» / «۲۰۶ تیپ ۵ مدل ۹۶»): the title's
     const t = /تیپ\s*\d/.test(P.normalizeText(m.trim)) ? null : tipOf(p.title);
@@ -210,6 +221,13 @@
    */
   function slope(points, level) {
     if (points.length < 6) return null;
+    // a big model (600 ads of 206) is plenty with 150 of them, spread over the mileage: the pairs
+    // grow with the square, and this was the slowest step of the panel (Nov 2026)
+    if (points.length > 150) {
+      const sorted = points.slice().sort((a, b) => a[0] - b[0]);
+      const step = sorted.length / 150;
+      points = Array.from({ length: 150 }, (_, i) => sorted[Math.floor(i * step)]);
+    }
     const s = [];
     for (let i = 0; i < points.length; i++) {
       for (let k = i + 1; k < points.length; k++) {
@@ -223,10 +241,14 @@
     return level ? Math.max(b, (-0.03 * level) / 1e4) : b;
   }
 
-  const fa = (n) => Number(n).toLocaleString('fa-IR');
+  // one formatter each (toLocaleString builds a new one on every call)
+  const FA0 = new Intl.NumberFormat('fa-IR');
+  const FA_B = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 });
+  const FA_M = new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 0 });
+  const fa = (n) => FA0.format(Number(n));
   function priceFa(n) {
-    if (n >= 1e9) return `${(n / 1e9).toLocaleString('fa-IR', { maximumFractionDigits: 2 })} میلیارد`;
-    return `${(n / 1e6).toLocaleString('fa-IR', { maximumFractionDigits: 0 })} میلیون`;
+    if (n >= 1e9) return `${FA_B.format(n / 1e9)} میلیارد`;
+    return `${FA_M.format(n / 1e6)} میلیون`;
   }
 
   function quantile(sorted, f) {
@@ -437,7 +459,7 @@
     if (g.approx || buyAd || tip) level = null;
     else if (caution) level = 'caution';
     else if (cheap && dealer) level = 'dealer';
-    else if (cheap) level = score >= HOT_MIN ? 'hot' : 'good';
+    else if (cheap) level = score >= HOT_MIN ? 'hot' : score >= SPECIAL_MIN ? 'good' : 'buy';
     return {
       model: g.key, peers: g.n, sure: g.sure && !g.approx, approx: g.approx || null, installment, expected: Math.round(expected), discount, score,
       // what it was compared with: the asking prices (as if clean) and the usual mileage
@@ -446,7 +468,7 @@
       // 4% over the usual price, or the top of the middle half when the market itself is wider (≤8%)
       spread: g.q1 && g.q3 ? (g.q3 - g.q1) / g.marketRaw : null,
       fairTop: g.q3 ? Math.min(1.08, Math.max(ZONES.fair, g.q3 / g.marketRaw + 0.01)) : ZONES.fair,
-      level, deal: level === 'hot' || level === 'good', caution: level === 'caution', dealer,
+      level, deal: level === 'hot' || level === 'good', goodBuy: level === 'buy', caution: level === 'caution', dealer,
       body: c, reasons, warnings, options: opt.notes.length ? { factor: opt.factor, notes: opt.notes } : null,
     };
   }
@@ -686,7 +708,7 @@
     return { zone, great, good, fair, expected: round5m(expected), diff: price - expected };
   }
 
-  const api = { computeDeals, crossDuplicates, optionPremiums: () => optionPremiums, optionAdjust, OPTION_FA, trimKey, trimOf, kindOf, newCarFor, newCarCeiling, priceVerdict, ZONES, isInstallment, marketable: (p, now = Date.now()) => marketable(p, now), modelName, priceGuide, myCarPrice, budgetPicks, isHavaleh, isBuyAd, tipConflict, BODY_FACTORS, DEAL_MIN, HOT_MIN, TOO_CHEAP, MARKET_DAYS };
+  const api = { computeDeals, crossDuplicates, optionPremiums: () => optionPremiums, optionAdjust, OPTION_FA, trimKey, trimOf, kindOf, newCarFor, newCarCeiling, priceVerdict, ZONES, isInstallment, marketable: (p, now = Date.now()) => marketable(p, now), modelName, priceGuide, myCarPrice, budgetPicks, isHavaleh, isBuyAd, tipConflict, BODY_FACTORS, DEAL_MIN, SPECIAL_MIN, HOT_MIN, TOO_CHEAP, MARKET_DAYS };
   root.NojaDeals = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

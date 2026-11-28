@@ -315,3 +315,16 @@ test('«بدون …» lists: long with «و», with commas of body words; not p
   assert.equal(lv('بدون تصادف. کاپوت رنگ شده'), 'paint');
   assert.equal(lv('بدون رنگ ولی گلگیر جلو صافکاری شده'), 'minor');
 });
+
+test('model names: words in another order, «پیش فروش» / «حواله» / «صفر کیلومتر», shared start', () => {
+  const P = require('../src/parser');
+  const key = (b) => P.modelOf({ brand: b }).key;
+  assert.strictEqual(key('هیوندای سوناتا چهار سیلندر اتوماتیک YF'), 'هیوندای سوناتا yf');
+  assert.strictEqual(key('پیش فروش فونیکس آریزو 8 (Z8) اکسلنت'), 'فونیکس آریزو 8 (z8)');
+  assert.strictEqual(key('حواله تارا دنده ای V1 پلاس 6 سرعته'), 'تارا');
+  assert.strictEqual(key('صفر کیلومتر هیوندای سوناتا'), 'هیوندای سوناتا');
+  assert.strictEqual(key('ام وی ام 315 هاچ بک پلاس اتوماتیک'), 'ام وی ام 315 هاچبک');
+  assert.strictEqual(key('ام‌وی‌ام X33 اتوماتیک'), key('ام وی ام X33 کراس'));
+  assert.strictEqual(key('پژو 206 تیپ 2'), 'پژو 206');
+  assert.strictEqual(P.modelOf({ brand: 'هیوندای سوناتا چهار سیلندر اتوماتیک YF' }).label, 'هیوندای سوناتا YF');
+});

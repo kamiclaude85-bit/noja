@@ -509,6 +509,9 @@ function dealBadge(deal, long) {
   if (deal.level === 'caution') {
     return h('span', { class: 'deal-badge caution', title: deal.warnings.join('\n') }, icon('alert', 'sm'), long ? `${pct}٪ ارزان‌تر — با احتیاط` : 'با احتیاط');
   }
+  if (deal.level === 'buy') {
+    return h('span', { class: 'deal-badge buy', title: deal.reasons.join('\n') }, icon('check', 'sm'), long ? `خرید خوب — ${pct}٪ زیر قیمت معمول` : 'خرید خوب');
+  }
   return h('span', { class: `deal-badge ${deal.level}`, title: deal.reasons.join('\n') }, icon('flame', 'sm'),
     long ? `پیشنهاد ویژه — ${pct}٪ زیر قیمت معمول` : 'پیشنهاد ویژه');
 }
