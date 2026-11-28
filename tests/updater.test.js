@@ -46,3 +46,12 @@ test('watchdog: code 75 starts the new version; code 0 ends it', () => {
   assert.equal(runs(root), 'xx');
   assert.match(r.stdout, /starting the new version/);
 });
+
+test('watchdog: code 0 right after an update was put in still starts the new version', () => {
+  // first run: puts an update in (pending.json) and ends with 0 (the race of Nov 2026);
+  // second run: the new version confirms it (pending.json gone) and is switched off
+  const root = folder("const fs=require('fs'),path=require('path'),p=path.join(__dirname,'..','runs.txt'),u=path.join(__dirname,'..','data','updates','pending.json'); const n=fs.existsSync(p)?fs.readFileSync(p,'utf8').length:0; fs.appendFileSync(p,'x'); if(!n) fs.writeFileSync(u, JSON.stringify({from:'v1',to:'v2',at:Date.now()})); else fs.rmSync(u,{force:true}); process.exit(0);");
+  const r = run(root);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(runs(root), 'xx');
+});

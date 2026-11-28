@@ -48,6 +48,9 @@ function start() {
   });
   child.on('exit', (code) => {
     if (code === RESTART) { log('update installed, starting the new version'); start(); return; }
+    // an update just put in (pending.json of the last minutes): start it, whatever the code
+    const fresh = readJson(path.join(UPD, 'pending.json'));
+    if (code === 0 && fresh && Date.now() - (fresh.at || 0) < 5 * 60 * 1000) { log('update installed, starting the new version'); start(); return; }
     if (code === 0) process.exit(0);
     const pending = readJson(path.join(UPD, 'pending.json'));
     if (pending && rollback(pending)) { start(); return; }

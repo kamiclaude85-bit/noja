@@ -33,7 +33,11 @@ async function alreadyRunning() {
   };
   // a remote update put in place (updater.js): close Chrome and the panel, end with 75 so the
   // watchdog (boot.js) starts the new version
+  // closing Chrome below also fires the 'close' handler further down: it must end with this code
+  // too — it ended with 0 and the watchdog took that for «turned off» (Nov 2026: the bot stayed off)
+  let exitCode = 0;
   const restartForUpdate = async (code) => {
+    exitCode = code;
     if (app) {
       await app.close().catch(() => {});
       await app.context.close().catch(() => {});
@@ -45,7 +49,7 @@ async function alreadyRunning() {
   setTimeout(() => { try { app.updater.confirm(); } catch (_) { /* nothing on trial */ } }, 60 * 1000).unref();
   console.log(`${new Date().toISOString()} Radyab is running. Control panel: ${app.panelUrl}`);
   console.log('To quit: «خاموش کردن ربات» in the panel\'s settings (or Ctrl+C here).');
-  app.context.on('close', () => { app.close().finally(() => process.exit(0)); });
+  app.context.on('close', () => { app.close().finally(() => process.exit(exitCode)); });
   process.on('SIGINT', quit);
   process.on('SIGTERM', quit);
 })().catch((err) => {
