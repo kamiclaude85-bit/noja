@@ -11,7 +11,9 @@ const CATALOG = { brands: null, loading: null, items: null, models: null };
 function loadCatalog() {
   if (CATALOG.brands) return Promise.resolve(CATALOG.brands);
   if (!CATALOG.loading) {
-    CATALOG.loading = fetch('divar-models.json').then((r) => r.json()).then((j) => { CATALOG.brands = j.brands || []; return CATALOG.brands; })
+    // Divar's trims of each model (divar-trims.json) come with it, for the car picker's trim step
+    const trims = fetch('divar-trims.json').then((r) => r.json()).then((j) => { CATALOG.trims = j.models || {}; }).catch(() => { CATALOG.trims = {}; });
+    CATALOG.loading = Promise.all([fetch('divar-models.json').then((r) => r.json()), trims]).then(([j]) => { CATALOG.brands = j.brands || []; return CATALOG.brands; })
       .catch(() => { CATALOG.brands = []; return CATALOG.brands; });
   }
   return CATALOG.loading;

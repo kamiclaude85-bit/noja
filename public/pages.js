@@ -284,16 +284,53 @@ function brandOfModel(key) {
 const PICKER_TOP = 12; // brands shown before «+ n برند دیگر»
 let pickerAllBrands = false;
 
+/** The words of a trim, one spelling each: «دنده/دنده ای/manual», «اتومات/اتوماتیک/automatic», «1.8 لیتر/1800cc»… */
+function trimWordsOf(s) {
+  const t = ` ${P.normalizeText(s || '')} `
+    .replace(/[()\-/،,+]/g, ' ')
+    .replace(/ دنده ?ای | دنده | manual | mt /g, ' MAN ')
+    .replace(/ اتوماتیک | اتومات | automatic | cvt /g, ' AUTO ')
+    .replace(/پاناروما|panorama/g, 'پانوراما')
+    .replace(/(\d)\.(\d) ?لیتر/g, (_, a, b) => ` ${a}${b}00cc `)
+    .replace(/(\d{4}) ?cc/g, ' $1cc ')
+    .replace(/تیپ ?(\d+)/g, ' tip$1 ')
+    .replace(/ وی ?(\d)/g, ' v$1 ')
+    .replace(/cross/g, 'کراس');
+  return t.split(' ').filter(Boolean);
+}
 /**
- * A model's trim group, like Divar's own: «تیپ ۲», «تیپ ۳ پانوراما», «صندوق‌دار (SD)», «کروک».
- * «تیپ 2» and «تیپ ۲» are one; «تیپ 5 فول» is «تیپ ۵»; every «SD V8 / V20…» is «صندوق‌دار (SD)».
- * Other models: the first two words of the trim («دنده ای», «پانوراما اتوماتیک»).
+ * A model's trim group, as Divar groups it (divar-trims.json: Divar's own trim list of each model,
+ * read from its car pages): «پانوراما دنده‌ای», «اتوماتیک TU5P», «تیپ ۵»… An ad is put under the
+ * longest Divar trim whose words it all has, whatever site and spelling it came from. «SD» and
+ * «کروک» are groups of their own; a model Divar has no list for: «تیپ N», else the first two words.
  */
-function trimGroupOf(trim) {
+const trimMemo = new Map();
+function trimGroupOf(trim, modelKey) {
+  const ck = `${modelKey || ''}|${trim || ''}`;
+  let hit = trimMemo.get(ck);
+  if (hit) return hit;
+  hit = trimGroupRaw(trim, modelKey);
+  if (CATALOG.trims) { if (trimMemo.size > 20000) trimMemo.clear(); trimMemo.set(ck, hit); }
+  return hit;
+}
+function trimGroupRaw(trim, modelKey) {
   const t = P.normalizeText(trim || '');
   if (!t) return { key: '-', label: 'بدون تیپ' };
   if (/(^| )sd( |$)|صندوق/.test(t)) return { key: 'sd', label: 'صندوق‌دار (SD)' };
-  if (/کروک|(^| )cc( |$)/.test(t)) return { key: 'cc', label: 'کروک' };
+  if (/کروک/.test(t)) return { key: 'cc', label: 'کروک' };
+  const list = CATALOG.trims && modelKey ? CATALOG.trims[modelKey] : null;
+  // Divar lists no trims for this model (سوناتا YF، J7…): one group, no trim step
+  if (list && !list.length) return { key: '-', label: 'بدون تیپ' };
+  if (list && list.length) {
+    const have = new Set(trimWordsOf(t));
+    const own = new Set(trimWordsOf(modelKey));
+    let best = null; let bestN = 0;
+    for (const [slug, name] of list) {
+      const w = trimWordsOf(name).filter((x) => !own.has(x));
+      if (w.length > bestN && w.every((x) => have.has(x))) { best = { key: slug, label: name }; bestN = w.length; }
+    }
+    if (best) return best;
+  }
   const m = t.match(/تیپ ?(\d+)/);
   if (m) {
     const pano = /پانوراما|پاناروما/.test(t);
@@ -318,7 +355,7 @@ function carTree(ads) {
     if (!g) b.models.set(m.key, (g = { key: m.key, label: m.label, n: 0, years: new Map(), trims: new Map() }));
     g.n++;
     yearOf(g.years, a.post.year);
-    const tg = trimGroupOf(m.trim);
+    const tg = trimGroupOf(m.trim, m.key);
     let t = g.trims.get(tg.key);
     if (!t) g.trims.set(tg.key, (t = { ...tg, n: 0, years: new Map(), prices: [], kms: [] }));
     t.n++;
@@ -339,7 +376,7 @@ function carPicked(a, sel) {
   const m = P.modelOf(a.post);
   if (sel.model && m.key !== sel.model) return false;
   if (sel.brand && !sel.model && brandOfModel(m.key) !== sel.brand) return false;
-  if (sel.trim && trimGroupOf(m.trim).key !== sel.trim) return false;
+  if (sel.trim && trimGroupOf(m.trim, m.key).key !== sel.trim) return false;
   return !sel.year || a.post.year === sel.year;
 }
 /**
@@ -348,7 +385,8 @@ function carPicked(a, sel) {
  * extra(model): more chips for a picked model.
  */
 function carPicker({ ads, sel, go, noun = 'آگهی', extra }) {
-  if (!CATALOG.brands) loadCatalog().then(() => { if (refreshModelStrip) refreshModelStrip(); });
+  // when Divar's makes and trims arrive, the picker and the list (a trim in the address) are drawn again
+  if (!CATALOG.brands) loadCatalog().then(() => { if (refreshModelStrip) refreshModelStrip(); if (typeof refreshBrowser === 'function') refreshBrowser(); });
   const tree = carTree(ads);
   const brandKey = sel.brand || (sel.model ? brandOfModel(sel.model) : '');
   const brand = tree.get(brandKey);
@@ -428,7 +466,7 @@ function carPicker({ ads, sel, go, noun = 'آگهی', extra }) {
       if (x.removed || !x.post) continue;
       const m = P.modelOf(x.post);
       if (m.key !== model.key) continue;
-      const k = trimGroupOf(m.trim).key;
+      const k = trimGroupOf(m.trim, m.key).key;
       const st = market.get(k) || { prices: [], kms: [] };
       if (x.post.price > 0) st.prices.push(x.post.price);
       if (x.post.mileage != null) st.kms.push(x.post.mileage);
@@ -1881,10 +1919,10 @@ function renderDeals(view, params) {
   drawPicker();
   refreshModelStrip = () => drawPicker(true);
   const selModel = modelKey ? (allAds().map((a) => P.modelOf(a.post)).find((m) => m.key === modelKey) || null) : null;
-  const trimName = pick.trim ? (allAds().map((a) => P.modelOf(a.post)).filter((m) => m.key === modelKey).map((m) => trimGroupOf(m.trim)).find((t) => t.key === pick.trim) || {}).label : '';
+  const trimName = pick.trim ? (allAds().map((a) => P.modelOf(a.post)).filter((m) => m.key === modelKey).map((m) => trimGroupOf(m.trim, m.key)).find((t) => t.key === pick.trim) || {}).label : '';
   const sel = selModel ? { label: `${selModel.label}${trimName ? ` ${trimName}` : ''}` } : pick.brand ? { label: (carTree(picks).get(pick.brand) || { label: pick.brand }).label } : null;
   // The market for the chosen model + year, so each deal can be judged against it.
-  const market = sel && year ? App.guide.filter((g) => g.enough && g.modelKey === modelKey && g.year === year && (!pick.trim || trimGroupOf(g.trim).key === pick.trim)) : [];
+  const market = sel && year ? App.guide.filter((g) => g.enough && g.modelKey === modelKey && g.year === year && (!pick.trim || trimGroupOf(g.trim, g.modelKey).key === pick.trim)) : [];
   const marketLine = market.length ? h('div', { class: 'notice soft' }, icon('trend'), h('div', { class: 'grow' },
     market.map((g, i) => [i ? ' · ' : '', h('bdi', null, `${g.trim || g.label} ${faYear(g.year)}: `), 'بازار ', h('b', { class: 'num' }, formatPrice(g.market)), ' · خرید خوب تا ', h('b', { class: 'num' }, formatPrice(g.buyGood))]))) : null;
 
