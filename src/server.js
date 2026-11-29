@@ -81,6 +81,8 @@ function cleanCriteria(b) {
     trackKeys: Array.isArray(b.trackKeys) ? b.trackKeys.filter((k) => typeof k === 'string' && k.length < 300).slice(0, 40) : [],
     // only re-check these followed-up ads (no saved search holds them any more; see app.js)
     trackOnly: !!b.trackOnly,
+    // trackOnly that opens old ads (not followed up) to see whether they are still on the site
+    verify: !!b.verify,
     trackTokens: Array.isArray(b.trackTokens) ? b.trackTokens.filter((t) => typeof t === 'string' && /^[A-Za-z0-9_-]{4,32}$/.test(t)).slice(0, 300) : [],
     trackRecheckHours: b.trackRecheckHours != null && Number(b.trackRecheckHours) >= 0 ? Number(b.trackRecheckHours) : 20,
     searchUrl,
@@ -162,6 +164,12 @@ function createServer({ scanner, store, context, notifier, cloud, story = null, 
           const s = store.setAuto(String(b.key || ''), cleanAuto(b));
           return send(res, 200, { ok: true, auto: s.auto });
         } catch (e) { return send(res, 404, { error: e.message }); }
+      }
+      // How long an ad stays «فعال» / «قدیمی»: { activeDays: 3, oldDays: 10 }.
+      if (p === '/api/life' && req.method === 'POST') {
+        const life = store.setLife(await readBody(req));
+        if (cloud) cloud.syncSoon();
+        return send(res, 200, { ok: true, life });
       }
       // Daily cap of each site: { divar: 2000, bama: 2000, hamrah: 2000, k45: 2000 }.
       if (p === '/api/caps' && req.method === 'POST') {

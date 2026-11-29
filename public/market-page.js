@@ -37,6 +37,61 @@ function marketSpark(points, w = 140, hgt = 36) {
   return svg;
 }
 
+/** Model key → its name, from the ads. */
+function modelNames() {
+  const out = new Map();
+  for (const p of App.marketPosts || []) { const m = P.modelOf(p); if (m.key && !out.has(m.key)) out.set(m.key, m.label); }
+  return out;
+}
+
+/** The price index of one model over the last 60 days (first day = 100) and how long its archived ads stayed on the market. */
+function modelIndexCard(modelKey) {
+  const idx = NojaDeals.priceIndex(App.marketPosts || []);
+  const s = idx.series(`m:${modelKey}`);
+  const days = NojaDeals.marketDays(App.marketRecords || [], { life: App.life }).get(modelKey);
+  const dFa = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('fa-IR', { day: 'numeric', month: 'long' });
+  const body = s && s.length > 1 ? (() => {
+    const first = s[0]; const last = s[s.length - 1];
+    const change = last.v / first.v - 1;
+    return [
+      h('p', { class: 'big num' }, pctFa(change), h('small', { class: 'muted' }, ` از ${dFa(first.day)} تا ${dFa(last.day)}`)),
+      marketSpark(s.map((x) => ({ v: x.v / 100 })), 560, 120),
+      h('small', { class: 'muted' }, 'شاخص هم‌سنگ: هر آگهی تازه و هر تغییر قیمت، بعد از اصلاح بدنه و کارکرد، با قیمت معمول هم‌مدل و هم‌تیپ و هم‌سال خودش سنجیده می‌شود؛ میانهٔ هر روز، بعد میانگین ۷ روزه (روز اول = ۱۰۰). پس روزی که فقط ماشین‌های قدیمی آگهی شوند شاخص تکان نمی‌خورد. قیمت‌های قدیمی‌تر با همین شاخص به امروز آورده می‌شوند.'),
+    ];
+  })() : [h('p', { class: 'muted' }, 'هنوز آگهی تازهٔ کافی برای ساختن شاخص این مدل نیست (به شاخص برند یا کل بازار تکیه می‌شود).')];
+  return h('section', { class: 'card index-card' }, h('div', { class: 'card-h' }, h('h2', null, icon('trend', 'sm'), 'شاخص قیمت این مدل')),
+    ...body,
+    days ? h('p', { class: 'muted', style: 'margin:10px 0 0' }, `میانهٔ روزهای روی بازار: `, h('b', { class: 'num' }, `${fa(days.median)} روز`), ` (از روی ${fa(days.n)} آگهی بایگانی‌شده)`) : null);
+}
+
+/** «تحلیل بازار»: the index of any model with enough ads, and the days on the market of each model. */
+function indexAndDaysCards() {
+  const idx = NojaDeals.priceIndex(App.marketPosts || []);
+  const names = modelNames();
+  const models = idx.models().slice(0, 40);
+  const days = NojaDeals.marketDays(App.marketRecords || [], { life: App.life });
+  const box = h('div');
+  const draw = (key) => {
+    const s = idx.series(`m:${key}`);
+    box.replaceChildren(s && s.length > 1 ? [
+      h('p', { class: 'big num' }, pctFa(s[s.length - 1].v / s[0].v - 1), h('small', { class: 'muted' }, ' در ۶۰ روز اخیر')),
+      marketSpark(s.map((x) => ({ v: x.v / 100 })), 560, 120)] : h('p', { class: 'muted' }, 'داده کم است.'));
+  };
+  const sel = h('select', { 'aria-label': 'مدل', onchange: (e) => draw(e.target.value) }, models.map((m) => h('option', { value: m.model }, `${names.get(m.model) || m.model} (${fa(m.n)})`)));
+  if (models.length) draw(models[0].model);
+  const rows = Array.from(days.entries()).sort((a, b) => b[1].n - a[1].n).slice(0, 20);
+  return [
+    h('section', { class: 'card index-card' }, h('div', { class: 'card-h' }, h('h2', null, icon('trend', 'sm'), 'شاخص قیمت مدل‌ها'), models.length ? sel : null),
+      models.length ? box : h('p', { class: 'muted' }, 'هنوز هیچ مدلی آگهی تازهٔ کافی برای شاخص ندارد.'),
+      h('small', { class: 'muted' }, 'روز اول = ۱۰۰؛ هر آگهی تازه و هر تغییر قیمت با هم‌مدل و هم‌تیپ و هم‌سال خودش سنجیده می‌شود (میانگین ۷ روزه) و برای اصلاح قیمت‌های قدیمی در «پیشنهاد ویژه» و «قیمت‌یاب» به کار می‌رود.')),
+    h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, icon('clock', 'sm'), 'میانهٔ روزهای روی بازار')),
+      rows.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'market-table' },
+        h('thead', null, h('tr', null, ['مدل', 'میانهٔ روزها', 'آگهی بایگانی‌شده'].map((t) => h('th', null, t)))),
+        h('tbody', null, rows.map(([k, v]) => h('tr', null, h('td', null, h('a', { href: `#/prices?model=${encodeURIComponent(k)}` }, names.get(k) || k)), h('td', { class: 'num' }, fa(v.median)), h('td', { class: 'num' }, fa(v.n)))))))
+        : h('p', { class: 'muted' }, 'هنوز آگهی بایگانی‌شدهٔ کافی نیست. آگهی‌ای که از سایت حذف شود یا چند روز دیده نشود به بایگانی می‌رود؛ از روی آن‌ها معلوم می‌شود هر مدل چند روز روی بازار می‌ماند.')),
+  ];
+}
+
 function renderMarket(view, params) {
   const days = Number(params.get('days')) === 7 ? 7 : 30;
   const records = App.marketRecords || [];
@@ -94,5 +149,5 @@ function renderMarket(view, params) {
 
   view.replaceChildren(h('div', { class: 'page narrow-ish market-page' },
     pageHead('تحلیل بازار', 'جهت قیمت‌ها از روی آگهی‌هایی که ربات خوانده؛ هیچ آگهی‌ای دوباره باز نمی‌شود.', seg),
-    hero, summary, signs, table));
+    hero, summary, signs, ...indexAndDaysCards(), table));
 }

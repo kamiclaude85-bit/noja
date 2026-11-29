@@ -217,14 +217,48 @@ const AD_TABS = [
   ['active', 'همه (فعال)'], ['new', 'جدید'], ['shortlist', 'فهرست کوتاه'], ['calling', 'در حال تماس'], ['waiting', 'منتظر تماس'],
   ['talking', 'صحبت شد'], ['visit', 'قرار بازدید'], ['visited', 'بازدید شد'], ['bought', 'خریدم'], ['rejected', 'حذف‌شده‌ها'],
 ];
-const AD_VIEWS = { calls: 'تماس‌های امروز', drops: 'کاهش قیمت', sold: 'حذف‌شده از سایت' };
+const AD_VIEWS = { calls: 'تماس‌های امروز', drops: 'کاهش قیمت', archive: 'بایگانی / حذف‌شده از سایت' };
 
+// An ad not seen for days is out of the lists unless you follow it up (or bought / rejected it); it
+// shows in «بایگانی» once it is removed from the site or unseen for long (deals.js lifeOf).
 function adTabMatch(f, tab, viewName) {
+  const L = f.life;
+  if (viewName === 'archive') return !!L && L.status === 'archived' && !L.tracked && f.stage !== 'rejected';
+  const shown = !L || L.status === 'active' || L.tracked || ['rejected', 'bought'].includes(f.stage);
   if (viewName === 'calls') return f.callToday && !['bought', 'rejected'].includes(f.stage);
-  if (viewName === 'drops') return !!f.priceDrop && f.stage !== 'rejected';
-  if (viewName === 'sold') return f.sold;
-  if (tab === 'active') return f.stage !== 'rejected';
-  return f.stage === tab;
+  if (viewName === 'drops') return !!f.priceDrop && f.stage !== 'rejected' && shown;
+  if (tab === 'active') return f.stage !== 'rejected' && shown;
+  return f.stage === tab && shown;
+}
+
+/** «بایگانی / حذف‌شده از سایت»: last price, publish date, removal (or last seen) date, days on the market. */
+function archiveTable(box, getAds) {
+  let limit = 200;
+  const day = (t) => (t ? new Date(t).toLocaleDateString('fa-IR', { year: 'numeric', month: 'short', day: 'numeric' }) : '—');
+  const draw = () => {
+    const rows = getAds().map((a) => {
+      const p = a.post;
+      const end = a.removed || NojaDeals.seenAtOf(a);
+      const start = p.publishedAt || a.firstSeenAt;
+      return { a, p, end, start, days: start && end ? Math.max(0, Math.round((end - start) / 864e5)) : null };
+    }).sort((x, y) => (y.end || 0) - (x.end || 0));
+    if (!rows.length) { box.replaceChildren(h('div', { class: 'empty' }, icon('database'), h('b', null, 'آگهی بایگانی‌شده‌ای نیست'), 'آگهی‌ای که از سایت حذف شود یا بیش از چند روز دیده نشود اینجا می‌آید و برای تحلیل قیمت می‌ماند.')); return; }
+    const L = App.life || NojaDeals.LIFE_DEFAULT;
+    box.replaceChildren(h('section', { class: 'card' },
+      h('div', { class: 'card-h' }, h('h2', null, icon('database', 'sm'), `بایگانی — ${fa(rows.length)} آگهی`)),
+      h('p', { class: 'muted', style: 'margin:0 0 10px' }, `«حذف‌شده از سایت» یعنی صفحهٔ آگهی دیگر باز نمی‌شود (فروخته شده یا صاحبش برداشته؛ ربات این دو را نمی‌تواند از هم جدا کند). بقیه بیش از ${fa(L.oldDays)} روز در فهرست سایت دیده نشده‌اند. قیمت این آگهی‌ها برای تحلیل می‌ماند.`),
+      h('div', { class: 'table-wrap' }, h('table', { class: 'market-table archive-table' },
+        h('thead', null, h('tr', null, ['آگهی', 'وضعیت', 'آخرین قیمت', 'تاریخ انتشار', 'حذف یا آخرین دیده‌شدن', 'روزهای روی بازار'].map((t) => h('th', null, t)))),
+        h('tbody', null, rows.slice(0, limit).map((r) => h('tr', null,
+          h('td', { class: 'ttl' }, h('a', { href: `#/ads?open=${encodeURIComponent(r.a.token)}` }, r.p.title || 'بدون عنوان')),
+          h('td', null, h('span', { class: `life-pill archived` }, r.a.removed ? 'حذف‌شده از سایت' : 'دیده نشده')),
+          h('td', { class: 'num' }, r.p.price ? formatPrice(r.p.price) : '—'),
+          h('td', { class: 'num' }, day(r.p.publishedAt || r.a.firstSeenAt)),
+          h('td', { class: 'num' }, day(r.end)),
+          h('td', { class: 'num' }, r.days == null ? '—' : fa(r.days))))))),
+      rows.length > limit ? h('button', { class: 'btn', type: 'button', style: 'margin-top:10px', onclick: () => { limit += 300; draw(); } }, 'نمایش بیشتر') : null));
+  };
+  draw();
 }
 
 // =========================================================
@@ -655,7 +689,7 @@ function renderPrices(view, params) {
   search.addEventListener('input', () => { PRICE_TYPED = search.value; drawChips(); });
   search.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const l = found(); if (search.value.trim() && l.length) go(l[0].key); } });
   drawChips();
-  const head = pageHead('قیمت‌یاب', 'قیمت آگهی‌های دو ماه اخیر سایت، هر شهر. آگهی‌های اقساطی و تصادفی حساب نمی‌شوند؛ ماشین رنگ‌دار با قیمتِ «اگر سالم بود» آمده. پای معامله معمولاً چند درصد پایین‌تر بسته می‌شود.');
+  const head = pageHead('قیمت‌یاب', 'قیمت آگهی‌های ۲ هفتهٔ اخیر سایت (اگر کم بود ۳۰ روز)، هر شهر؛ قیمت‌های قدیمی‌تر کمتر حساب می‌شوند و با شاخص قیمت همان مدل به امروز می‌آیند. آگهی‌های اقساطی و تصادفی حساب نمی‌شوند؛ ماشین رنگ‌دار با قیمتِ «اگر سالم بود» آمده. پای معامله معمولاً چند درصد پایین‌تر بسته می‌شود.');
   const picker = h('section', { class: 'card price-pick' }, h('label', { class: 'pick-search' }, icon('search'), search), chips);
 
   if (want || !entries.length) {
@@ -806,7 +840,7 @@ function renderPrices(view, params) {
 
   view.replaceChildren(h('div', { class: 'page' }, head, picker,
     h('div', { class: 'price-title' }, h('h2', null, h('bdi', null, label), trimName ? h('small', null, ' · ', h('bdi', null, trimName)) : null)),
-    trimChips, kmBox, newCarCard(modelKey, trimKey), chart, h('div', { class: 'guide-grid' }, cards), myCard));
+    trimChips, kmBox, newCarCard(modelKey, trimKey), chart, modelIndexCard(modelKey), h('div', { class: 'guide-grid' }, cards), myCard));
   if (sure.length) { fillTrims(); calc(); }
 }
 
@@ -1049,7 +1083,8 @@ function priceShort(v) {
 function toFaYearShort(y) { return fa(y).replace(/٬/g, ''); }
 
 function renderAds(view, params) {
-  const viewName = AD_VIEWS[params.get('view')] ? params.get('view') : null;
+  const rawView = params.get('view') === 'sold' ? 'archive' : params.get('view'); // «حذف‌شده از سایت» is now inside the archive
+  const viewName = AD_VIEWS[rawView] ? rawView : null;
   const tab = viewName ? null : (params.get('stage') || 'active');
   const searchKey = params.get('search') || '';
   const pick = { brand: params.get('brand') || '', model: params.get('model') || '', trim: params.get('trim') || '', year: Number(params.get('year')) || 0, origin: params.get('origin') || '', body: params.get('body') || '' };
@@ -1098,9 +1133,14 @@ function renderAds(view, params) {
   drawStrip();
 
   const title = viewName ? AD_VIEWS[viewName] : (AD_TABS.find((t) => t[0] === tab) || [null, ''])[1];
+  if (viewName === 'archive') {
+    archiveTable(box, () => allAds().filter(inSearch).filter(inModel).filter((a) => adTabMatch(adFlags(a), null, 'archive')));
+    return;
+  }
   mountBrowser({
     root: box,
     key: `ads.${searchKey || 'all'}`,
+    lifeFilter: true,
     criteria: {},
     // isNew / priceChange belong to a single run; here the stage tabs say what is new.
     getPosts: () => allAds().filter(inSearch).filter(inModel).filter((a) => adTabMatch(adFlags(a), tab, viewName))
@@ -1664,6 +1704,33 @@ const CAP_SITES = ['divar', 'bama', 'hamrah', 'k45'];
 const capsOf = () => ({ divar: 2000, bama: 2000, hamrah: 2000, k45: 2000, ...(App.caps || {}) });
 
 /** «تنظیمات»: how many ad pages a day the bot may open on each site, and today's count. */
+/** «تنظیمات ← ربات»: after how many days unseen an ad is «قدیمی», and then «بایگانی». */
+function lifeCard() {
+  const L = App.life || NojaDeals.LIFE_DEFAULT;
+  const active = h('input', { type: 'number', min: 1, max: 30, step: 1, value: L.activeDays, inputmode: 'numeric', class: 'num', 'aria-label': 'روزهای فعال' });
+  const old = h('input', { type: 'number', min: 2, max: 120, step: 1, value: L.oldDays, inputmode: 'numeric', class: 'num', 'aria-label': 'روزهای قدیمی' });
+  const saveBtn = h('button', { class: 'btn primary', type: 'submit' }, icon('check', 'sm'), 'ذخیره');
+  const form = h('form', { class: 'card caps-card', style: 'margin-bottom:16px' },
+    h('div', { class: 'card-h' }, h('h2', null, icon('clock', 'sm'), 'عمر آگهی')),
+    h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'هر بار که ربات کارت یک آگهی را در فهرست سایت ببیند، آن آگهی «تازه دیده‌شده» می‌شود. آگهی‌ای که چند روز دیده نشود از پیشنهاد ویژه و فهرست‌ها کنار می‌رود (پاک نمی‌شود، برای تحلیل قیمت می‌ماند). آگهی‌هایی که پیگیری می‌کنید هیچ‌وقت پنهان نمی‌شوند.'),
+    h('div', { class: 'cap-rows' },
+      h('label', { class: 'cap-row' }, h('span', null, 'فعال: تا'), active, h('small', { class: 'muted' }, 'روز پس از آخرین دیده‌شدن')),
+      h('label', { class: 'cap-row' }, h('span', null, 'قدیمی: تا'), old, h('small', { class: 'muted' }, 'روز؛ بعد از آن «بایگانی»'))),
+    h('div', { class: 'form-actions' }, saveBtn));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    saveBtn.disabled = true;
+    try {
+      const r = await api('/api/life', { method: 'POST', body: { activeDays: Number(active.value), oldDays: Number(old.value) } });
+      App.life = r.life;
+      toast('ذخیره شد.');
+      await App.refreshAds(true);
+      form.replaceWith(lifeCard());
+    } catch (err) { toast(err.message, 'err'); saveBtn.disabled = false; }
+  });
+  return form;
+}
+
 function capsCard() {
   const caps = capsOf();
   const by = App.state.todayBy || {};
@@ -1836,7 +1903,7 @@ async function renderSettings(view, params = new URLSearchParams()) {
       h('a', { role: 'tab', href: `#/settings?tab=${id}`, 'aria-selected': String(id === tab) }, icon(ic, 'sm'), label))),
     body));
   if (tab === 'bot') {
-    body.replaceChildren(capsCard(), dailyCheckCard(allAds().map((a) => ({ a, f: adFlags(a) }))) || '',
+    body.replaceChildren(capsCard(), lifeCard(), dailyCheckCard(allAds().map((a) => ({ a, f: adFlags(a) }))) || '',
       botVersionCard(), savedSearchesCard(() => renderSettings(view, params)), App.host ? '' : siteLoginCard(), App.host ? '' : quitCard());
   } else if (tab === 'cloud') drawCloud(body);
   else if (tab === 'story') drawStory(body);
@@ -1946,7 +2013,8 @@ function renderDeals(view, params) {
   const city = reviewCity();
   const period = reviewPeriod();
   const sKeys = searchKeysOf(searchKey);
-  const base = (a) => (!sKeys || a.searches.some((k) => sKeys.has(k))) && inCity(a, city) && inPeriod(a, period) && !a.removed && stageOf(a) !== 'rejected';
+  // only ads seen in the last days (an ad not seen for a while may be sold: it is never an offer)
+  const base = (a) => (!sKeys || a.searches.some((k) => sKeys.has(k))) && inCity(a, city) && inPeriod(a, period) && !a.removed && stageOf(a) !== 'rejected' && lifeOfAd(a).status === 'active';
   // «ارزان‌شده»: the seller lowered the price in the last 7 days (judged on the price bar).
   // «همراه مکانیک» / «خودرو۴۵»: their cars under the usual price; «نمایشگاهی»: the other dealers
   const isPick = (a, t) => {

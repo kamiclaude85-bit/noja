@@ -342,7 +342,7 @@ function renderBudget(view, params) {
     const name = P.normalizeText(`${p.brand || ''} ${p.title || ''}`);
     return picked.some((i) => (i.text ? P.normalizeText(i.fa).split(' ').every((w) => name.includes(w)) : false) || name.includes(P.normalizeText(i.fa.replace(/^(?:خودرو\s*)/, ''))));
   };
-  const posts = allAds().filter((a) => inCity(a) && inPeriod(a) && stageOf(a) !== 'rejected').map((a) => ({ ...a.post, removed: a.removed }))
+  const posts = allAds().filter((a) => inCity(a) && inPeriod(a) && stageOf(a) !== 'rejected' && lifeOfAd(a).status === 'active').map((a) => NojaDeals.marketPost(a, App.meta.activeStages))
     .filter(wanted)
     .filter((p) => picked.length || !s.origin || !p.year || (s.origin === 'foreign' ? p.year > 1900 : p.year < 1700))
     .filter((p) => p.year == null || P.yearInRange(p.year, L.yMin, L.yMax))

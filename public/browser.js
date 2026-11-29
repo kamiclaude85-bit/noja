@@ -13,7 +13,7 @@ function defaultFilters(c = {}) {
     yearMin: c.yearMin ? String(c.yearMin) : '', yearMax: c.yearMax ? String(c.yearMax) : '',
     kmMax: c.mileageMax ? String(c.mileageMax) : '',
     gearbox: [], color: [], opts: [], _origin: [], _body: [], // «ساخت» and «بدنه» (core.js carClass)
-    bodyOk: false, engineOk: false, kmOk: false, priceOk: false, priced: false, tracking: false, onlyNew: false, hideSold: false,
+    bodyOk: false, engineOk: false, kmOk: false, priceOk: false, priced: false, tracking: false, onlyNew: false, hideSold: false, showOld: false,
     keyword: c.keyword || '',
     strictYear: !!c.strictYear,
   };
@@ -98,6 +98,8 @@ function passes(p, f, skip) {
   if (f.tracking && !App.meta.activeStages.includes(p._f.stage)) return false;
   if (f.onlyNew && !p.isNew && !p.priceChange) return false;
   if (f.hideSold && p._f.sold) return false;
+  // only active ads unless asked; ads you follow up, and those you bought or rejected, are never hidden
+  if (B.opts.lifeFilter && !f.showOld && p._life && p._life.status !== 'active' && !p._life.tracked && !FINAL_STAGES.includes(p._f.stage)) return false;
   if (B.opts.extraFilter && !B.opts.extraFilter(p)) return false;
   if (f.keyword) {
     const hay = P.normalizeText(`${p.title} ${p.brand}`);
@@ -217,7 +219,8 @@ function renderFilters(force) {
       toggle('priceOk', 'فقط قیمت معقول یا ارزان‌تر'),
       toggle('priced', 'فقط آگهی‌های قیمت‌دار'),
       toggle('tracking', 'فقط آگهی‌های در حال پیگیری'),
-      toggle('hideSold', 'آگهی‌های حذف‌شده از سایت را نشان نده')),
+      toggle('hideSold', 'آگهی‌های حذف‌شده از سایت را نشان نده'),
+      B.opts.lifeFilter ? toggle('showOld', 'نمایش قدیمی‌ها (چند روز است دیده نشده‌اند)') : null),
     f.keyword ? h('div', { class: 'fgroup' }, h('span', { class: 'label' }, 'کلمهٔ لازم در عنوان'),
       h('button', { class: 'tag', type: 'button', onclick: () => setFilter({ keyword: '' }), 'aria-label': `حذف ${f.keyword}` }, f.keyword, icon('x'))) : null,
   ].filter(Boolean));
@@ -436,7 +439,8 @@ function renderRow(p, d) {
       p.images && p.images.length > 1 ? h('span', { class: 'count' }, icon('image', 'sm'), fa(p.images.length)) : null),
     h('div', { class: 'row-main' },
       h('div', { class: 'row-top' }, f.stage !== 'new' ? stageChip(f.stage) : null, p.isNew ? h('span', { class: 'new-pill' }, 'جدید') : null, sourceChip(p),
-        p._origin ? h('span', { class: 'car-class', title: 'ساخت و بدنه (از روی مدل و سال آگهی)' }, `${p._origin} · ${p._body}`) : null),
+        p._origin ? h('span', { class: 'car-class', title: 'ساخت و بدنه (از روی مدل و سال آگهی)' }, `${p._origin} · ${p._body}`) : null,
+        lifePill(p._life)),
       h('h3', null, p.title || 'بدون عنوان'),
       B.opts.rowNote ? B.opts.rowNote(p) : null,
       publishedLine(p),
@@ -529,6 +533,13 @@ function openOverlay(nodes, onKey, extra) {
 }
 
 /** Small dialog (used for «حذف با دلیل»). */
+/** The grey label of an ad that is not active: «۴ روز است دیده نشده», «حذف‌شده از سایت». */
+function lifePill(L) {
+  if (!L || L.status === 'active') return null;
+  const text = L.removed ? 'حذف‌شده از سایت' : L.days != null ? `${fa(L.days)} روز است دیده نشده` : 'دیده نشده';
+  return h('span', { class: `life-pill ${L.status}`, title: L.status === 'old' ? 'چند روز است ربات این آگهی را در فهرست سایت ندیده؛ شاید فروخته شده' : 'بایگانی: از سایت حذف شده یا مدت زیادی دیده نشده' }, text);
+}
+
 function openDialog(title, body, actions) {
   const prev = overlay;
   const back = h('div', { class: 'scrim top', onclick: () => close() });

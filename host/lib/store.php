@@ -10,7 +10,7 @@ declare(strict_types=1);
 
 if (!defined('RADYAB')) { http_response_code(403); exit('Forbidden'); }
 
-const BOT_FIELDS = ['post', 'removed', 'firstSeenAt', 'lastReadAt', 'priceHistory'];
+const BOT_FIELDS = ['post', 'removed', 'firstSeenAt', 'lastReadAt', 'lastSeenAt', 'priceHistory'];
 
 function load_ad(string $token): ?array {
     $st = db()->prepare('SELECT rec FROM radyab_ads WHERE token = ?');
@@ -50,6 +50,8 @@ function export_ads(): array {
         $ads[] = [
             'token' => $t, 'post' => $rec['post'], 'crm' => $rec['crm'] ?? null, 'removed' => $rec['removed'] ?? null,
             'firstSeenAt' => $rec['firstSeenAt'] ?? null, 'lastReadAt' => $rec['lastReadAt'] ?? null,
+            // when the bot last saw it on its site; ads from before it was kept: when last read
+            'lastSeenAt' => $rec['lastSeenAt'] ?? ($rec['lastReadAt'] ?? ($rec['firstSeenAt'] ?? null)),
             'priceHistory' => $rec['priceHistory'] ?? [], 'searches' => $bySearch[$t] ?? [],
         ];
     }
@@ -241,6 +243,20 @@ function bot_sync(array $in): array {
         $delRun = $pdo->prepare('DELETE FROM radyab_runs WHERE id = ?');
         foreach ((array) ($in['gone']['runs'] ?? []) as $id) if (is_string($id)) $delRun->execute([$id]);
         next_seq();
+    }
+    // Ads the bot saw in a list without opening them: {token: time}. Only the time is kept, later never earlier.
+    if (!empty($in['seen']) && is_array($in['seen'])) {
+        $pdo->beginTransaction();
+        $seq = next_seq();
+        foreach ($in['seen'] as $t => $at) {
+            $t = (string) $t;
+            if (!preg_match('/^[A-Za-z0-9_-]{4,32}$/', $t) || !is_numeric($at)) continue;
+            $rec = load_ad($t);
+            if (!$rec || empty($rec['post']) || (int) ($rec['lastSeenAt'] ?? 0) >= (int) $at) continue;
+            $rec['lastSeenAt'] = (int) $at;
+            save_ad($t, $rec, $seq, false);
+        }
+        $pdo->commit();
     }
     // «حذف همهٔ جستجوها»: the later of the two marks counts. A newer one done on the PC also
     // empties the line here; while the bot has not done ours yet, it may still send the

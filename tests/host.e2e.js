@@ -396,6 +396,25 @@ async function main() {
     assert.deepEqual(pcSearches(), [searchKey(pride), searchKey(tiba)].sort(), 'the PC got them back');
     assert.deepEqual(userSearches((await api('/api/ads')).searches), [searchKey(pride), searchKey(tiba)].sort(), 'and they stay on the panel');
 
+    // ---- last seen in a list (no page opened) reaches the panel as a small list; the ad life settings travel both ways ----
+    const seenTok = Object.keys(store.db.ads)[0];
+    store.markSeen([seenTok], Date.now() + 6 * 3600000);
+    const seenAt = store.db.ads[seenTok].lastSeenAt;
+    store.changes.ads.delete(seenTok);
+    await cloud.sync();
+    assert.equal((await api('/api/ads')).ads.find((x) => x.token === seenTok).lastSeenAt, seenAt, 'last seen reached the panel');
+    const nUser = userSearches((await api('/api/ads')).searches).length;
+    const lf = await api('/api/life', { method: 'POST', body: { activeDays: 5, oldDays: 12 } });
+    assert.deepEqual(lf.life, { activeDays: 5, oldDays: 12 });
+    const lifeOnPanel = async () => ((await api('/api/ads')).searches.find((s) => s.criteria && s.criteria.life) || { criteria: {} }).criteria.life;
+    assert.deepEqual(await lifeOnPanel(), { activeDays: 5, oldDays: 12 }, 'shown at once on the panel');
+    await cloud.sync();
+    assert.deepEqual(store.life(), { activeDays: 5, oldDays: 12 }, 'the bot took it');
+    assert.equal(userSearches((await api('/api/ads')).searches).length, nUser, 'a hidden entry, not a search');
+    store.setLife({ activeDays: 3, oldDays: 9 });
+    await cloud.sync();
+    assert.deepEqual(await lifeOnPanel(), { activeDays: 3, oldDays: 9 }, 'and the other way');
+
     // ---- update from inside the panel (update.php) ----
     const upd = async (fields, withCookie = true) => {
       const fd = new FormData();
@@ -454,7 +473,7 @@ async function main() {
     await api('/api/session', { method: 'DELETE' });
     assert.equal((await fetch(`${BASE}api/state`, { headers: { cookie } })).status, 401);
 
-    console.log('host e2e OK — setup, sign-in, upload, two-way follow-up, newer change wins, PHP = JS rules, phone search queue, run commands, daily check setting, messages, backups, delete all searches both ways + restore, update + rollback');
+    console.log('host e2e OK — setup, sign-in, upload, two-way follow-up, newer change wins, PHP = JS rules, phone search queue, run commands, daily check setting, messages, backups, delete all searches both ways + restore, last seen + ad life settings, update + rollback');
   } finally {
     server.kill();
   }

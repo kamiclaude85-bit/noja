@@ -19,6 +19,8 @@ const MAX_RUNS = 30;
 const BAMA_PRICES_KEY = '__bama_prices'; // see setBamaPrices
 // Daily cap of each site (see caps()): 1 to 2000 ad pages a day, 2000 unless set.
 const CAPS_KEY = '__caps';
+// How long an ad stays «فعال» / «قدیمی» (days not seen), set in «تنظیمات ← ربات»; see deals.js lifeOf
+const LIFE_KEY = '__life';
 const CAP_SITES = ['divar', 'bama', 'hamrah', 'k45'];
 const DEFAULT_CAP = 2000;
 const cleanCap = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 1 ? Math.min(n, 2000) : DEFAULT_CAP; };
@@ -43,7 +45,7 @@ class Store {
     fs.mkdirSync(this.runsDir, { recursive: true });
     this.timers = new Map();
     // What changed since the online panel last heard from us (see src/cloud.js).
-    this.changes = { ads: new Set(), crm: new Set(), searches: false, runs: new Set() };
+    this.changes = { ads: new Set(), crm: new Set(), searches: false, runs: new Set(), seen: new Map() };
 
     this.dailyFile = path.join(dataDir, 'daily.json');
     this.daily = { date: '', count: 0 };
@@ -53,6 +55,7 @@ class Store {
     this.db = { ads: {}, searches: {}, version: 0 };
     try { this.db = { ads: {}, searches: {}, version: 0, ...JSON.parse(fs.readFileSync(this.adsFile, 'utf8')) }; } catch (_) { /* empty */ }
     this.reclassifyAll();
+    this.migrateSeen();
     this.fillNewCarHistory();
 
     this.backupDir = path.join(dataDir, 'backups');
@@ -104,6 +107,49 @@ class Store {
       P.estimatePublished(rec.post, rec.lastReadAt || rec.firstSeenAt);
       if (before !== sig()) this.changes.ads.add(token);
     }
+  }
+
+  /**
+   * Ads kept before «last seen» existed: last seen = when last read (else first seen). The online
+   * panel works the same number out from the same fields, so nothing has to be sent.
+   */
+  migrateSeen() {
+    for (const rec of Object.values(this.db.ads || {})) {
+      if (rec && !rec.lastSeenAt) rec.lastSeenAt = rec.lastReadAt || rec.firstSeenAt || 0;
+    }
+  }
+
+  /**
+   * The bot saw these ads' cards in a site's list (no page opened): last seen = now. Ads this bot
+   * does not know yet are left (they get it when they are read). An ad already seen in the last 2
+   * hours is not written again. The online panel hears it as a small {token: time} list.
+   */
+  markSeen(tokens, now = Date.now()) {
+    let n = 0;
+    for (const t of tokens) {
+      const rec = this.db.ads[t];
+      if (!rec || !rec.post || now - (rec.lastSeenAt || 0) < 2 * 3600000) continue;
+      rec.lastSeenAt = now;
+      this.changes.seen.set(t, now);
+      n++;
+    }
+    if (n) { this.bump(); this.scheduleFlush(); }
+    return n;
+  }
+
+  /** The ad life settings: { activeDays, oldDays } (3 and 10 unless set). */
+  life() {
+    const s = this.db.searches[LIFE_KEY];
+    return require('./deals').cleanLife(s && s.criteria && s.criteria.life);
+  }
+
+  setLife(life) {
+    const clean = require('./deals').cleanLife(life);
+    this.db.searches[LIFE_KEY] = { tokens: [], createdAt: Date.now(), criteria: { hidden: true, life: clean } };
+    this.changes.searches = true;
+    this.bump();
+    this.scheduleFlush();
+    return clean;
   }
 
   /** Mark everything as changed, so the online panel gets a full copy (first connection). */
@@ -239,6 +285,7 @@ class Store {
     }
     rec.post = post;
     rec.lastReadAt = now;
+    rec.lastSeenAt = now; // opened: it is on the site now
     delete rec.removed;
     this.db.ads[post.token] = rec;
     this.changes.ads.add(post.token);
@@ -261,6 +308,7 @@ class Store {
     if (!last || last.price !== price) rec.priceHistory.push({ t: now, price });
     rec.post = { ...rec.post, price, priceFromList: now };
     rec.lastListAt = now;
+    rec.lastSeenAt = now;
     this.changes.ads.add(token);
     if (searchKey) this.addToSearch(searchKey, token);
     this.bump();
@@ -312,6 +360,7 @@ class Store {
         removed: rec.removed || null,
         firstSeenAt: rec.firstSeenAt,
         lastReadAt: rec.lastReadAt,
+        lastSeenAt: rec.lastSeenAt || rec.lastReadAt || rec.firstSeenAt || null,
         priceHistory: rec.priceHistory || [],
         searches: bySearch[token] || [],
       });
@@ -407,6 +456,13 @@ class Store {
     s.lastRunAt = info.at;
     this.changes.searches = true;
     this.bump();
+    this.scheduleFlush();
+  }
+
+  /** Today's check of old ads (are they still on the site?) was lined up (daily.js verifyPlan). */
+  markVerifyCheck(day) {
+    this.ensureDailyCheck();
+    this.dailyCheck().lastVerifyDay = day;
     this.scheduleFlush();
   }
 
@@ -661,4 +717,4 @@ class Store {
   }
 }
 
-module.exports = { Store, CAPS_KEY, CAP_SITES, DEFAULT_CAP, isUserSearch, WIPE_LABEL };
+module.exports = { Store, LIFE_KEY, CAPS_KEY, CAP_SITES, DEFAULT_CAP, isUserSearch, WIPE_LABEL };

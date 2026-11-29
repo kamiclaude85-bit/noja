@@ -20,7 +20,16 @@
 
   const P = root.NojaParser || (typeof require === 'function' ? require('./parser') : null);
   const DAY = 864e5;
-  const MARKET_DAYS = 60; // the market is the asking prices of the last two months
+  // The market is the asking prices of the last 2 weeks (14 days); a model + trim + year with fewer
+  // than 8 ads in that time looks back up to 30 days, and says so («تقریبی»). The date of a price is
+  // the last time the ad was seen (or read) at that price (see refOf), not its publish date. Older
+  // prices count less (half-life 7 days) and only the gap from that date to today is moved with the
+  // price index of their model (an ad seen today at its price is not moved at all).
+  const WINDOW_DAYS = 14;
+  const WIDE_DAYS = 30;
+  const WIDE_MIN = 8;
+  const HALF_LIFE = 7;
+  const MARKET_DAYS = WIDE_DAYS;
   const DEAL_MIN = 0.05; // at least 5% under the usual price (after extras / problems)
   // «پیشنهاد ویژه» from 10% under (Nov 2026: from 5%, a third of a model's ads were «ویژه»);
   // 5 to 10% under is «خرید خوب»
@@ -261,10 +270,205 @@
   /** Round to 5 million toman (prices are quoted that way). */
   const round5m = (n) => Math.round(n / 5e6) * 5e6;
 
+  // ---------------------------------------------------------------------------
+  // The life of an ad: active (seen or read in the last 3 days), old (3 to 14 days not seen), archived
+  // (confirmed removed from the site, or more than 14 days not seen). The two numbers are set in
+  // «تنظیمات ← ربات». Used by the bot and the panel alike, so both give the same answer.
+  // ---------------------------------------------------------------------------
+  const LIFE_DEFAULT = { activeDays: 3, oldDays: 14 };
+  function cleanLife(l) {
+    const a = Math.round(Number(l && l.activeDays));
+    const activeDays = a >= 1 && a <= 30 ? a : LIFE_DEFAULT.activeDays;
+    const o = Math.round(Number(l && l.oldDays));
+    const oldDays = o > activeDays && o <= 120 ? o : Math.max(LIFE_DEFAULT.oldDays, activeDays + 1);
+    return { activeDays, oldDays };
+  }
+  /** When an ad was last seen on its site (in a list or opened). Ads from before it was kept: when last read. */
+  const seenAtOf = (a) => (a && (a.lastSeenAt || a.lastReadAt || a.firstSeenAt || (a.post && a.post.publishedAt) || a.publishedAt)) || 0;
+  /**
+   * a: a stored ad ({ removed, lastSeenAt, lastReadAt, firstSeenAt, crm, post }) or a market post (see marketPost).
+   * Returns { status: 'active' | 'old' | 'archived', tracked, removed, days, seenAt, reason }.
+   * tracked: followed up (it never hides from the follow-up page, whatever its status).
+   */
+  function lifeOf(a, now = Date.now(), cfg = null, activeStages = null) {
+    const c = cleanLife(cfg);
+    const seenAt = seenAtOf(a);
+    const days = seenAt ? Math.max(0, (now - seenAt) / DAY) : Infinity;
+    const removed = !!(a && a.removed);
+    const tracked = a && a.tracked != null ? !!a.tracked : !!(a && a.crm && activeStages && activeStages.includes(a.crm.stage));
+    const status = removed ? 'archived' : days <= c.activeDays ? 'active' : days <= c.oldDays ? 'old' : 'archived';
+    return { status, tracked, removed, days: Number.isFinite(days) ? Math.floor(days) : null, seenAt, reason: removed ? 'removed' : status === 'archived' ? 'stale' : null };
+  }
+  /**
+   * A stored ad as a post for the market code: the post with when it was seen, its price history
+   * (the price index takes a sample at each new price) and whether it is followed up.
+   */
+  function marketPost(a, activeStages = null) {
+    const ph = Array.isArray(a.priceHistory) ? a.priceHistory : [];
+    return {
+      ...a.post, removed: a.removed || null,
+      priceHistory: ph, priceSince: ph.length ? ph[ph.length - 1].t || null : null,
+      lastSeenAt: a.lastSeenAt || a.lastReadAt || a.firstSeenAt || null, lastReadAt: a.lastReadAt || null, firstSeenAt: a.firstSeenAt || (a.post && a.post.firstSeenAt) || null,
+      tracked: !!(a.crm && activeStages && activeStages.includes(a.crm.stage)),
+    };
+  }
+  /**
+   * The date of an ad's price: the last time it was seen or read at this price — when last seen, or
+   * when the price last changed if that is later. Not the publish date (an ad published 40 days ago
+   * and seen today at its price is today's price). Old data with no «last seen»: last read, first seen.
+   */
+  const refOf = (p) => Math.max(p.lastSeenAt || p.lastReadAt || p.firstSeenAt || p.publishedAt || 0, p.priceSince || 0);
+
+  // ---------------------------------------------------------------------------
+  // Price index (like-for-like): each new ad and each price change is a sample — its price, as if
+  // clean and at the usual mileage, divided by the usual price of its own model + trim + year over the
+  // last 60 days. So a day of only old years, or of only high-mileage cars, does not move it. The
+  // day's index of a model + trim is the middle of that day's samples (5 at least; otherwise the
+  // model's, then the brand's, then the whole market's), then the mean of the last 7 days.
+  // A price is moved to today with index(today) / index(the date of the price) (see refOf).
+  // ---------------------------------------------------------------------------
+  const INDEX_DAYS = 60;
+  const IDX_DAY_MIN = 5;
+  const IDX_AVG = 7;
+  const IDX_LOOKBACK = 30; // a day with no index looks back this far for the last one
+  // local days (the bot and the panel are both in Iran: a day starts at local midnight)
+  const dayNo = (t) => Math.floor((t - new Date(t).getTimezoneOffset() * 60000) / DAY);
+  const dayStr = (n) => new Date(n * DAY).toISOString().slice(0, 10);
+  const brandWord = (key) => String(key || '').split(' ')[0];
+  const chainOf = (p) => { const m = P.modelOf(p); return ['t:' + m.key + '|' + trimOf(p), 'm:' + m.key, 'b:' + brandWord(m.key), 'a']; };
+  /** The scopes a series of one scope falls back to («m:…» → model, brand, all). */
+  const chainFrom = (sc) => {
+    if (sc === 'a') return ['a'];
+    if (sc.startsWith('b:')) return [sc, 'a'];
+    const key = sc.startsWith('t:') ? sc.slice(2).split('|')[0] : sc.slice(2);
+    return [...(sc.startsWith('t:') ? [sc] : []), 'm:' + key, 'b:' + brandWord(key), 'a'];
+  };
+  /** The prices an ad had and when: its price history, else its price on the day it came out. */
+  function priceEvents(p) {
+    const ph = Array.isArray(p.priceHistory) ? p.priceHistory.filter((e) => e && e.price > 0 && e.t && !P.fakePrice(e.price)) : [];
+    if (ph.length) return ph;
+    const t = p.publishedAt || p.firstSeenAt;
+    return t ? [{ t, price: p.price }] : [];
+  }
+  let idxMemo = null;
+  function buildIndex(posts, now) {
+    if (idxMemo && idxMemo.posts === posts && Math.abs(idxMemo.now - now) < 60000) return idxMemo.idx;
+    // 1. samples by model + trim + year
+    const groups = new Map();
+    for (const p of posts) {
+      if (!realPrice(p) || !p.year || isInstallment(p) || isHavaleh(p) || isBuyAd(p) || condOf(p).level === 'accident') continue;
+      for (const e of priceEvents(p)) {
+        if (now - e.t > INDEX_DAYS * DAY || e.t > now + DAY) continue;
+        const q = e.price === p.price ? p : { ...p, price: e.price };
+        if (q !== p && bodyCache) bodyCache.set(q, condOf(p));
+        const k = groupKey(p);
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k).push({ q, t: e.t, chain: null, p });
+      }
+    }
+    // 2. each sample against its group's usual price (clean, at the usual mileage)
+    const days = new Map(); // scope → Map(day → ratios)
+    const totals = new Map();
+    for (const list of groups.values()) {
+      const g = guideFor(list.map((x) => x.q));
+      if (!g.enough || !g.marketRaw) continue;
+      const chain = chainOf(list[0].p);
+      for (const x of list) {
+        const clean = x.q.price / condOf(x.q).factor;
+        const atMed = x.q.mileage != null && g.medKm != null ? Math.min(clean * 1.2, Math.max(clean * 0.8, clean + g.perKm * (g.medKm - x.q.mileage))) : clean;
+        const ratio = atMed / g.marketRaw;
+        if (ratio < 0.6 || ratio > 1.6) continue;
+        const d = dayNo(x.t);
+        for (const sc of chain) {
+          if (!days.has(sc)) days.set(sc, new Map());
+          const m = days.get(sc);
+          if (!m.has(d)) m.set(d, []);
+          m.get(d).push(ratio);
+          totals.set(sc, (totals.get(sc) || 0) + 1);
+        }
+      }
+    }
+    const today = dayNo(now);
+    // 3. a day's value: the first scope of the chain with 5 samples that day
+    const dailyMemo = new Map();
+    const daily = (chain, d) => {
+      const key = chain[0] + '@' + d;
+      if (dailyMemo.has(key)) return dailyMemo.get(key);
+      let v = null;
+      for (const sc of chain) {
+        const r = days.get(sc) && days.get(sc).get(d);
+        if (r && r.length >= IDX_DAY_MIN) { v = median(r); break; }
+      }
+      dailyMemo.set(key, v);
+      return v;
+    };
+    // 4. the index of a day: the mean of the last 7 days' values (a day with none: the last one before it)
+    const levelMemo = new Map();
+    const level = (chain, d) => {
+      const key = chain[0] + '#' + d;
+      if (levelMemo.has(key)) return levelMemo.get(key);
+      let v = null;
+      for (let back = 0; back <= IDX_LOOKBACK && v == null; back++) {
+        const vals = [];
+        for (let x = d - back - IDX_AVG + 1; x <= d - back; x++) { const y = daily(chain, x); if (y != null) vals.push(y); }
+        if (vals.length) v = vals.reduce((s1, y) => s1 + y, 0) / vals.length;
+      }
+      levelMemo.set(key, v);
+      return v;
+    };
+    const idx = {
+      /** { f, scope }: the number that brings this ad's price to today's level (1: none), or null with no date. */
+      factor(p) {
+        const ref = refOf(p);
+        if (!ref) return null;
+        const rd = dayNo(ref);
+        if (rd >= today) return { f: 1, scope: null };
+        const chain = chainOf(p);
+        const a = level(chain, today); const b = level(chain, rd);
+        if (!a || !b) return { f: 1, scope: null };
+        return { f: Math.min(1.25, Math.max(0.8, a / b)), scope: chain[0] };
+      },
+      /** The index of a scope on a day (the samples' scale: about 1), or null. */
+      level(sc, d = today) { return level(chainFrom(sc), d); },
+      /** The change of a scope's index over the last `n` days (1.05 = 5% up), or null. */
+      change(sc, n) { const a = level(chainFrom(sc), today); const b = level(chainFrom(sc), today - n); return a && b ? a / b : null; },
+      /** The index of a scope («m:<model key>», «b:<brand>», «a»), the first day = 100: [{ day, v }] or null. */
+      series(sc) {
+        const chain = chainFrom(sc);
+        const out = [];
+        for (let d = today - INDEX_DAYS + IDX_AVG; d <= today; d++) { const v = level(chain, d); if (v != null) out.push({ day: dayStr(d), v }); }
+        if (out.length < 2) return null;
+        const v0 = out[0].v;
+        return out.map((x) => ({ day: x.day, v: Math.round((x.v / v0) * 1000) / 10 }));
+      },
+      /** Every model with samples: [{ model, n }], the biggest first. */
+      models() {
+        const out = [];
+        for (const [sc, n] of totals) if (sc.startsWith('m:') && n >= 12) out.push({ model: sc.slice(2), n });
+        return out.sort((x, y) => y.n - x.n);
+      },
+      /** How many samples a scope has (all days). */
+      samples(sc) { return totals.get(sc) || 0; },
+    };
+    idxMemo = { posts, now, idx };
+    return idx;
+  }
+  /** Weighted quantile of [{ v, w }] sorted by v (equal weights: the usual interpolation between the middles). */
+  function wquant(pairs, f) {
+    const total = pairs.reduce((a, x) => a + x.w, 0);
+    let cum = 0;
+    const mids = pairs.map((x) => { const m = (cum + x.w / 2) / total; cum += x.w; return m; });
+    if (f <= mids[0]) return pairs[0].v;
+    if (f >= mids[mids.length - 1]) return pairs[pairs.length - 1].v;
+    let i = 0;
+    while (mids[i + 1] < f) i++;
+    return pairs[i].v + ((pairs[i + 1].v - pairs[i].v) * (f - mids[i])) / (mids[i + 1] - mids[i]);
+  }
+
   /** Ads whose price can be part of a market: real cash price of a car you can see, recent enough. */
   function marketable(p, now) {
     return realPrice(p) && p.year && !isInstallment(p) && !isHavaleh(p) && !isBuyAd(p) && condOf(p).level !== 'accident'
-      && (!p.publishedAt || now - p.publishedAt <= MARKET_DAYS * DAY);
+      && (!refOf(p) || now - refOf(p) <= WIDE_DAYS * DAY);
   }
 
   /**
@@ -285,12 +489,24 @@
     // every ad seen at the group's usual mileage before the middle price is taken
     const atMed = (p) => (p.mileage != null && medKm != null
       ? Math.min(clean(p) * 1.2, Math.max(clean(p) * 0.8, clean(p) + b * (medKm - p.mileage))) : clean(p));
-    const prices = used.map(atMed).sort((a, c) => a - c);
-    const market = quantile(prices, 0.5);
+    // older prices count less (half-life): weights only when the ads say when they were seen
+    const weighted = used.some((p) => p._w != null);
+    const pw = used.map((p) => ({ v: atMed(p), w: p._w != null ? p._w : 1 })).sort((a, c) => a.v - c.v);
+    const prices = pw.map((x) => x.v);
+    const Q = (fr) => (weighted ? wquant(pw, fr) : quantile(prices, fr));
+    const market = Q(0.5);
+    // prices moved to today's level: how many days old they are, and by how much (for «چرا؟»)
+    const moved = used.filter((p) => p._f != null && Math.abs(p._f - 1) >= 0.02);
+    const timeNote = moved.length >= 2 ? (() => {
+      const pct = Math.round((moved.reduce((a, p) => a + p._f, 0) / moved.length - 1) * 100);
+      return pct ? { days: Math.round(median(moved.map((p) => p._age || 0))), pct, n: moved.length } : null;
+    })() : null;
     return {
       // the middle half of the prices: how spread the market is (one odd ad does not count)
-      q1: quantile(prices, 0.25),
-      q3: quantile(prices, 0.75),
+      q1: Q(0.25),
+      q3: Q(0.75),
+      wide: used.filter((p) => p._wide).length * 2 > used.length,
+      timeNote,
       n: used.length,
       skipped: list.length - used.length,
       enough: true,
@@ -301,9 +517,9 @@
       // «خرید خوب» is the same line as on the price bar (3% under the usual price), everywhere.
       buyGood: round5m(market * ZONES.good),
       market: round5m(market),
-      sellList: round5m(Math.max(market * 1.02, quantile(prices, 0.6))),
+      sellList: round5m(Math.max(market * 1.02, Q(0.6))),
       // never below «خرید خوب»: selling fast should still beat a good buy
-      sellFast: round5m(Math.max(market * ZONES.good, Math.min(market * 0.98, quantile(prices, 0.35)))),
+      sellFast: round5m(Math.max(market * ZONES.good, Math.min(market * 0.98, Q(0.35)))),
       medKm,
       perKm: b,
       painted: used.filter((p) => condOf(p).rank >= 2).length,
@@ -358,6 +574,7 @@
 
   function marketGroups(posts, now, allTrims = false) {
     learnGears(posts);
+    const idx = buildIndex(posts, now);
     const groups = new Map();
     // A car advertised on both Divar and Bama counts once in a market. (Two ads on the same site
     // with the same mileage and price are usually two cars, e.g. a dealer's stock.)
@@ -377,7 +594,23 @@
       // allTrims: one market per model and year, every trim together («همهٔ تیپ‌ها»)
       const key = allTrims ? `${m.key}||${p.year}` : groupKey(p);
       if (!groups.has(key)) groups.set(key, { key, modelKey: m.key, label: m.label, trim: allTrims ? '' : m.trim, year: p.year, list: [] });
-      groups.get(key).list.push(p);
+      // an ad that says when it was seen: its price moved to today's level, and its weight by age
+      let q = p;
+      const ref = refOf(p);
+      if (ref) {
+        const age = Math.max(0, (now - ref) / DAY);
+        const fx = idx.factor(p);
+        q = { ...p, _w: 0.5 ** (age / HALF_LIFE), _age: age };
+        if (fx && fx.f !== 1) { q.price = p.price * fx.f; q._f = fx.f; }
+        if (bodyCache) bodyCache.set(q, condOf(p));
+      }
+      groups.get(key).list.push(q);
+    }
+    // the last 14 days (from the date of each price); a group with fewer than 8 ads looks back up to 30 days («تقریبی»)
+    for (const g of groups.values()) {
+      const recent = g.list.filter((q) => (q._age || 0) <= WINDOW_DAYS);
+      if (recent.length >= WIDE_MIN || recent.length === g.list.length) g.list = recent;
+      else for (const q of g.list) if (q._age != null) q._wide = true;
     }
     return groups;
   }
@@ -408,8 +641,10 @@
     const basis = g.approx === 'years' ? `${fa(g.n)} آگهی همین مدل و تیپ از سال‌های نزدیک، تقریبی`
       : g.approx === 'trims' ? `${fa(g.n)} آگهی همین مدل با تیپ‌های دیگر، تقریبی`
         : g.approx === 'few' ? `فقط ${fa(g.n)} آگهی هم‌مدل و هم‌سال، تقریبی` : `${fa(g.n)} آگهی هم‌مدل و هم‌سال`;
+    const timeBasis = g.wide ? `، ${fa(WIDE_DAYS)} روز اخیر، تقریبی` : '';
+    if (g.timeNote) reasons.push(`قیمت‌های ${fa(g.timeNote.days)} روز پیش ${fa(Math.abs(g.timeNote.pct))}٪ ${g.timeNote.pct > 0 ? 'بالاتر' : 'پایین‌تر'} حساب شده‌اند (قیمت بازار این مدل تغییر کرده)`);
     if (capped) reasons.push(`قیمت معمول به قیمت صفر محدود شد: صفر ${nc.year} امروز ${priceFa(nc.max)}، منهای حدود ۴٪ برای هر سال`);
-    if (discount > 0.005) reasons.push(`${fa(Math.round(discount * 100))}٪ زیر قیمت معمول (${priceFa(Math.round(expected))}، از روی ${basis})`);
+    if (discount > 0.005) reasons.push(`${fa(Math.round(discount * 100))}٪ زیر قیمت معمول (${priceFa(Math.round(expected))}، از روی ${basis}${timeBasis})`);
     else if (discount < -0.005) warnings.push(`${fa(Math.round(-discount * 100))}٪ گران‌تر از هم‌مدل‌ها`);
     if (opt.notes.length) reasons.push(`آپشن‌ها در قیمت معمول حساب شد (${opt.notes.join('، ')})`);
     if (p.mileage != null && g.medKm && p.mileage < g.medKm * 0.8) reasons.push(`کارکرد کم (${fa(Math.round(p.mileage / 1000))} هزار، معمول ${fa(Math.round(g.medKm / 1000))} هزار)`);
@@ -475,7 +710,7 @@
     else if (cheap && dealer) level = 'dealer';
     else if (cheap) level = score >= HOT_MIN ? 'hot' : score >= SPECIAL_MIN ? 'good' : 'buy';
     return {
-      model: g.key, peers: g.n, sure: g.sure && !g.approx, approx: g.approx || null, installment, expected: Math.round(expected), discount, score,
+      model: g.key, peers: g.n, sure: g.sure && !g.approx, approx: g.approx || null, timeApprox: !!g.wide, timeNote: g.timeNote || null, installment, expected: Math.round(expected), discount, score,
       // what it was compared with: the asking prices (as if clean) and the usual mileage
       range: [Math.round(g.min), Math.round(g.max)], medKm: g.medKm, newCar: nc, capped: !!capped,
       // how spread the comparable prices are (middle half), and where «معقول» ends for this market:
@@ -621,7 +856,7 @@
     return null;
   }
 
-  function computeDeals(posts, { now = Date.now(), newPrices = null } = {}) {
+  function computeDeals(posts, { now = Date.now(), newPrices = null, life = null, ignoreLife = false } = {}) {
     // ads saved before mileage in thousands was read right (parser.fixMileage)
     if (P.fixMileage) for (const p of posts) P.fixMileage(p, now);
     const groups = marketGroups(posts, now);
@@ -639,7 +874,13 @@
       const g0 = groups.get(key);
       const g = marketFor(p, g0 && g0.list, byModel.get(P.modelOf(p).key));
       if (!g) continue;
-      out.set(p.token, judge(p, { ...g, key, newCar: newCarFor(p, newPrices) }));
+      const d = judge(p, { ...g, key, newCar: newCarFor(p, newPrices) });
+      if (life) {
+        // an ad not seen for a while is never an offer (its price may be gone); it still has its price bar
+        d.life = lifeOf(p, now, life).status;
+        if (d.life !== 'active' && !ignoreLife) { d.level = null; d.deal = false; d.goodBuy = false; d.caution = false; }
+      }
+      out.set(p.token, d);
     }
     return out;
   }
@@ -725,7 +966,34 @@
     return { zone, great, good, fair, expected: round5m(expected), diff: price - expected };
   }
 
-  const api = { computeDeals, crossDuplicates, optionPremiums: () => optionPremiums, optionAdjust, OPTION_FA, trimKey, trimOf, kindOf, newCarFor, newCarCeiling, priceVerdict, ZONES, isInstallment, marketable: (p, now = Date.now()) => marketable(p, now), modelName, priceGuide, myCarPrice, budgetPicks, isHavaleh, isBuyAd, tipConflict, BODY_FACTORS, DEAL_MIN, SPECIAL_MIN, HOT_MIN, TOO_CHEAP, MARKET_DAYS };
+  /**
+   * How long a model's ads stayed on the market, from its archived ads (removed from the site, or
+   * not seen for long): Map model key → { n, median } in days (3 ads or more).
+   */
+  function marketDays(ads, { now = Date.now(), life = null } = {}) {
+    const by = new Map();
+    for (const a of ads) {
+      const p = a && a.post;
+      if (!p || !p.year || lifeOf(a, now, life).status !== 'archived') continue;
+      const start = p.publishedAt || a.firstSeenAt;
+      const end = a.removed || seenAtOf(a);
+      const days = start && end ? (end - start) / DAY : null;
+      if (days == null || days < 0 || days > 365) continue;
+      const k = P.modelOf(p).key;
+      if (!by.has(k)) by.set(k, []);
+      by.get(k).push(days);
+    }
+    const out = new Map();
+    for (const [k, v] of by) if (v.length >= 3) out.set(k, { n: v.length, median: Math.round(median(v)) });
+    return out;
+  }
+  /** The price index of every model: { series(scope), models(), factor(post) } (see buildIndex). */
+  function priceIndex(posts, { now = Date.now() } = {}) {
+    learnGears(posts);
+    return buildIndex(posts, now);
+  }
+
+  const api = { lifeOf, cleanLife, LIFE_DEFAULT, marketPost, seenAtOf, priceIndex, marketDays, WINDOW_DAYS, WIDE_DAYS, computeDeals, crossDuplicates, optionPremiums: () => optionPremiums, optionAdjust, OPTION_FA, trimKey, trimOf, kindOf, newCarFor, newCarCeiling, priceVerdict, ZONES, isInstallment, marketable: (p, now = Date.now()) => marketable(p, now), modelName, priceGuide, myCarPrice, budgetPicks, isHavaleh, isBuyAd, tipConflict, BODY_FACTORS, DEAL_MIN, SPECIAL_MIN, HOT_MIN, TOO_CHEAP, MARKET_DAYS };
   root.NojaDeals = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

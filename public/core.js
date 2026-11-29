@@ -312,7 +312,7 @@ const App = {
 /** «قیمت‌یاب» numbers: the same market the special offers use. */
 App.computeGuide = () => {
   // Same market for everyone: the last two months, every city (see src/deals.js), not this device's filters.
-  const posts = App.marketPosts || Array.from(App.ads.values()).filter((a) => a.post).map((a) => ({ ...a.post, removed: a.removed }));
+  const posts = App.marketPosts || Array.from(App.ads.values()).filter((a) => a.post).map((a) => globalThis.NojaDeals.marketPost(a, App.meta && App.meta.activeStages));
   App.guide = globalThis.NojaDeals.priceGuide(posts);
   App.guideAll = globalThis.NojaDeals.priceGuide(posts, { allTrims: true }); // «همهٔ تیپ‌ها»
 };
@@ -375,7 +375,8 @@ App.refreshAds = async (force) => {
     App.ads = new Map(ads.map((a) => [a.token, a]));
     // The market is every ad read, also the ones a search hides from its list (a «دنا پلاس توربو»
     // search on Bama also brings the plain manuals): the prices are the same as the bot's.
-    App.marketPosts = r.ads.filter((a) => a.post).map((a) => ({ ...a.post, removed: a.removed }));
+    // with when each was last seen and whether it is followed up: the market weighs and ages them (deals.js)
+    App.marketPosts = r.ads.filter((a) => a.post).map((a) => globalThis.NojaDeals.marketPost(a, r.activeStages));
     App.marketRecords = r.ads.filter((a) => a.post); // with their price history, for «تحلیل بازار»
     // Bama's new-car prices travel as a hidden entry of the searches list.
     const hidden = r.searches.find((s) => s.criteria && s.criteria.hidden && s.criteria.bamaPrices);
@@ -385,10 +386,13 @@ App.refreshAds = async (force) => {
     // the daily cap of each site (see «تنظیمات»), also a hidden entry
     const capsEntry = r.searches.find((s) => s.criteria && s.criteria.hidden && s.criteria.caps);
     App.caps = capsEntry ? capsEntry.criteria.caps : null;
+    // how long an ad stays «فعال» / «قدیمی» (days not seen), also a hidden entry
+    const lifeEntry = r.searches.find((s) => s.criteria && s.criteria.hidden && s.criteria.life);
+    App.life = globalThis.NojaDeals.cleanLife(lifeEntry && lifeEntry.criteria.life);
     App.searches = r.searches.filter((s) => !(s.criteria && s.criteria.hidden)).sort((a, b) => (b.lastRunAt || 0) - (a.lastRunAt || 0));
     App.meta = { stages: r.stages, activeStages: r.activeStages, rejectReasons: r.rejectReasons, callResults: r.callResults };
     // with Bama's new-car prices of the day: a used car's usual price is never above them
-    App.deals = globalThis.NojaDeals.computeDeals(App.marketPosts, { newPrices: App.bamaPrices && App.bamaPrices.items });
+    App.deals = globalThis.NojaDeals.computeDeals(App.marketPosts, { newPrices: App.bamaPrices && App.bamaPrices.items, life: App.life });
     App.dups = globalThis.NojaDeals.crossDuplicates(App.marketPosts);
     App.computeGuide();
     App.emit('ads');
@@ -418,6 +422,14 @@ function stageOf(ad) { return (ad && ad.crm && ad.crm.stage) || 'new'; }
 function stageLabel(stage) { return App.meta.stages[stage] || stage; }
 const FINAL_STAGES = ['bought', 'rejected'];
 
+/**
+ * The life of a stored ad: { status: 'active' | 'old' | 'archived', tracked, removed, days, seenAt }.
+ * The same function as the bot's (src/deals.js lifeOf), so both give the same answer.
+ */
+function lifeOfAd(ad) {
+  return ad ? globalThis.NojaDeals.lifeOf(ad, Date.now(), App.life, App.meta && App.meta.activeStages) : null;
+}
+
 function adFlags(ad) {
   const now = Date.now();
   const c = (ad && ad.crm) || {};
@@ -434,6 +446,7 @@ function adFlags(ad) {
     missed: c.missed || 0,
     priceDrop: null,
     isNewToday: stage === 'new' && ad && ad.firstSeenAt && dayDiff(ad.firstSeenAt) === 0,
+    life: lifeOfAd(ad),
   };
   const ph = (ad && ad.priceHistory) || [];
   if (ph.length >= 2) {
@@ -481,7 +494,7 @@ function carClass(p) {
 function enrich(post) {
   const ad = App.ads.get(post.token);
   const cc = carClass(post);
-  return { ...post, _ad: ad || null, _f: adFlags(ad), _deal: App.deals.get(post.token) || null, _origin: cc.origin, _body: cc.body };
+  return { ...post, _ad: ad || null, _f: adFlags(ad), _life: lifeOfAd(ad), _deal: App.deals.get(post.token) || null, _origin: cc.origin, _body: cc.body };
 }
 
 /** «پیشنهاد ویژه» / «با احتیاط» badge for an ad, or null. */

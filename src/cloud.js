@@ -222,6 +222,7 @@ class Cloud {
         token: t, post: rec.post || null, removed: rec.removed || null,
         firstSeenAt: rec.firstSeenAt || null, lastReadAt: rec.lastReadAt || null, priceHistory: rec.priceHistory || [],
       };
+      if (rec.lastSeenAt) a.lastSeenAt = rec.lastSeenAt;
       if (ch.crm.has(t) && rec.crm) a.crm = rec.crm;
       ads.push(a);
     }
@@ -234,6 +235,10 @@ class Cloud {
       if (run) runs.push(this.slimRun(run));
       else ch.runs.delete(id);
     }
+    // ads seen in a list (not opened): only their time goes up, as a small {token: time} list
+    const seenTokens = Array.from(ch.seen.keys()).filter((t) => !tokens.includes(t)).slice(0, 1500);
+    const seen = {};
+    for (const t of seenTokens) seen[t] = ch.seen.get(t);
     const busy = this.scanner.busy && this.scanner.current ? this.scanner.current.id : null;
     const busyAll = this.scanner.runs.map((r) => r.id);
     // Ads and runs deleted here («حذف جستجو»), so the online panel deletes them too.
@@ -247,13 +252,14 @@ class Cloud {
           queue: this.pending.slice(0, 40).map((c) => ({ id: c.qid, createdAt: c.queuedAt, criteria: c })) },
         ads,
         gone: hasGone ? gone : undefined,
+        seen: seenTokens.length ? seen : undefined,
         // the last «حذف همهٔ جستجوها» done here: the panel takes back no search made before it
         wipedAt: s.db.wipedAt || 0,
         searches: ch.searches ? s.db.searches : undefined,
         runs,
         events: this.events.slice(),
       },
-      sent: { tokens, runs: runs.map((r) => r.id), searches: ch.searches, events: this.events.length, gone: hasGone ? gone : null },
+      sent: { tokens, seenTokens, runs: runs.map((r) => r.id), searches: ch.searches, events: this.events.length, gone: hasGone ? gone : null },
     };
   }
 
@@ -378,7 +384,8 @@ class Cloud {
 
       // Only now forget what was sent (a failed request is simply sent again next time).
       const ch = this.store.changes;
-      for (const t of sent.tokens) { ch.ads.delete(t); ch.crm.delete(t); }
+      for (const t of sent.tokens) { ch.ads.delete(t); ch.crm.delete(t); ch.seen.delete(t); }
+      for (const t of sent.seenTokens || []) ch.seen.delete(t);
       for (const id of sent.runs) if (!this.scanner.runById(id)) ch.runs.delete(id);
       if (sent.searches) ch.searches = false;
       if (sent.gone && body.gone) this.store.clearGone(sent.gone); // an older panel does not answer: keep them for later
@@ -395,7 +402,7 @@ class Cloud {
       this.status = { lastSyncAt: Date.now(), lastError: null };
       this.startPending();
       // More to upload (first connection): continue right away.
-      if (ch.ads.size || ch.crm.size) setTimeout(() => this.sync().catch(() => {}), 500);
+      if (ch.ads.size || ch.crm.size || ch.seen.size) setTimeout(() => this.sync().catch(() => {}), 500);
       return true;
     } catch (e) {
       this.status = { lastSyncAt: this.status.lastSyncAt, lastError: String(e && e.message ? e.message : e) };
@@ -464,6 +471,10 @@ class Cloud {
     } else if (q.kind === 'del') {
       // «حذف جستجو» in the online panel.
       this.deleteSearch(String((q.body || {}).key || ''), !!(q.body || {}).withRuns);
+      this.syncSoon();
+    } else if (q.kind === 'life') {
+      // how long an ad is «فعال» / «قدیمی», changed in the online panel
+      this.store.setLife(q.body || {});
       this.syncSoon();
     } else if (q.kind === 'wipe') {
       // «حذف همهٔ جستجوها» in the online panel

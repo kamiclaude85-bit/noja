@@ -17,7 +17,7 @@ function followUpSearches(store, run) {
   const periodMs = Number(c.maxAgeDays) > 0 ? Number(c.maxAgeDays) * 86400000 : null;
   const posts = Object.values(store.db.ads)
     .filter((r) => r.post && (!periodMs || !r.post.publishedAt || Date.now() - r.post.publishedAt <= periodMs))
-    .map((r) => ({ ...r.post, removed: r.removed }));
+    .map((r) => require('./deals').marketPost(r, require('./crm').ACTIVE_STAGES));
 
   const { missing } = D.budgetPicks(posts, null, { min: b.min, max: b.max, personalOnly: b.personalOnly });
   const out = [];

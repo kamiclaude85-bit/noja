@@ -33,8 +33,22 @@ class PriceHistory {
     };
     for (const g of D.priceGuide(posts, { now })) keep(g, false);
     for (const g of D.priceGuide(posts, { now, allTrims: true })) keep(g, true);
+    // the price index of every model (deals.js priceIndex): today's like-for-like level and its change
+    // over a week, two weeks and a month, kept day by day
+    const index = {};
+    try {
+      const idx = D.priceIndex(posts, { now });
+      const r3 = (x) => (x == null ? null : Math.round(x * 1000) / 1000);
+      for (const m of idx.models()) {
+        const sc = 'm:' + m.model;
+        const v = idx.level(sc);
+        if (v == null) continue;
+        // v: the model's like-for-like level today (about 1); d7 / d14 / d30: its change over those days
+        index[m.model] = { v: r3(v), n: m.n, d7: r3(idx.change(sc, 7)), d14: r3(idx.change(sc, 14)), d30: r3(idx.change(sc, 30)) };
+      }
+    } catch (_) { /* no index today */ }
     const day = localDay(now);
-    this.db.days[day] = { at: now, rows };
+    this.db.days[day] = { at: now, rows, index };
     const days = Object.keys(this.db.days).sort();
     for (const d of days.slice(0, Math.max(0, days.length - KEEP_DAYS))) delete this.db.days[d];
     const tmp = `${this.file}.tmp`;
@@ -48,6 +62,14 @@ class PriceHistory {
     return Object.keys(this.db.days).sort().map((day) => {
       const r = this.db.days[day].rows[key];
       return r ? { day, market: r.market, n: r.n } : null;
+    }).filter(Boolean);
+  }
+
+  /** The kept index of a model, day by day: [{ day, v, d7, d30 }]. */
+  indexSeries(model) {
+    return Object.keys(this.db.days).sort().map((day) => {
+      const r = (this.db.days[day].index || {})[model];
+      return r ? { day, ...r } : null;
     }).filter(Boolean);
   }
 

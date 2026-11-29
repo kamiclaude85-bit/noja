@@ -120,6 +120,21 @@ try {
         queue_add('caps', $caps);
         json_out(200, ['ok' => true, 'caps' => $caps, 'later' => true]);
     }
+    // How long an ad stays «فعال» / «قدیمی» (days not seen): shown here at once, applied by the bot at its next check-in.
+    if ($path === '/life' && $method === 'POST') {
+        $b = body_json(10000);
+        $a = (int) ($b['activeDays'] ?? 3);
+        $a = ($a >= 1 && $a <= 30) ? $a : 3;
+        $o = (int) ($b['oldDays'] ?? 14);
+        $o = ($o > $a && $o <= 120) ? $o : max(14, $a + 1);
+        $life = ['activeDays' => $a, 'oldDays' => $o];
+        $searches = kv_get('searches', []) ?: [];
+        $searches['__life'] = ['tokens' => [], 'createdAt' => now_ms(), 'criteria' => ['hidden' => true, 'life' => $life]];
+        kv_set('searches', $searches);
+        next_seq();
+        queue_add('life', $life);
+        json_out(200, ['ok' => true, 'life' => $life]);
+    }
     // Daily price check of all saved searches, now: the bot lines them up at its next check-in.
     if ($path === '/daily-check' && $method === 'POST') {
         queue_add('daily', []);

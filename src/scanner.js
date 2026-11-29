@@ -45,7 +45,7 @@ const SITE_FA_NAME = { divar: 'سایت آگهی‌ها', bama: 'باما', hamr
 /** Identifies a saved search, so its ads can be remembered across runs. */
 function searchKey(c) {
   // the daily re-check of followed-up ads no saved search holds (app.js): never a saved search
-  if (c.trackOnly) return `__track|${siteOfCriteria(c)}`;
+  if (c.trackOnly) return `${c.verify ? '__verify' : '__track'}|${siteOfCriteria(c)}`;
   if (c.searchUrl) return `url:${c.searchUrl}`;
   if (c.source === 'bama') return ['bama', P.normalizeText(c.query || ''), c.yearMin || '', c.yearMax || '', c.priceMin || '', c.priceMax || ''].join('|');
   if (CO.isCompany(c.source)) return [c.source, c.city || '', P.normalizeText(c.query || ''), c.yearMin || '', c.yearMax || '', c.priceMin || '', c.priceMax || ''].join('|');
@@ -246,6 +246,8 @@ class Scanner {
       if (track) { /* no list */ } else if (bama) await this.collectBama(run, page); else if (co) await this.collectCompany(run, page); else await this.collect(run, page);
       if (this.control.cancel) return this.finish(run, 'stopped', `متوقف شد. ${fa(run.items.length)} آگهی در فهرست پیدا شد و باز نشد.`);
       if (c.daily && run.items.length > DAILY_CHECK_ADS) run.items = run.items.slice(0, DAILY_CHECK_ADS);
+      // every card seen in the list counts as «seen today» — without opening the ad, on all four sites
+      if (!track) this.store.markSeen(run.items.map((it) => it.token));
 
       // ---- 4. Decide what to open: only new ads, and old ads whose price changed ----
       const toVisit = [];
@@ -304,7 +306,7 @@ class Scanner {
       const queued = new Set(toVisit.map((it) => it.token));
       // (the daily price check also re-checks those of searches it left out: c.trackKeys)
       const trackedAll = track
-        ? (c.trackTokens || []).filter((t) => { const r = this.store.knownAd(t); return r && r.post && !r.removed && r.crm && CRM.ACTIVE_STAGES.includes(r.crm.stage); })
+        ? (c.trackTokens || []).filter((t) => { const r = this.store.knownAd(t); return r && r.post && !r.removed && (c.verify || (r.crm && CRM.ACTIVE_STAGES.includes(r.crm.stage))); })
         : [...new Set([key, ...(c.trackKeys || [])].flatMap((k) => this.store.trackedTokens(k)))];
       for (const token of trackedAll) {
         const rec = this.store.knownAd(token);
@@ -322,7 +324,7 @@ class Scanner {
       run.toVisit = toVisit.length;
       this.store.saveRun(run, true);
 
-      if (track && !toVisit.length) return this.finish(run, 'done', 'آگهی پیگیری‌شده‌ای برای بررسی امروز نبود.');
+      if (track && !toVisit.length) return this.finish(run, 'done', c.verify ? 'آگهی قدیمی‌ای برای تأیید امروز نبود.' : 'آگهی پیگیری‌شده‌ای برای بررسی امروز نبود.');
       if (!run.items.length) {
         return this.finish(run, 'done', 'هیچ آگهی‌ای در نتایج جستجو پیدا نشد. نام خودرو یا لینک را بررسی کنید.');
       }

@@ -13,7 +13,8 @@ const { PriceHistory } = require('./history');
 const { Story } = require('./story');
 const { Updater } = require('./updater');
 const { Health } = require('./health');
-const { dueSearches, localDay, planPriceCheck, dailyCheckDue, trackPlan, DEFAULT_HOUR } = require('./daily');
+const { dueSearches, localDay, planPriceCheck, dailyCheckDue, trackPlan, verifyPlan, DEFAULT_HOUR } = require('./daily');
+const D = require('./deals');
 const CRM = require('./crm');
 const { searchKey } = require('./scanner');
 
@@ -180,7 +181,7 @@ async function startApp(opts = {}) {
   // Daily price history (history.js): today's market prices, renewed every hour (the last one counts).
   const history = new PriceHistory(dataDir);
   const snapshot = () => {
-    try { history.snapshot(Object.values(store.db.ads).filter((r) => r.post).map((r) => ({ ...r.post, removed: r.removed }))); } catch (e) { log(e); }
+    try { history.snapshot(Object.values(store.db.ads).filter((r) => r.post).map((r) => D.marketPost(r, CRM.ACTIVE_STAGES))); } catch (e) { log(e); }
   };
   setTimeout(snapshot, 30 * 1000).unref();
   const backupTimer = setInterval(() => { try { store.backupNow(false); } catch (_) { /* retry next hour */ } snapshot(); }, 60 * 60 * 1000);
@@ -211,6 +212,20 @@ async function startApp(opts = {}) {
     // one batch for the whole check: «توقف» on any of its searches stops the rest of it too
     const batch = `d${localDay(now).replace(/-/g, '')}${by === 'hand' ? 'h' : ''}`;
     if (plan.items.length) cloud.enqueue(plan.items.map((x) => cleanCriteria({ ...x.criteria, batch })));
+    // then the old ads (3–10 days unseen) are opened to learn whether they are gone: at most 100 a site, within the cap
+    try {
+      const dc = store.dailyCheck();
+      if (!(dc && dc.lastVerifyDay === localDay(now))) {
+        const posts = Object.values(store.db.ads).filter((r) => r.post).map((r) => D.marketPost(r, CRM.ACTIVE_STAGES));
+        const wouldBe = new Set();
+        for (const [t, d] of D.computeDeals(posts, { now, newPrices: null, life: store.life(), ignoreLife: true })) if (d.level === 'hot' || d.level === 'good' || d.level === 'buy') wouldBe.add(t);
+        const remaining = {};
+        for (const id of ['divar', 'bama', 'hamrah', 'k45']) remaining[id] = Math.max(0, store.capFor(id) - store.dailyCount(id));
+        const plan2 = verifyPlan(store.db.ads, { now, life: store.life(), wouldBe, remaining, busyKeys: busyKeys() });
+        if (plan2.length) cloud.enqueue(plan2.map((x) => cleanCriteria({ ...x.criteria, batch })));
+        store.markVerifyCheck(localDay(now));
+      }
+    } catch (e) { log(e); }
     cloud.syncSoon();
     return { queued: plan.items.length, idle: plan.idle, merged: plan.merged };
   };

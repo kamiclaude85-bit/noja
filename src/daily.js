@@ -153,4 +153,36 @@ function trackPlan(orphans, ads, { now = Date.now(), hour = DEFAULT_HOUR, lastDa
   return out;
 }
 
-module.exports = { trackPlan, dueSearches, cleanAuto, localDay, DEFAULT_HOUR, DAILY_KEY, IDLE_DAYS, planPriceCheck, dailyCheckDue, siteOfSearch };
+/**
+ * Every day after the morning check: the old ads (3 to 10 days not seen, then those archived only for
+ * not being seen) are opened, at most 100 a site, to find out whether they are still on the site or
+ * gone. The ones that would be in «پیشنهاد ویژه» or «خرید خوب» if they were active come first
+ * (`wouldBe`: token → true), then the most recently seen. The bot's daily cap is kept: no more than
+ * what is left of it today. Ads you follow up are left out (they have their own daily check).
+ * ads: { token: stored ad }, life: { activeDays, oldDays }, remaining: { site: ads left in today's cap }.
+ * Returns [{ site, criteria }] (one run per site with something to open).
+ */
+function verifyPlan(ads, { now = Date.now(), life = null, wouldBe = new Set(), remaining = {}, max = 100, lastDay = '', busyKeys = new Set() } = {}) {
+  if (lastDay === localDay(now)) return [];
+  const D = require('./deals');
+  const CRM = require('./crm');
+  const by = {};
+  for (const [token, a] of Object.entries(ads || {})) {
+    if (!a || !a.post || a.removed) continue;
+    const L = D.lifeOf(a, now, life, CRM.ACTIVE_STAGES);
+    if (L.tracked || L.status === 'active') continue;
+    const site = ['bama', 'hamrah', 'k45'].includes(a.post.source) ? a.post.source : 'divar';
+    (by[site] || (by[site] = [])).push({ token, old: L.status === 'old', hot: wouldBe.has(token), seen: L.seenAt });
+  }
+  const out = [];
+  for (const [site, list] of Object.entries(by)) {
+    if (busyKeys.has('__verify|' + site)) continue;
+    const room = Math.max(0, Math.min(max, remaining[site] != null ? remaining[site] : max));
+    list.sort((x, y) => Number(y.hot) - Number(x.hot) || Number(y.old) - Number(x.old) || y.seen - x.seen);
+    const tokens = list.slice(0, room).map((x) => x.token);
+    if (tokens.length) out.push({ site, criteria: { source: site, trackOnly: true, verify: true, trackTokens: tokens, auto: true, daily: true } });
+  }
+  return out;
+}
+
+module.exports = { verifyPlan, trackPlan, dueSearches, cleanAuto, localDay, DEFAULT_HOUR, DAILY_KEY, IDLE_DAYS, planPriceCheck, dailyCheckDue, siteOfSearch };
