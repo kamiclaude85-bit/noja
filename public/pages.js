@@ -377,7 +377,12 @@ function carTree(ads) {
 }
 /** Does an ad match the picked brand / model / trim / year? */
 function carPicked(a, sel) {
-  if (!sel.brand && !sel.model && !sel.year && !sel.trim) return true;
+  if (!sel.brand && !sel.model && !sel.year && !sel.trim && !sel.origin && !sel.body) return true;
+  if (sel.origin || sel.body) {
+    const cc = carClass(a.post);
+    if (sel.origin && cc.origin !== sel.origin) return false;
+    if (sel.body && cc.body !== sel.body) return false;
+  }
   const m = P.modelOf(a.post);
   if (sel.model && m.key !== sel.model) return false;
   if (sel.brand && !sel.model && brandOfModel(m.key) !== sel.brand) return false;
@@ -392,7 +397,20 @@ function carPicked(a, sel) {
 function carPicker({ ads, sel, go, noun = 'آگهی', extra }) {
   // when Divar's makes and trims arrive, the picker and the list (a trim in the address) are drawn again
   if (!CATALOG.brands) loadCatalog().then(() => { if (refreshModelStrip) refreshModelStrip(); if (typeof refreshBrowser === 'function') refreshBrowser(); });
-  const tree = carTree(ads);
+  // «ساخت» and «بدنه» (core.js carClass): narrow the brands to imported cars, SUVs…
+  const classOf = (a) => carClass(a.post);
+  const inClass = (a, skip) => (skip === 'origin' || !sel.origin || classOf(a).origin === sel.origin) && (skip === 'body' || !sel.body || classOf(a).body === sel.body);
+  const classRow = (key, label, order) => {
+    const n = new Map();
+    for (const a of ads) if (inClass(a, key)) { const v = classOf(a)[key]; n.set(v, (n.get(v) || 0) + 1); }
+    const vals = order.filter((v) => n.get(v) || sel[key] === v);
+    if (vals.length < 2 && !sel[key]) return null;
+    return h('div', { class: 'cp-class', role: 'group', 'aria-label': label }, h('span', { class: 'cp-class-label' }, label),
+      vals.map((v) => h('button', { type: 'button', class: 'chip-btn', 'aria-pressed': String(sel[key] === v), onclick: () => go({ ...NONE_CLASS, [key]: sel[key] === v ? '' : v, ...(key === 'origin' ? { body: sel.body || '' } : { origin: sel.origin || '' }) }) },
+        v, h('small', null, fa(n.get(v) || 0)))));
+  };
+  const NONE_CLASS = { brand: '', model: '', trim: '', year: '' };
+  const tree = carTree(ads.filter((a) => inClass(a)));
   const brandKey = sel.brand || (sel.model ? brandOfModel(sel.model) : '');
   const brand = tree.get(brandKey);
   const model = brand && sel.model ? brand.models.get(sel.model) : null;
@@ -458,7 +476,10 @@ function carPicker({ ads, sel, go, noun = 'آگهی', extra }) {
   if (!brand) {
     const list = Array.from(tree.values()).sort((x, y) => y.n - x.n);
     const shown = pickerAllBrands ? list : list.slice(0, PICKER_TOP);
-    body = [h('div', { class: 'cp-grid' }, shown.map((b) => h('button', { type: 'button', class: 'cp-tile', onclick: () => go(b.models.size === 1 ? toModel(Array.from(b.models.keys())[0]) : { ...NONE, brand: b.key }) },
+    body = [
+      classRow('origin', 'ساخت', ['ایرانی', 'مونتاژ', 'وارداتی']),
+      classRow('body', 'بدنه', ['سدان', 'هاچبک', 'شاسی‌بلند', 'وانت', 'ون']),
+      h('div', { class: 'cp-grid' }, shown.map((b) => h('button', { type: 'button', class: 'cp-tile', onclick: () => go(b.models.size === 1 ? toModel(Array.from(b.models.keys())[0]) : { ...NONE, brand: b.key }) },
       h('b', null, b.label), count(b.n)))),
     list.length > shown.length ? h('button', { type: 'button', class: 'cp-more', onclick: () => { pickerAllBrands = true; if (refreshModelStrip) refreshModelStrip(); } }, `+ ${fa(list.length - shown.length)} برند دیگر`) : null];
   } else if (!model) {
@@ -1031,7 +1052,7 @@ function renderAds(view, params) {
   const viewName = AD_VIEWS[params.get('view')] ? params.get('view') : null;
   const tab = viewName ? null : (params.get('stage') || 'active');
   const searchKey = params.get('search') || '';
-  const pick = { brand: params.get('brand') || '', model: params.get('model') || '', trim: params.get('trim') || '', year: Number(params.get('year')) || 0 };
+  const pick = { brand: params.get('brand') || '', model: params.get('model') || '', trim: params.get('trim') || '', year: Number(params.get('year')) || 0, origin: params.get('origin') || '', body: params.get('body') || '' };
   const period = reviewPeriod();
   const city = reviewCity();
   const sKeys = searchKeysOf(searchKey);
@@ -1873,7 +1894,7 @@ function renderDeals(view, params) {
   const company = tab === 'hamrah' || tab === 'k45';
   const caution = tab === 'caution';
   const searchKey = params.get('search') || '';
-  const pick = { brand: params.get('brand') || '', model: params.get('model') || '', trim: params.get('trim') || '', year: Number(params.get('year')) || 0 };
+  const pick = { brand: params.get('brand') || '', model: params.get('model') || '', trim: params.get('trim') || '', year: Number(params.get('year')) || 0, origin: params.get('origin') || '', body: params.get('body') || '' };
   const modelKey = pick.model;
   const year = pick.year;
   const city = reviewCity();

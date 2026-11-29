@@ -12,7 +12,7 @@ function defaultFilters(c = {}) {
     priceMin: c.priceMin ? String(Math.round(c.priceMin / 1e6)) : '', priceMax: c.priceMax ? String(Math.round(c.priceMax / 1e6)) : '',
     yearMin: c.yearMin ? String(c.yearMin) : '', yearMax: c.yearMax ? String(c.yearMax) : '',
     kmMax: c.mileageMax ? String(c.mileageMax) : '',
-    gearbox: [], color: [], opts: [],
+    gearbox: [], color: [], opts: [], _origin: [], _body: [], // «ساخت» and «بدنه» (core.js carClass)
     bodyOk: false, engineOk: false, kmOk: false, priceOk: false, priced: false, tracking: false, onlyNew: false, hideSold: false,
     keyword: c.keyword || '',
     strictYear: !!c.strictYear,
@@ -85,6 +85,8 @@ function passes(p, f, skip) {
   if (kMax != null && p.mileage != null && p.mileage > kMax) return false;
   if (skip !== 'gearbox' && f.gearbox.length && !f.gearbox.includes(p.gearbox)) return false;
   if (skip !== 'color' && f.color.length && !f.color.includes(p.color)) return false;
+  if (skip !== '_origin' && (f._origin || []).length && !f._origin.includes(p._origin)) return false;
+  if (skip !== '_body' && (f._body || []).length && !f._body.includes(p._body)) return false;
   if (f.bodyOk && !bodyClean(p)) return false;
   if (f.engineOk && (!p.engine || conditionClass(p.engine) === 'bad')) return false;
   if (f.kmOk && !usageOk(p)) return false;
@@ -202,6 +204,8 @@ function renderFilters(force) {
     h('div', { class: 'fgroup' }, h('span', { class: 'label' }, 'سال مدل'),
       h('div', { class: 'range' }, rangeInput('yearMin', 'از'), rangeInput('yearMax', 'تا'))),
     h('div', { class: 'fgroup' }, h('span', { class: 'label' }, 'حداکثر کارکرد (کیلومتر)'), rangeInput('kmMax', 'مثلاً ۱۵۰۰۰۰')),
+    chipGroup('_origin', 'ساخت'),
+    chipGroup('_body', 'بدنه'),
     chipGroup('gearbox', 'گیربکس'),
     chipGroup('color', 'رنگ'),
     optionGroup(),
@@ -431,7 +435,8 @@ function renderRow(p, d) {
       img ? h('img', { src: img, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : icon('image', 'lg'),
       p.images && p.images.length > 1 ? h('span', { class: 'count' }, icon('image', 'sm'), fa(p.images.length)) : null),
     h('div', { class: 'row-main' },
-      h('div', { class: 'row-top' }, f.stage !== 'new' ? stageChip(f.stage) : null, p.isNew ? h('span', { class: 'new-pill' }, 'جدید') : null, sourceChip(p)),
+      h('div', { class: 'row-top' }, f.stage !== 'new' ? stageChip(f.stage) : null, p.isNew ? h('span', { class: 'new-pill' }, 'جدید') : null, sourceChip(p),
+        p._origin ? h('span', { class: 'car-class', title: 'ساخت و بدنه (از روی مدل و سال آگهی)' }, `${p._origin} · ${p._body}`) : null),
       h('h3', null, p.title || 'بدون عنوان'),
       B.opts.rowNote ? B.opts.rowNote(p) : null,
       publishedLine(p),
