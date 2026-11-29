@@ -336,8 +336,13 @@ function trimGroupRaw(trim, modelKey) {
     const pano = /پانوراما|پاناروما/.test(t);
     return { key: `${Number(m[1])}${pano ? 'p' : ''}`, label: `تیپ ${fa(Number(m[1]))}${pano ? ' پانوراما' : ''}` };
   }
-  const words = t.split(' ').slice(0, 2);
-  return { key: words.join(' '), label: String(trim).replace(/\s+/g, ' ').trim().split(' ').slice(0, 2).join(' ') };
+  // not in Divar's list: its own first two words, without «دنده» (manual is what a trim is unless
+  // it says otherwise: «G» and «G دنده» are one) and stray marks
+  const orig = String(trim).replace(/[-–]/g, ' ').replace(/\s+/g, ' ').trim().split(' ')
+    .filter((w) => !/^(دنده|دنده‌ای|ای|manual)$/i.test(w));
+  const two = orig.slice(0, 2);
+  if (!two.length) return { key: '-', label: 'بدون تیپ' };
+  return { key: P.normalizeText(two.join(' ')), label: two.join(' ') };
 }
 
 /** Brands → models → trims → years of `ads`, with counts (and each trim's usual price and mileage). */
