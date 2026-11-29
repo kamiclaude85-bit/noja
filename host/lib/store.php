@@ -62,29 +62,16 @@ function export_ads(): array {
 }
 
 /**
- * «حذف جستجو» in the online panel: the search and the ads only it had found go at once
- * (same rule as the PC: ads of another search and ads being followed up stay). The bot then
- * does the same on the PC and also clears that search's run history.
+ * «حذف جستجو» in the online panel: only the search goes, at once. No ad is deleted (they stay
+ * for the price analysis, like the PC). The bot does the same on the PC and, with $withRuns,
+ * also clears that search's run history (runs are matched by the search key there).
  */
 function delete_search(string $key): array {
     $searches = kv_get('searches', []) ?: [];
-    $elsewhere = [];
-    foreach ($searches as $k => $s) if ((string) $k !== $key) foreach (($s['tokens'] ?? []) as $t) $elsewhere[$t] = true;
-    $removed = 0;
-    $kept = 0;
-    $del = db()->prepare('DELETE FROM radyab_ads WHERE token = ?');
-    foreach (($searches[$key]['tokens'] ?? []) as $t) {
-        if (isset($elsewhere[$t])) continue;
-        $rec = load_ad((string) $t);
-        if (!$rec) continue;
-        if (!empty($rec['crm']) && ($rec['crm']['stage'] ?? '') !== 'rejected') { $kept++; continue; }
-        $del->execute([(string) $t]);
-        $removed++;
-    }
     unset($searches[$key]);
     kv_set('searches', $searches);
     next_seq();
-    return ['removedAds' => $removed, 'keptAds' => $kept];
+    return [];
 }
 
 /** A saved search of yours (not a hidden entry: the daily check's switch, the caps, Bama's prices). */

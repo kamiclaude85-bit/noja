@@ -303,27 +303,29 @@ async function main() {
     scanner.current = null;
     scanner.runs = [];
     // Deleted on the PC: gone from the online panel too (search, its own ads, its run).
-    assert.deepEqual(store.deleteSearch(tibaKey, searchKey), { removedAds: 2, keptAds: 1, removedRuns: 1 });
+    const pcAdsBefore = Object.keys(store.db.ads).length;
+    const o1 = store.deleteSearch(tibaKey, searchKey, { withRuns: true });
+    assert.equal(o1.removedRuns, 1);
+    assert.equal(Object.keys(store.db.ads).length, pcAdsBefore, 'no ad deleted on the PC');
     await cloud.sync();
     ads = await api('/api/ads');
-    assert.equal(ads.ads.length, 31, 'only the two ads of that search are gone');
-    assert.ok(ads.ads.some((a) => a.token === extra[2]), 'the followed-up ad stays');
-    assert.ok(ads.ads.some((a) => a.token === tokens[1]), 'the ad of another search stays');
+    assert.equal(ads.ads.length, 33, 'no ad is gone on the panel either');
+    assert.ok(ads.ads.some((a) => a.token === extra[0]), 'even ads only that search had found stay');
     assert.ok(!ads.searches.some((s) => s.key === tibaKey));
     assert.ok(!(await api('/api/state')).runs.some((x) => x.id === '20261102100000_tiba'), 'its run is gone');
     assert.deepEqual(store.gone(), { ads: [], runs: [] }, 'nothing left to report');
     // Deleted from the phone: gone there at once, then on the PC.
     const del = await api('/api/search-delete', { method: 'POST', body: { key: 'q|tehran|206' } });
-    assert.equal(del.removedAds + del.keptAds, 30);
-    assert.ok(del.keptAds >= 2 && del.removedAds >= 20, JSON.stringify(del));
+    assert.equal(del.removedAds, undefined, 'the reply no longer talks of deleted ads');
     ads = await api('/api/ads');
-    assert.equal(ads.ads.length, del.keptAds + 1);
+    assert.equal(ads.ads.length, 33, 'no ad lost');
+    assert.ok((await api('/api/state')).runs.some((x) => x.id === '20261101100000_test'), 'run history stays unless asked');
     assert.equal(ads.searches.filter((s) => !(s.criteria && s.criteria.hidden)).length, 0); // hidden entries (caps…) stay
     await cloud.sync();
     await cloud.sync();
     assert.deepEqual(Object.keys(store.db.searches).filter((k) => !k.startsWith('__')), [], 'the bot deleted it too');
-    assert.equal(Object.keys(store.db.ads).length, del.keptAds + 1, 'same ads left on the PC');
-    assert.equal((await api('/api/ads')).ads.length, del.keptAds + 1, 'and nothing came back');
+    assert.equal(Object.keys(store.db.ads).length, 33, 'same ads on the PC');
+    assert.equal((await api('/api/ads')).ads.length, 33, 'and nothing came back');
     await assert.rejects(api('/api/search-delete', { method: 'POST', body: { key: 'nope' } }), /404/);
 
     // ---- «حذف همهٔ جستجوها» from the phone, while one search runs ----

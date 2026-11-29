@@ -11,7 +11,7 @@ const { searchKey } = require('../src/scanner');
 
 const post = (token) => ({ token, title: `آگهی ${token}`, price: 500000000, fields: { 'کارکرد': '۱۰۰٬۰۰۰' } });
 
-test('deleting a saved search removes its own ads and runs, and keeps the rest', () => {
+test('deleting a saved search removes only the search: no ad goes, runs only when asked', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'radyab-store-'));
   const store = new Store(dir);
   const a = { query: 'پاترول', city: 'tehran' };
@@ -24,25 +24,37 @@ test('deleting a saved search removes its own ads and runs, and keeps the rest',
   store.touchSearch(keyB, b);
   store.applyCrm('followed', { action: 'stage', stage: 'shortlist' });
   store.applyCrm('rejected', { action: 'reject', reason: 'گران است' });
+  store.listPrice('plain1', 480000000, keyA); // a price history of two
   const run = (id, criteria) => store.saveRun({ id, createdAt: Date.now(), criteria, status: 'done', items: [], posts: {}, errors: {}, stats: {} }, true);
   run('run_a1', a);
   run('run_a2', { ...a, recheckAll: true, auto: true });
   run('run_b', b);
+  const adsBefore = JSON.stringify(store.db.ads);
+  const countBefore = Object.keys(store.db.ads).length;
 
   assert.throws(() => store.deleteSearch('nope', searchKey), /پیدا نشد/);
   const out = store.deleteSearch(keyA, searchKey);
-  assert.deepStrictEqual(out, { removedAds: 3, keptAds: 1, removedRuns: 2 });
-  assert.deepStrictEqual(Object.keys(store.db.ads).sort(), ['followed', 'other', 'shared']);
+  assert.equal(out.removedRuns, 0, 'run history stays unless asked');
+  assert.equal(Object.keys(store.db.ads).length, countBefore, 'the number of ads did not change');
+  assert.equal(JSON.stringify(store.db.ads), adsBefore, 'ads, price history, follow-up untouched');
   assert.deepStrictEqual(Object.keys(store.db.searches).filter((k) => !k.startsWith('__')), [keyB]);
-  assert.deepStrictEqual(store.listRuns().map((r) => r.id), ['run_b']);
-  assert.deepStrictEqual(store.gone().ads.sort(), ['plain1', 'plain2', 'rejected']);
-  assert.deepStrictEqual(store.gone().runs.sort(), ['run_a1', 'run_a2']);
+  assert.deepStrictEqual(store.listRuns().map((r) => r.id).sort(), ['run_a1', 'run_a2', 'run_b']);
+  assert.deepStrictEqual(store.gone(), { ads: [], runs: [] }, 'nothing for the online panel to delete');
   assert.ok(store.listBackups().length >= 1, 'a backup was written first');
+
+  // With the run history: only this search's runs go.
+  store.touchSearch(keyA, a);
+  const out2 = store.deleteSearch(keyA, searchKey, { withRuns: true });
+  assert.equal(out2.removedRuns, 2);
+  assert.equal(Object.keys(store.db.ads).length, countBefore, 'still every ad');
+  assert.deepStrictEqual(store.listRuns().map((r) => r.id), ['run_b']);
+  assert.deepStrictEqual(store.gone().runs.sort(), ['run_a1', 'run_a2']);
+  assert.deepStrictEqual(store.gone().ads, []);
 
   // Still there after a restart; cleared once the online panel has heard.
   const again = new Store(dir);
   assert.deepStrictEqual(again.gone().runs.sort(), ['run_a1', 'run_a2']);
-  again.clearGone({ ads: ['plain1', 'plain2', 'rejected'], runs: ['run_a1', 'run_a2'] });
+  again.clearGone({ ads: [], runs: ['run_a1', 'run_a2'] });
   assert.deepStrictEqual(again.gone(), { ads: [], runs: [] });
   again.flush();
   fs.rmSync(dir, { recursive: true, force: true });

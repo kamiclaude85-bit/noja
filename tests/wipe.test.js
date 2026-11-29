@@ -169,3 +169,18 @@ test('a backup brings the deleted searches back', () => {
   assert.equal(s2.userSearchCount(), 2);
   assert.equal(s2.mergeSearches(saved), 0, 'not twice');
 });
+
+test('deleting one search while it runs waits for it, keeps every ad, and remembers the runs choice', () => {
+  const { dir, store, a } = setup();
+  const scanner = { runs: [{ id: 'run_now', status: 'reading', criteria: a }], get busy() { return this.runs.length > 0; }, get current() { return this.runs[0] || null; }, runById: () => null, free: () => false, control: () => true };
+  const cloud = new Cloud({ store, scanner, dataDir: dir });
+  const adsBefore = Object.keys(store.db.ads).length;
+  cloud.deleteSearch(searchKey(a), false);
+  assert.ok(store.db.searches[searchKey(a)], 'waits while it runs');
+  assert.deepEqual(cloud.st.delLater, [{ key: searchKey(a), withRuns: false }]);
+  scanner.runs = [];
+  cloud.deleteWaiting();
+  assert.ok(!store.db.searches[searchKey(a)], 'deleted once it stopped');
+  assert.ok(store.loadRun('run_a'), 'its run history stays: the choice was «no»');
+  assert.equal(Object.keys(store.db.ads).length, adsBefore, 'the number of ads did not change');
+});

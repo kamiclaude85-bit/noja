@@ -173,14 +173,15 @@ function createServer({ scanner, store, context, notifier, cloud, story = null, 
       if (p === '/api/daily-check' && req.method === 'POST' && cloud && cloud.dailyNow) {
         return send(res, 200, cloud.dailyNow('hand'));
       }
-      // Delete a saved search for good (its run history and the ads only it had found): { key }.
+      // Delete a saved search (no ad is deleted; its run history only with withRuns): { key, withRuns }.
       if (p === '/api/search-delete' && req.method === 'POST') {
-        const key = String((await readBody(req)).key || '');
+        const body = await readBody(req);
+        const key = String(body.key || '');
         if (scanner.runs.some((r) => searchKey(r.criteria || {}) === key)) {
           return send(res, 409, { error: 'این جستجو الان در حال اجراست؛ اول «پایان» را بزنید.' });
         }
         try {
-          const r = store.deleteSearch(key, searchKey);
+          const r = store.deleteSearch(key, searchKey, { withRuns: !!body.withRuns });
           if (cloud) { cloud.dropKey(key); cloud.syncSoon(); }
           return send(res, 200, { ok: true, ...r });
         } catch (e) { return send(res, 404, { error: e.message }); }

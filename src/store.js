@@ -449,46 +449,37 @@ class Store {
   }
 
   /**
-   * Delete a saved search for good: the search itself, its run history, and the ads only this
-   * search had found. Kept: ads another search also found, and ads you are following up
-   * (any follow-up except «حذف‌شده»). `keyOf(criteria)` gives a run's search key.
-   * A backup is written first. What was deleted is remembered for the online panel (db.gone).
+   * Delete one saved search: only the search itself goes (and, with `withRuns`, its run history).
+   * No ad is ever deleted — the ads, their price history and follow-up stay for the price analysis,
+   * like in deleteAllSearches. A backup is written first. `keyOf(criteria)` gives a run's search key.
+   * Followed-up ads this search held are still re-checked once a day (see orphanTracked).
+   * Returns { removedRuns, backup }.
    */
-  deleteSearch(key, keyOf) {
+  deleteSearch(key, keyOf, { withRuns = false } = {}) {
     const s = this.db.searches[key];
     if (!s) throw new Error('این جستجو پیدا نشد');
-    try { this.backupNow(true); } catch (_) { /* the daily backup is still there */ }
-    const elsewhere = new Set();
-    for (const [k, o] of Object.entries(this.db.searches)) if (k !== key) for (const t of o.tokens) elsewhere.add(t);
-    const gone = this.gone();
-    const out = { removedAds: 0, keptAds: 0, removedRuns: 0 };
-    for (const t of s.tokens) {
-      const rec = this.db.ads[t];
-      if (!rec || elsewhere.has(t)) continue;
-      if (rec.crm && rec.crm.stage !== 'rejected') { out.keptAds++; continue; }
-      delete this.db.ads[t];
-      this.changes.ads.delete(t);
-      this.changes.crm.delete(t);
-      gone.ads.push(t);
-      out.removedAds++;
-    }
+    let backup = null;
+    try { backup = this.backupNow(true); } catch (_) { /* the daily backup is still there */ }
     delete this.db.searches[key];
-    for (const f of fs.readdirSync(this.runsDir)) {
-      if (!f.endsWith('.json')) continue;
-      const id = f.replace(/\.json$/, '');
-      const run = this.loadRun(id);
-      let same = false;
-      try { same = !!(run && keyOf && keyOf(run.criteria || {}) === key); } catch (_) { /* not this search */ }
-      if (!same) continue;
-      clearTimeout(this.timers.get(id));
-      this.timers.delete(id);
-      fs.rmSync(path.join(this.runsDir, f), { force: true });
-      this.changes.runs.delete(id);
-      gone.runs.push(id);
-      out.removedRuns++;
+    const out = { removedRuns: 0, backup };
+    if (withRuns) {
+      const gone = this.gone();
+      for (const f of fs.readdirSync(this.runsDir)) {
+        if (!f.endsWith('.json')) continue;
+        const id = f.replace(/\.json$/, '');
+        const run = this.loadRun(id);
+        let same = false;
+        try { same = !!(run && keyOf && keyOf(run.criteria || {}) === key); } catch (_) { /* not this search */ }
+        if (!same) continue;
+        clearTimeout(this.timers.get(id));
+        this.timers.delete(id);
+        fs.rmSync(path.join(this.runsDir, f), { force: true });
+        this.changes.runs.delete(id);
+        gone.runs.push(id);
+        out.removedRuns++;
+      }
+      gone.runs = gone.runs.slice(-500);
     }
-    gone.ads = gone.ads.slice(-5000);
-    gone.runs = gone.runs.slice(-500);
     this.changes.searches = true;
     this.bump();
     this.flush();

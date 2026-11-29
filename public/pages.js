@@ -1187,21 +1187,19 @@ function autoDialog(s, done) {
   ]);
 }
 
-// ---------- delete a saved search for good ----------
+// ---------- delete one saved search (ads stay) ----------
 function deleteSearchDialog(s, done) {
-  // Ads only this search had found; the ones being followed up stay.
-  const mine = Array.from(App.ads.values()).filter((a) => a.searches.length === 1 && a.searches[0] === s.key);
-  const kept = mine.filter((a) => a.crm && a.crm.stage !== 'rejected').length;
-  const removed = mine.length - kept;
+  // Only the search goes; no ad is deleted (they stay for the price analysis).
+  const runs = h('input', { type: 'checkbox' });
   openDialog('حذف جستجو', h('div', { class: 'auto-dialog' },
     h('p', null, h('b', null, describeCriteria(s.criteria))),
-    h('p', { class: 'muted' }, `این جستجو${removed ? ` با ${fa(removed)} آگهی‌اش` : ''} و تاریخچهٔ اجرایش پاک می‌شود.`),
-    kept ? h('p', { class: 'muted' }, `${fa(kept)} آگهی که پیگیری می‌کنید می‌ماند.`) : null),
+    h('p', { class: 'muted' }, 'فقط خودِ این جستجو پاک می‌شود و دیگر در بررسی‌های خودکار اجرا نمی‌شود. هیچ آگهی‌ای حذف نمی‌شود؛ آگهی‌ها، تاریخچهٔ قیمت و پیگیری‌ها برای تحلیل قیمت می‌مانند.'),
+    h('label', { class: 'check' }, runs, 'تاریخچهٔ اجراهای این جستجو هم پاک شود')),
   (close) => [
     h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
     h('button', { class: 'btn danger', type: 'button', onclick: async () => {
       try {
-        await api('/api/search-delete', { method: 'POST', body: { key: s.key } });
+        await api('/api/search-delete', { method: 'POST', body: { key: s.key, withRuns: runs.checked } });
         close();
         toast('جستجو پاک شد.');
         await Promise.all([App.refreshAds(true), App.refreshState()]);

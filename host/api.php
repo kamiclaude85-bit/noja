@@ -139,9 +139,12 @@ try {
         queue_add('auto', ['key' => $key] + $auto);
         json_out(200, ['ok' => true, 'auto' => $auto]);
     }
-    // Delete a saved search for good: gone here at once, and the bot does the same on the PC.
+    // Delete a saved search (no ad is deleted): gone here at once, and the bot does the same on the
+    // PC; its run history goes only with withRuns.
     if ($path === '/search-delete' && $method === 'POST') {
-        $key = (string) (body_json(10000)['key'] ?? '');
+        $in = body_json(10000);
+        $key = (string) ($in['key'] ?? '');
+        $withRuns = !empty($in['withRuns']);
         $searches = kv_get('searches', []) ?: [];
         if ($key === '' || !isset($searches[$key])) json_out(404, ['error' => 'این جستجو پیدا نشد']);
         $bot = bot_status();
@@ -151,7 +154,7 @@ try {
         }
         backup_now(true);
         $r = delete_search($key);
-        queue_add('del', ['key' => $key]);
+        queue_add('del', ['key' => $key, 'withRuns' => $withRuns]);
         json_out(200, ['ok' => true] + $r);
     }
     // «حذف همهٔ جستجوها»: gone here at once; the bot stops a running search and does the same.

@@ -271,14 +271,15 @@ class Cloud {
   }
 
   /** «حذف جستجو» asked for in the online panel; waits if that search is running right now. */
-  deleteSearch(key) {
+  deleteSearch(key, withRuns = false) {
     if (this.busyKey() === key) {
-      const later = new Set(this.st.delLater || []);
-      later.add(key);
-      this.saveState({ delLater: Array.from(later) });
+      // kept on disk as { key, withRuns } (older files hold the bare key)
+      const later = (this.st.delLater || []).filter((d) => (typeof d === 'string' ? d : d.key) !== key);
+      later.push({ key, withRuns: !!withRuns });
+      this.saveState({ delLater: later });
       return;
     }
-    try { this.store.deleteSearch(key, require('./scanner').searchKey); } catch (_) { /* already gone */ }
+    try { this.store.deleteSearch(key, require('./scanner').searchKey, { withRuns: !!withRuns }); } catch (_) { /* already gone */ }
     this.dropKey(key);
   }
 
@@ -332,7 +333,7 @@ class Cloud {
     const later = this.st.delLater || [];
     if (!later.length) return;
     this.saveState({ delLater: [] });
-    for (const key of later) this.deleteSearch(key);
+    for (const d of later) this.deleteSearch(typeof d === 'string' ? d : d.key, typeof d === 'string' ? true : !!d.withRuns);
   }
 
   /** Ads in a run are sent separately; the run itself only keeps what belongs to it. */
@@ -462,7 +463,7 @@ class Cloud {
       if (this.dailyNow) this.dailyNow('hand');
     } else if (q.kind === 'del') {
       // «حذف جستجو» in the online panel.
-      this.deleteSearch(String((q.body || {}).key || ''));
+      this.deleteSearch(String((q.body || {}).key || ''), !!(q.body || {}).withRuns);
       this.syncSoon();
     } else if (q.kind === 'wipe') {
       // «حذف همهٔ جستجوها» in the online panel
