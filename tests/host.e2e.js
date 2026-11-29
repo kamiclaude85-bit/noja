@@ -326,6 +326,74 @@ async function main() {
     assert.equal((await api('/api/ads')).ads.length, del.keptAds + 1, 'and nothing came back');
     await assert.rejects(api('/api/search-delete', { method: 'POST', body: { key: 'nope' } }), /404/);
 
+    // ---- «حذف همهٔ جستجوها» from the phone, while one search runs ----
+    const userSearches = (list) => list.filter((s) => !(s.criteria && s.criteria.hidden)).map((s) => s.key).sort();
+    const pcSearches = () => Object.keys(store.db.searches).filter((k) => !k.startsWith('__')).sort();
+    const keep = Object.keys(store.db.ads)[0];
+    store.rememberAd(store.db.ads[keep].post, searchKey(tiba));
+    store.touchSearch(searchKey(tiba), tiba);
+    const pride = { query: 'پراید', city: 'tehran' };
+    store.rememberAd(store.db.ads[keep].post, searchKey(pride));
+    store.touchSearch(searchKey(pride), pride);
+    store.applyCrm(keep, { action: 'note', text: 'قبل از حذف همه' });
+    await cloud.sync();
+    assert.equal(userSearches((await api('/api/ads')).searches).length, 2);
+    const adsBefore = (await api('/api/ads')).ads.length;
+    scanner.busy = true;
+    scanner.current = { id: 'run_pride', status: 'reading', criteria: pride, posts: {}, items: [] };
+    scanner.runs = [scanner.current];
+    actions.length = 0;
+    await assert.rejects(api('/api/search-delete-all', { method: 'POST', body: { confirm: 'نه' } }), /400/);
+    const wipe = await api('/api/search-delete-all', { method: 'POST', body: { confirm: 'حذف', withRuns: false } });
+    assert.equal(wipe.removed, 2);
+    assert.deepEqual(userSearches((await api('/api/ads')).searches), [], 'gone from the panel at once');
+    assert.ok((await api('/api/backups')).backups.some((b) => b.label === 'قبل از حذف همهٔ جستجوها' && b.name === wipe.backup), 'labelled backup');
+    // the bot sends its old list in the same check-in that brings the command: not taken back
+    store.changes.searches = true;
+    await cloud.sync();
+    assert.deepEqual(actions, ['stop'], 'the running search was stopped first');
+    assert.equal(pcSearches().length, 2, 'the PC waits for it to stop');
+    assert.deepEqual(userSearches((await api('/api/ads')).searches), [], 'the old list did not come back');
+    scanner.busy = false; scanner.current = null; scanner.runs = [];
+    await sleep(1300);
+    assert.deepEqual(pcSearches(), [], 'deleted on the PC once it stopped');
+    await cloud.sync();
+    await cloud.sync();
+    assert.deepEqual(userSearches((await api('/api/ads')).searches), [], 'and still gone after syncing');
+    assert.equal((await api('/api/ads')).ads.length, adsBefore, 'no ad lost on the panel');
+    assert.equal(store.db.ads[keep].crm.notes.slice(-1)[0].text, 'قبل از حذف همه', 'follow-up kept on the PC');
+
+    // ---- a search made after it works as usual ----
+    const dena = { query: 'دنا', city: 'tehran' };
+    await sleep(5);
+    store.rememberAd(store.db.ads[keep].post, searchKey(dena));
+    store.touchSearch(searchKey(dena), dena);
+    await cloud.sync();
+    assert.deepEqual(userSearches((await api('/api/ads')).searches), [searchKey(dena)], 'new search reaches the panel');
+
+    // ---- «حذف همهٔ جستجوها» on the PC: the panel follows, and its waiting line is emptied ----
+    await api('/api/scan', { method: 'POST', body: { query: 'سمند' } });
+    assert.equal((await api('/api/state')).queue.length, 1);
+    const pcWipe = cloud.wipeAll({ from: 'laptop', by: 'پنل لپ‌تاپ' });
+    assert.equal(pcWipe.removed, 1);
+    started.length = 0;
+    await cloud.sync();
+    await cloud.sync();
+    assert.deepEqual(userSearches((await api('/api/ads')).searches), [], 'gone from the panel too');
+    assert.equal((await api('/api/state')).queue.length, 0, 'the search waiting on the panel was dropped');
+    assert.equal(started.length, 0, 'and did not reach the bot');
+    assert.deepEqual(pcSearches(), [], 'nothing came back to the PC');
+
+    // ---- the labelled backup on the panel brings the searches back, on both sides ----
+    const bkBuf = Buffer.from(await (await fetch(`${BASE}api/backups/${wipe.backup}`, { headers: { cookie } })).arrayBuffer());
+    const bkObj = JSON.parse(require('node:zlib').gunzipSync(bkBuf));
+    await api('/api/backups/restore', { method: 'POST', body: bkObj });
+    assert.deepEqual(userSearches((await api('/api/ads')).searches), [searchKey(pride), searchKey(tiba)].sort());
+    await cloud.sync();
+    await cloud.sync();
+    assert.deepEqual(pcSearches(), [searchKey(pride), searchKey(tiba)].sort(), 'the PC got them back');
+    assert.deepEqual(userSearches((await api('/api/ads')).searches), [searchKey(pride), searchKey(tiba)].sort(), 'and they stay on the panel');
+
     // ---- update from inside the panel (update.php) ----
     const upd = async (fields, withCookie = true) => {
       const fd = new FormData();
@@ -384,7 +452,7 @@ async function main() {
     await api('/api/session', { method: 'DELETE' });
     assert.equal((await fetch(`${BASE}api/state`, { headers: { cookie } })).status, 401);
 
-    console.log('host e2e OK — setup, sign-in, upload, two-way follow-up, newer change wins, PHP = JS rules, phone search queue, run commands, daily check setting, messages, backups, update + rollback');
+    console.log('host e2e OK — setup, sign-in, upload, two-way follow-up, newer change wins, PHP = JS rules, phone search queue, run commands, daily check setting, messages, backups, delete all searches both ways + restore, update + rollback');
   } finally {
     server.kill();
   }

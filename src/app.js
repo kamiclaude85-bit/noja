@@ -13,7 +13,7 @@ const { PriceHistory } = require('./history');
 const { Story } = require('./story');
 const { Updater } = require('./updater');
 const { Health } = require('./health');
-const { dueSearches, localDay, planPriceCheck, dailyCheckDue } = require('./daily');
+const { dueSearches, localDay, planPriceCheck, dailyCheckDue, trackPlan, DEFAULT_HOUR } = require('./daily');
 const CRM = require('./crm');
 const { searchKey } = require('./scanner');
 
@@ -131,6 +131,9 @@ async function startApp(opts = {}) {
     send: (kind, key, text, o) => notifier.send(kind, key, text, o),
     restart: process.env.RADYAB_SUPERVISED === '1' && opts.onUpdate ? () => opts.onUpdate(75) : null,
   });
+  cloud.onWipe = (w) => health.noteWipe(w);
+  // a «حذف همهٔ جستجوها» that was waiting for a search to stop when the bot was closed
+  if (cloud.st.wipeLater) cloud.finishWipe();
   const healthTimer = setInterval(() => { health.check().catch(log); }, 2 * 60 * 1000);
   healthTimer.unref();
   const server = createServer({ scanner, store, context, notifier, cloud, story, updater, quit: opts.onQuit });
@@ -218,6 +221,12 @@ async function startApp(opts = {}) {
     try {
       if (dailyCheckDue(store.dailyCheck(), Date.now())) dailyNow('auto');
       const busy = busyKeys();
+      // followed-up ads no saved search holds: re-checked once a day on their own
+      const dc = store.dailyCheck();
+      const hour = dc && dc.auto && Number.isInteger(dc.auto.hour) ? dc.auto.hour : DEFAULT_HOUR;
+      const track = trackPlan(store.orphanTracked(), store.db.ads, { now: Date.now(), hour, lastDay: (dc && dc.lastTrackDay) || '', busyKeys: busy });
+      if (track.length || (new Date().getHours() >= hour && (!dc || dc.lastTrackDay !== localDay(Date.now())))) store.markTrackCheck(localDay(Date.now()));
+      if (track.length) cloud.enqueue(track.map((x) => cleanCriteria(x.criteria)));
       const due = dueSearches(store.db.searches, Date.now(), busy);
       if (!due.length) return;
       const today = localDay(Date.now());

@@ -1211,6 +1211,42 @@ function deleteSearchDialog(s, done) {
   ]);
 }
 
+// ---------- delete every saved search («حذف همهٔ جستجوها») ----------
+// On the PC panel and in the online panel alike; the other side does the same at the next sync.
+function deleteAllSearchesButton(done) {
+  return h('button', { class: 'btn danger sm', type: 'button', onclick: () => deleteAllSearchesDialog(done) }, icon('trash', 'sm'), 'حذف همهٔ جستجوها');
+}
+
+function deleteAllSearchesDialog(done) {
+  const n = App.searches.length;
+  const queued = (App.queue || []).length;
+  const running = typeof liveIds === 'function' ? liveIds().length : (App.state.busy ? 1 : 0);
+  const runs = h('input', { type: 'checkbox' });
+  const word = h('input', { type: 'text', autocomplete: 'off', placeholder: 'حذف', 'aria-label': 'برای تأیید، کلمهٔ حذف را بنویسید' });
+  const go = h('button', { class: 'btn danger', type: 'button', disabled: true }, icon('trash', 'sm'), 'حذف همه');
+  word.addEventListener('input', () => { go.disabled = word.value.trim() !== 'حذف'; });
+  const close = openDialog('حذف همهٔ جستجوها', h('div', { class: 'auto-dialog' },
+    h('p', null, h('b', null, `${fa(n)} جستجوی ذخیره‌شده پاک می‌شود${queued ? ` و ${fa(queued)} جستجوی در نوبت هم برداشته می‌شود` : ''}.`)),
+    running ? h('p', { class: 'muted' }, 'جستجویی که الان در حال اجراست اول متوقف می‌شود و بعد پاک می‌شود.') : null,
+    h('p', { class: 'muted' }, 'آگهی‌ها، تاریخچهٔ قیمت، پیگیری‌ها، یادداشت‌ها، قرارهای بازدید و یادآوری‌ها سالم می‌مانند. آگهی‌هایی که پیگیری می‌کنید مثل قبل روزی یک بار بررسی می‌شوند.'),
+    h('label', { class: 'check' }, runs, 'تاریخچهٔ اجراها هم پاک شود'),
+    h('label', { class: 'field' }, h('span', null, 'برای تأیید، کلمهٔ «حذف» را بنویسید'), word)),
+  (closeIt) => [h('button', { class: 'btn', type: 'button', onclick: closeIt }, 'انصراف'), go]);
+  go.addEventListener('click', async () => {
+    go.disabled = true;
+    try {
+      const r = await api('/api/search-delete-all', { method: 'POST', body: { confirm: word.value.trim(), withRuns: runs.checked } });
+      close();
+      const count = r.waiting ? (r.count || n) : (r.removed != null ? r.removed : n);
+      toast(r.waiting
+        ? `جستجوی در حال اجرا متوقف می‌شود و بعد ${fa(count)} جستجو حذف می‌شود. از تنظیمات ← پشتیبان قابل برگشت است`
+        : `${fa(count)} جستجو حذف شد. از تنظیمات ← پشتیبان قابل برگشت است`);
+      await Promise.all([App.refreshAds(true), App.refreshState()]);
+      if (done) done();
+    } catch (e) { toast(e.message, 'err'); go.disabled = word.value.trim() !== 'حذف'; }
+  });
+}
+
 function renderRuns(view) {
   const runs = App.state.runs || [];
   // Divar and Bama can run together: one «الان» card each
@@ -1305,7 +1341,8 @@ function renderRuns(view) {
     })) : h('p', { class: 'muted empty-line' }, 'هنوز جستجویی تمام نشده.'));
 
   // ---- 4. saved searches ----
-  const savedCard = App.searches.length ? h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, icon('search', 'sm'), 'جستجوهای ذخیره‌شده')),
+  const savedCard = App.searches.length ? h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, icon('search', 'sm'), 'جستجوهای ذخیره‌شده'),
+    h('div', { class: 'card-actions' }, deleteAllSearchesButton(() => { if (PAGE.name === 'runs') renderRuns(view); }))),
     h('ul', { class: 'items saved-list' }, App.searches.map((s) => h('li', { class: 'item' },
       h('a', { class: 'item-main', href: `#/ads?search=${encodeURIComponent(s.key)}` }, h('b', null, describeCriteria(s.criteria)),
         h('small', null, `${fa(s.count)} آگهی${s.lastRunAt ? ` · آخرین بررسی ${agoFa(s.lastRunAt)}` : ''}`),
@@ -1487,7 +1524,7 @@ async function renderBackup(view) {
   const load = async () => {
     const { backups } = await api('/api/backups');
     list.replaceChildren(...(backups.length ? backups.map((b) => h('li', { class: 'item' },
-      h('div', { class: 'item-main' }, h('b', { dir: 'ltr', class: 'num' }, b.name), h('small', null, `${new Date(b.t).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short' })} · ${fa(Math.ceil(b.size / 1024))} کیلوبایت`)),
+      h('div', { class: 'item-main' }, b.label ? h('b', null, b.label) : null, h(b.label ? 'small' : 'b', { dir: 'ltr', class: 'num' }, b.name), h('small', null, `${new Date(b.t).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short' })} · ${fa(Math.ceil(b.size / 1024))} کیلوبایت`)),
       h('div', { class: 'item-actions' }, h('a', { class: 'btn sm', href: `/api/backups/${encodeURIComponent(b.name)}`, download: b.name }, icon('download', 'sm'), 'دانلود'))))
       : [h('li', { class: 'muted empty-line' }, 'هنوز پشتیبانی نیست.')]));
   };
@@ -1701,6 +1738,17 @@ function botVersionCard() {
       u && u.lastError ? h('li', { class: 'item' }, h('div', { class: 'item-main' }, h('small', { class: 'form-error' }, `آخرین تلاش: ${u.lastError}`))) : null));
 }
 
+/** «تنظیمات ← ربات»: how many saved searches there are, and deleting all of them. */
+function savedSearchesCard(done) {
+  const n = App.searches.length;
+  return h('section', { class: 'card', style: 'margin-top:16px' },
+    h('div', { class: 'card-h' }, h('h2', null, icon('search', 'sm'), 'جستجوهای ذخیره‌شده')),
+    h('p', { class: 'muted', style: 'margin:0 0 12px' }, n
+      ? `${fa(n)} جستجوی ذخیره‌شده دارید که در بررسی صبحگاهی و بررسی خودکار اجرا می‌شوند. با حذف همه، آگهی‌ها و پیگیری‌ها سالم می‌مانند.`
+      : 'جستجوی ذخیره‌شده‌ای نیست.'),
+    n ? deleteAllSearchesButton(done) : null);
+}
+
 /** The bot runs out of sight (no window to close): switching it off from here. PC panel only. */
 function quitCard() {
   const btn = h('button', { class: 'btn danger', type: 'button', onclick: async () => {
@@ -1791,7 +1839,7 @@ async function renderSettings(view, params = new URLSearchParams()) {
     body));
   if (tab === 'bot') {
     body.replaceChildren(capsCard(), dailyCheckCard(allAds().map((a) => ({ a, f: adFlags(a) }))) || '',
-      botVersionCard(), App.host ? '' : siteLoginCard(), App.host ? '' : quitCard());
+      botVersionCard(), savedSearchesCard(() => renderSettings(view, params)), App.host ? '' : siteLoginCard(), App.host ? '' : quitCard());
   } else if (tab === 'cloud') drawCloud(body);
   else if (tab === 'story') drawStory(body);
   else if (tab === 'backup') renderBackup(body);

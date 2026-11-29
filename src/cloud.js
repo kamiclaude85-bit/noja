@@ -247,6 +247,8 @@ class Cloud {
           queue: this.pending.slice(0, 40).map((c) => ({ id: c.qid, createdAt: c.queuedAt, criteria: c })) },
         ads,
         gone: hasGone ? gone : undefined,
+        // the last «حذف همهٔ جستجوها» done here: the panel takes back no search made before it
+        wipedAt: s.db.wipedAt || 0,
         searches: ch.searches ? s.db.searches : undefined,
         runs,
         events: this.events.slice(),
@@ -278,6 +280,51 @@ class Cloud {
     }
     try { this.store.deleteSearch(key, require('./scanner').searchKey); } catch (_) { /* already gone */ }
     this.dropKey(key);
+  }
+
+  /**
+   * «حذف همهٔ جستجوها», from the PC panel or from the online panel (a 'wipe' command).
+   * w: { at, withRuns, by, from: 'laptop' | 'online' }. Every saved search made up to `at` goes,
+   * and the waiting line is emptied; ads and follow-up stay. A search running now is stopped
+   * first (it finishes the ad it has open); the deletion waits for it (kept on disk, so a restart
+   * does not lose it). Returns { removed, count, waiting, already }.
+   */
+  wipeAll(w = {}) {
+    // one already waiting: the later of the two marks counts
+    const at = Math.max(Number(w.at) || Date.now(), this.st.wipeLater ? this.st.wipeLater.at : 0);
+    if (at <= (this.store.db.wipedAt || 0) && !this.st.wipeLater) return { removed: 0, count: 0, already: true };
+    const job = { at, withRuns: !!w.withRuns, by: String(w.by || '').slice(0, 60), from: w.from === 'online' ? 'online' : 'laptop', askedAt: Date.now() };
+    const count = this.store.userSearchCount();
+    this.pending = [];
+    this.saveState({ pending: [], delLater: [], wipeLater: job });
+    const running = this.scanner.runs;
+    for (const r of running) this.scanner.control(r.id, 'stop');
+    if (this.scanner.busy) { this.waitWipe(); return { removed: 0, count, waiting: true }; }
+    return { ...this.finishWipe(), count };
+  }
+
+  waitWipe() {
+    clearInterval(this.wipeTimer);
+    this.wipeTimer = setInterval(() => { if (!this.scanner.busy) this.finishWipe(); }, 1000);
+    if (this.wipeTimer.unref) this.wipeTimer.unref();
+  }
+
+  /** The deletion asked for by wipeAll, once no search is running. */
+  finishWipe() {
+    const w = this.st.wipeLater;
+    clearInterval(this.wipeTimer);
+    this.wipeTimer = null;
+    if (!w) return { removed: 0 };
+    if (this.scanner.busy) { this.waitWipe(); return { removed: 0, waiting: true }; }
+    const r = this.store.deleteAllSearches({ at: w.at, withRuns: w.withRuns });
+    // asked for by hand after the deletion was: kept (the automatic ones were for deleted searches)
+    this.pending = this.pending.filter((c) => !c.auto && (c.queuedAt || 0) > w.askedAt);
+    this.saveState({ pending: this.pending, wipeLater: null });
+    const where = w.from === 'online' ? 'پنل آنلاین' : 'پنل لپ‌تاپ';
+    this.log(`[radyab] حذف همهٔ جستجوها: ${r.removed} جستجو${w.withRuns ? ` و ${r.removedRuns} اجرا` : ''} پاک شد — از ${where}${w.by ? ` (${w.by})` : ''}، ${new Date(w.askedAt).toISOString()}؛ پشتیبان: ${r.backup || '—'}`);
+    if (this.onWipe) { try { this.onWipe({ ...w, ...r, doneAt: Date.now() }); } catch (e) { this.log(e); } }
+    this.syncSoon();
+    return { removed: r.removed, removedRuns: r.removedRuns, backup: r.backup };
   }
 
   /** Deletions that were waiting for their search to finish. */
@@ -339,6 +386,10 @@ class Cloud {
 
       for (const { token, crm } of body.crm || []) this.store.setCrmFromHost(token, crm);
       for (const q of body.queue || []) this.take(q);
+      // a deletion of all searches in the online panel whose command did not reach us (lost reply)
+      if ((Number(body.wipedAt) || 0) > (this.store.db.wipedAt || 0) && !this.st.wipeLater) {
+        this.wipeAll({ at: Number(body.wipedAt), from: 'online', by: 'همگام‌سازی' });
+      }
       this.saveState({ cursor: body.cursor || this.st.cursor });
       this.status = { lastSyncAt: Date.now(), lastError: null };
       this.startPending();
@@ -413,6 +464,15 @@ class Cloud {
       // «حذف جستجو» in the online panel.
       this.deleteSearch(String((q.body || {}).key || ''));
       this.syncSoon();
+    } else if (q.kind === 'wipe') {
+      // «حذف همهٔ جستجوها» in the online panel
+      const b = q.body || {};
+      this.wipeAll({ at: b.at, withRuns: !!b.withRuns, by: b.by, from: 'online' });
+      this.syncSoon();
+    } else if (q.kind === 'searches') {
+      // a backup restored in the online panel brought saved searches back
+      this.store.mergeSearches((q.body || {}).searches);
+      this.syncSoon();
     } else if (q.kind === 'queue') {
       // order / remove waiting searches from the online panel
       const { qid, action, to } = q.body || {};
@@ -430,6 +490,7 @@ class Cloud {
   startPending() {
     // The first waiting search of each site whose bot is free starts: a Divar search and a Bama
     // search can run together; within one site the order is kept.
+    if (this.st.wipeLater) return; // all searches are being deleted: nothing new starts
     let started = false;
     const { SITE_IDS, siteOf } = require('./pool');
     for (const site of SITE_IDS) {

@@ -154,6 +154,12 @@ try {
         queue_add('del', ['key' => $key]);
         json_out(200, ['ok' => true] + $r);
     }
+    // «حذف همهٔ جستجوها»: gone here at once; the bot stops a running search and does the same.
+    if ($path === '/search-delete-all' && $method === 'POST') {
+        $b = body_json(10000);
+        if (trim((string) ($b['confirm'] ?? '')) !== 'حذف') json_out(400, ['error' => 'برای حذف، کلمهٔ «حذف» را بنویسید.']);
+        json_out(200, ['ok' => true] + delete_all_searches(!empty($b['withRuns']), (string) ($_SESSION['radyab_user'] ?? '')));
+    }
     if (preg_match('#^/queue/([a-z0-9]+)$#', $path, $m) && $method === 'DELETE') {
         $st = db()->prepare('DELETE FROM radyab_queue WHERE id = ? AND taken = 0');
         $st->execute([$m[1]]);

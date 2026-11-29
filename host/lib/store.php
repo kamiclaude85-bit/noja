@@ -87,6 +87,36 @@ function delete_search(string $key): array {
     return ['removedAds' => $removed, 'keptAds' => $kept];
 }
 
+/** A saved search of yours (not a hidden entry: the daily check's switch, the caps, Bama's prices). */
+function is_user_search($key, $s): bool {
+    return strpos((string) $key, '__') !== 0 && empty($s['criteria']['hidden']);
+}
+
+/**
+ * «حذف همهٔ جستجوها» in the online panel: every saved search goes here at once, and so do the
+ * searches waiting in line here; ads and follow-up stay. A backup is written first. The time is
+ * kept (wiped_at): a search made before it that the bot still sends is not taken back. The bot
+ * gets a 'wipe' command and does the same on the PC (stopping a running search first).
+ */
+function delete_all_searches(bool $withRuns, string $by): array {
+    $backup = backup_now(true, 'wipe');
+    $at = now_ms();
+    $searches = kv_get('searches', []) ?: [];
+    $removed = 0;
+    foreach ($searches as $k => $s) if (is_user_search($k, $s)) { unset($searches[$k]); $removed++; }
+    kv_set('searches', $searches);
+    kv_set('wiped_at', max((int) kv_get('wiped_at', 0), $at));
+    $q = db()->prepare("DELETE FROM radyab_queue WHERE kind = 'scan' AND taken = 0");
+    $q->execute();
+    $runs = $withRuns ? (int) db()->exec('DELETE FROM radyab_runs') : 0;
+    queue_add('wipe', ['at' => $at, 'withRuns' => $withRuns, 'by' => $by]);
+    $log = kv_get('wipe_log', []) ?: [];
+    $log[] = ['at' => $at, 'by' => $by, 'from' => 'online', 'removed' => $removed, 'removedRuns' => $runs, 'backup' => $backup];
+    kv_set('wipe_log', array_slice($log, -20));
+    next_seq();
+    return ['removed' => $removed, 'removedRuns' => $runs, 'droppedQueue' => $q->rowCount(), 'backup' => $backup, 'at' => $at];
+}
+
 // ---------- bot runs ----------
 function save_run(array $run): void {
     if (empty($run['id']) || !preg_match('/^[A-Za-z0-9_-]{1,64}$/', (string) $run['id'])) return;
@@ -225,7 +255,24 @@ function bot_sync(array $in): array {
         foreach ((array) ($in['gone']['runs'] ?? []) as $id) if (is_string($id)) $delRun->execute([$id]);
         next_seq();
     }
-    if (isset($in['searches']) && is_array($in['searches'])) { kv_set('searches', $in['searches']); next_seq(); }
+    // «حذف همهٔ جستجوها»: the later of the two marks counts. A newer one done on the PC also
+    // empties the line here; while the bot has not done ours yet, it may still send the
+    // searches made before it: those are not taken back (bots older than this send no mark: 0).
+    $botWiped = (int) ($in['wipedAt'] ?? 0);
+    $wiped = (int) kv_get('wiped_at', 0);
+    if ($botWiped > $wiped) {
+        kv_set('wiped_at', $botWiped);
+        $pdo->prepare("DELETE FROM radyab_queue WHERE kind = 'scan' AND taken = 0 AND created <= ?")->execute([$botWiped]);
+        $wiped = $botWiped;
+    }
+    if (isset($in['searches']) && is_array($in['searches'])) {
+        $searches = $in['searches'];
+        if ($botWiped < $wiped) {
+            foreach ($searches as $k => $s) if (is_user_search($k, $s) && (int) ($s['createdAt'] ?? 0) <= $wiped) unset($searches[$k]);
+        }
+        kv_set('searches', $searches);
+        next_seq();
+    }
     foreach ((array) ($in['runs'] ?? []) as $run) if (is_array($run)) save_run($run);
     if (!empty($in['events']) && is_array($in['events'])) notify_bot_events($in['events']);
 
@@ -246,7 +293,7 @@ function bot_sync(array $in): array {
 
     notify_tick();
     backup_now(false);
-    return ['ok' => true, 'accepted' => $accepted, 'gone' => $goneDone, 'cursor' => (int) kv_get('seq', 0), 'crm' => $crm, 'queue' => $queue];
+    return ['ok' => true, 'accepted' => $accepted, 'gone' => $goneDone, 'cursor' => (int) kv_get('seq', 0), 'crm' => $crm, 'queue' => $queue, 'wipedAt' => $wiped];
 }
 
 // ---------- backups (one per day, kept 30 days; outside the web via .htaccess) ----------
@@ -257,20 +304,23 @@ function backup_dir(): string {
 }
 
 function backup_path(string $name): string {
-    if (!preg_match('/^radyab-\d{4}-\d{2}-\d{2}(-\d+)?\.json\.gz$/', $name)) throw new CrmError('نام پشتیبان نامعتبر');
+    if (!preg_match('/^radyab-\d{4}-\d{2}-\d{2}(-wipe)?(-\d+)?\.json\.gz$/', $name)) throw new CrmError('نام پشتیبان نامعتبر');
     return backup_dir() . '/' . $name;
 }
 
 function backups_list(): array {
     $out = [];
-    foreach (glob(backup_dir() . '/radyab-*.json.gz') ?: [] as $f) $out[] = ['name' => basename($f), 'size' => filesize($f), 't' => filemtime($f) * 1000];
+    foreach (glob(backup_dir() . '/radyab-*.json.gz') ?: [] as $f) {
+        $n = basename($f);
+        $out[] = ['name' => $n, 'size' => filesize($f), 't' => filemtime($f) * 1000, 'label' => strpos($n, '-wipe') !== false ? 'قبل از حذف همهٔ جستجوها' : ''];
+    }
     usort($out, function ($a, $b) { return $b['t'] <=> $a['t'] ?: strcmp($b['name'], $a['name']); });
     return $out;
 }
 
-function backup_now(bool $force): ?string {
-    $name = 'radyab-' . date('Y-m-d') . '.json.gz';
-    if (is_file(backup_dir() . "/$name")) {
+function backup_now(bool $force, string $tag = ''): ?string {
+    $name = $tag === 'wipe' ? 'radyab-' . date('Y-m-d') . '-wipe-' . (now_ms() % 100000) . '.json.gz' : 'radyab-' . date('Y-m-d') . '.json.gz';
+    if ($tag === '' && is_file(backup_dir() . "/$name")) {
         if (!$force) return null;
         $name = 'radyab-' . date('Y-m-d') . '-' . (now_ms() % 100000) . '.json.gz';
     }
@@ -300,6 +350,10 @@ function backup_restore(array $obj): int {
     }
     kv_set('searches', $db['searches']);
     $pdo->commit();
+    // the PC owns the saved searches: the ones brought back go to the bot too (it adds the missing ones)
+    $back = [];
+    foreach ($db['searches'] as $k => $s) if (is_array($s) && is_user_search($k, $s)) $back[$k] = $s;
+    if ($back) queue_add('searches', ['searches' => $back]);
     return $n;
 }
 

@@ -79,6 +79,9 @@ function cleanCriteria(b) {
     // Part of the daily price check; trackKeys: searches whose followed-up ads this run re-checks too.
     daily: !!b.daily,
     trackKeys: Array.isArray(b.trackKeys) ? b.trackKeys.filter((k) => typeof k === 'string' && k.length < 300).slice(0, 40) : [],
+    // only re-check these followed-up ads (no saved search holds them any more; see app.js)
+    trackOnly: !!b.trackOnly,
+    trackTokens: Array.isArray(b.trackTokens) ? b.trackTokens.filter((t) => typeof t === 'string' && /^[A-Za-z0-9_-]{4,32}$/.test(t)).slice(0, 300) : [],
     trackRecheckHours: b.trackRecheckHours != null && Number(b.trackRecheckHours) >= 0 ? Number(b.trackRecheckHours) : 20,
     searchUrl,
     // Searches started together («خرید با بودجه»): one id, so «پایان» can stop all of them.
@@ -181,6 +184,12 @@ function createServer({ scanner, store, context, notifier, cloud, story = null, 
           if (cloud) { cloud.dropKey(key); cloud.syncSoon(); }
           return send(res, 200, { ok: true, ...r });
         } catch (e) { return send(res, 404, { error: e.message }); }
+      }
+      // «حذف همهٔ جستجوها»: { confirm: 'حذف', withRuns }. A running search is stopped first.
+      if (p === '/api/search-delete-all' && req.method === 'POST' && cloud) {
+        const b = await readBody(req);
+        if (String(b.confirm || '').trim() !== 'حذف') return send(res, 400, { error: 'برای حذف، کلمهٔ «حذف» را بنویسید.' });
+        return send(res, 200, { ok: true, ...cloud.wipeAll({ withRuns: !!b.withRuns, from: 'laptop', by: 'پنل لپ‌تاپ' }) });
       }
       const qm = p.match(/^\/api\/queue\/([a-z0-9]+)$/);
       if (qm && req.method === 'DELETE' && cloud) { cloud.dequeue(qm[1]); return send(res, 200, { ok: true }); }

@@ -135,4 +135,22 @@ function dailyCheckDue(dc, now = Date.now()) {
   return new Date(now).getHours() >= (Number.isInteger(dc.auto.hour) ? dc.auto.hour : DEFAULT_HOUR);
 }
 
-module.exports = { dueSearches, cleanAuto, localDay, DEFAULT_HOUR, DAILY_KEY, IDLE_DAYS, planPriceCheck, dailyCheckDue, siteOfSearch };
+/**
+ * The daily re-check of followed-up ads that no saved search holds any more (their search was
+ * deleted, or all were: «حذف همهٔ جستجوها»). Before, they were only re-checked by their search's
+ * runs; now once a day, from the daily check's hour, each site gets one run that opens just them.
+ * orphans: { site: [token…] } (Store.orphanTracked); lastDay: the day it was last lined up.
+ * Returns [{ site, criteria }] (empty when not due, or nothing is due for a re-check).
+ */
+function trackPlan(orphans, ads, { now = Date.now(), hour = DEFAULT_HOUR, lastDay = '', busyKeys = new Set(), recheckHours = 20 } = {}) {
+  if (lastDay === localDay(now) || new Date(now).getHours() < hour) return [];
+  const out = [];
+  for (const [site, tokens] of Object.entries(orphans || {})) {
+    if (busyKeys.has(`__track|${site}`)) continue;
+    const due = tokens.filter((t) => ads[t] && now - (ads[t].lastReadAt || 0) >= recheckHours * 3600000);
+    if (due.length) out.push({ site, criteria: { source: site, trackOnly: true, trackTokens: due.slice(0, 300), auto: true, daily: true } });
+  }
+  return out;
+}
+
+module.exports = { trackPlan, dueSearches, cleanAuto, localDay, DEFAULT_HOUR, DAILY_KEY, IDLE_DAYS, planPriceCheck, dailyCheckDue, siteOfSearch };

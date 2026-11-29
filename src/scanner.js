@@ -18,6 +18,7 @@ const S = require('./page-scripts');
 const H = require('./human');
 const B = require('./bama');
 const CO = require('./companies');
+const CRM = require('./crm');
 const W = require('./window');
 
 /** Timing profiles (milliseconds). */
@@ -43,6 +44,8 @@ const SITE_FA_NAME = { divar: 'سایت آگهی‌ها', bama: 'باما', hamr
 
 /** Identifies a saved search, so its ads can be remembered across runs. */
 function searchKey(c) {
+  // the daily re-check of followed-up ads no saved search holds (app.js): never a saved search
+  if (c.trackOnly) return `__track|${siteOfCriteria(c)}`;
   if (c.searchUrl) return `url:${c.searchUrl}`;
   if (c.source === 'bama') return ['bama', P.normalizeText(c.query || ''), c.yearMin || '', c.yearMax || '', c.priceMin || '', c.priceMax || ''].join('|');
   if (CO.isCompany(c.source)) return [c.source, c.city || '', P.normalizeText(c.query || ''), c.yearMin || '', c.yearMax || '', c.priceMin || '', c.priceMax || ''].join('|');
@@ -229,14 +232,18 @@ class Scanner {
       // ---- 2. Search ----
       const bama = c.source === 'bama';
       const co = CO.isCompany(c.source);
-      this.setStatus(run, 'collecting', bama ? 'در حال رفتن به باما و پیدا کردن مدل…' : co ? `در حال رفتن به ${CO.SITES[c.source].name} و پیدا کردن مدل…` : 'در حال رفتن به سایت و جستجو…', '');
-      const listUrl = bama ? await this.openBamaSearch(run, page) : co ? await this.openCompanySearch(run, page) : await this.openSearch(run, page);
+      // (trackOnly: only the followed-up ads in c.trackTokens, each opened at its own address —
+      // no list, and no saved search is made or added to)
+      const track = !!c.trackOnly;
+      if (!track) this.setStatus(run, 'collecting', bama ? 'در حال رفتن به باما و پیدا کردن مدل…' : co ? `در حال رفتن به ${CO.SITES[c.source].name} و پیدا کردن مدل…` : 'در حال رفتن به سایت و جستجو…', '');
+      const listUrl = track ? '' : bama ? await this.openBamaSearch(run, page) : co ? await this.openCompanySearch(run, page) : await this.openSearch(run, page);
       run.sourceUrl = listUrl;
 
       // ---- 3. Collect the list (stops early at ads already seen) ----
       const key = searchKey(c);
-      this.store.touchSearch(key, c);
-      if (bama) await this.collectBama(run, page); else if (co) await this.collectCompany(run, page); else await this.collect(run, page);
+      const saveKey = track ? null : key;
+      if (!track) this.store.touchSearch(key, c);
+      if (track) { /* no list */ } else if (bama) await this.collectBama(run, page); else if (co) await this.collectCompany(run, page); else await this.collect(run, page);
       if (this.control.cancel) return this.finish(run, 'stopped', `متوقف شد. ${fa(run.items.length)} آگهی در فهرست پیدا شد و باز نشد.`);
       if (c.daily && run.items.length > DAILY_CHECK_ADS) run.items = run.items.slice(0, DAILY_CHECK_ADS);
 
@@ -296,19 +303,26 @@ class Scanner {
       const recheckMs = (c.trackRecheckHours != null ? Number(c.trackRecheckHours) : 20) * 60 * 60 * 1000;
       const queued = new Set(toVisit.map((it) => it.token));
       // (the daily price check also re-checks those of searches it left out: c.trackKeys)
-      const trackedAll = [...new Set([key, ...(c.trackKeys || [])].flatMap((k) => this.store.trackedTokens(k)))];
+      const trackedAll = track
+        ? (c.trackTokens || []).filter((t) => { const r = this.store.knownAd(t); return r && r.post && !r.removed && r.crm && CRM.ACTIVE_STAGES.includes(r.crm.stage); })
+        : [...new Set([key, ...(c.trackKeys || [])].flatMap((k) => this.store.trackedTokens(k)))];
       for (const token of trackedAll) {
         const rec = this.store.knownAd(token);
         // opened once a day at most: one ad found by several of the morning's searches is opened by the first
         const today = c.daily && rec.lastReadAt && new Date(rec.lastReadAt).toDateString() === new Date().toDateString();
         if (queued.has(token) || today || Date.now() - (rec.lastReadAt || 0) < recheckMs) continue;
-        const it = run.items.find((x) => x.token === token) || { token, href: rec.post.url, title: rec.post.title, order: run.items.length };
+        let it = run.items.find((x) => x.token === token);
+        if (!it) {
+          it = { token, href: rec.post.url, title: rec.post.title, order: run.items.length };
+          if (track) run.items.push(it);
+        }
         toVisit.push({ ...it, direct: !inList.has(token), priceFrom: rec.post.price, tracked: true });
         queued.add(token);
       }
       run.toVisit = toVisit.length;
       this.store.saveRun(run, true);
 
+      if (track && !toVisit.length) return this.finish(run, 'done', 'آگهی پیگیری‌شده‌ای برای بررسی امروز نبود.');
       if (!run.items.length) {
         return this.finish(run, 'done', 'هیچ آگهی‌ای در نتایج جستجو پیدا نشد. نام خودرو یا لینک را بررسی کنید.');
       }
@@ -334,7 +348,7 @@ class Scanner {
         try {
           const post = bama ? await this.readBamaAd(run, page, item, pace, listUrl) : co ? await this.readCompanyAd(run, page, item, pace, listUrl) : await this.readAd(run, page, item, pace, listUrl);
           if (post) {
-            const rec = this.store.rememberAd(post, key);
+            const rec = this.store.rememberAd(post, saveKey);
             post.firstSeenAt = rec.firstSeenAt;
             if (item.priceFrom != null || item.tracked) {
               if (item.priceFrom != null && post.price != null && post.price !== item.priceFrom) {
@@ -352,7 +366,7 @@ class Scanner {
         } catch (err) {
           const msg = String(err && err.message ? err.message : err).slice(0, 200);
           if (/حذف شده/.test(msg)) {
-            this.store.markRemoved(item.token, key);
+            this.store.markRemoved(item.token, saveKey);
             if (item.tracked) {
               run.stats.sold = (run.stats.sold || 0) + 1;
               if (run.posts[item.token]) run.posts[item.token].removed = Date.now();

@@ -24,7 +24,12 @@ const DEFAULT_CAP = 2000;
 const cleanCap = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 1 ? Math.min(n, 2000) : DEFAULT_CAP; };
 const MAX_BACKUPS = 30;
 /** Backup files: radyab-YYYY-MM-DD(-n).json.gz; older ones from before the rename are noja-…. */
-const BACKUP_NAME_RE = /^(radyab|noja)-\d{4}-\d{2}-\d{2}(-\d+)?\.json\.gz$/;
+const BACKUP_NAME_RE = /^(radyab|noja)-\d{4}-\d{2}-\d{2}(-wipe)?(-\d+)?\.json\.gz$/;
+/** A backup taken just before «حذف همهٔ جستجوها» carries «-wipe» in its name. */
+const WIPE_LABEL = 'قبل از حذف همهٔ جستجوها';
+const backupLabel = (name) => (/-wipe(-|\.)/.test(name) ? WIPE_LABEL : '');
+/** A saved search of yours (not a hidden entry: the daily check's switch, the caps, Bama's prices). */
+const isUserSearch = (key, s) => !String(key).startsWith('__') && !(s && s.criteria && s.criteria.hidden);
 
 function writeJson(file, data) {
   fs.writeFileSync(`${file}.tmp`, JSON.stringify(data));
@@ -320,7 +325,7 @@ class Store {
   // ---------- backups ----------
   listBackups() {
     return fs.readdirSync(this.backupDir).filter((f) => BACKUP_NAME_RE.test(f))
-      .map((name) => { const st = fs.statSync(path.join(this.backupDir, name)); return { name, size: st.size, t: st.mtimeMs }; })
+      .map((name) => { const st = fs.statSync(path.join(this.backupDir, name)); return { name, size: st.size, t: st.mtimeMs, label: backupLabel(name) }; })
       .sort((a, b) => b.t - a.t || (a.name < b.name ? 1 : -1));
   }
 
@@ -330,10 +335,10 @@ class Store {
   }
 
   /** Write a compressed backup. `force` makes an extra one even if today's exists. */
-  backupNow(force) {
+  backupNow(force, tag) {
     const day = new Date().toLocaleDateString('en-CA');
-    let name = `radyab-${day}.json.gz`;
-    if (fs.existsSync(path.join(this.backupDir, name))) {
+    let name = tag === 'wipe' ? `radyab-${day}-wipe-${Date.now() % 100000}.json.gz` : `radyab-${day}.json.gz`;
+    if (!tag && fs.existsSync(path.join(this.backupDir, name))) {
       if (!force) return null;
       name = `radyab-${day}-${Date.now() % 100000}.json.gz`;
     }
@@ -350,7 +355,8 @@ class Store {
       throw new Error('این فایل پشتیبان ردیاب نیست');
     }
     this.backupNow(true);
-    this.db = { ads: db.ads, searches: db.searches, version: (this.db.version || 0) + 1 };
+    // the mark of the last «حذف همهٔ جستجوها» stays: the searches brought back are wanted again
+    this.db = { ads: db.ads, searches: db.searches, version: (this.db.version || 0) + 1, wipedAt: this.db.wipedAt || 0 };
     this.reclassifyAll();
     this.markAllChanged();
     this.flush();
@@ -401,6 +407,13 @@ class Store {
     s.lastRunAt = info.at;
     this.changes.searches = true;
     this.bump();
+    this.scheduleFlush();
+  }
+
+  /** Today's re-check of followed-up ads with no saved search was lined up (daily.js trackPlan). */
+  markTrackCheck(day) {
+    this.ensureDailyCheck();
+    this.dailyCheck().lastTrackDay = day;
     this.scheduleFlush();
   }
 
@@ -479,6 +492,82 @@ class Store {
     this.changes.searches = true;
     this.bump();
     this.flush();
+    return out;
+  }
+
+  /** How many saved searches of yours there are (hidden entries not counted). */
+  userSearchCount() {
+    return Object.entries(this.db.searches).filter(([k, s]) => isUserSearch(k, s)).length;
+  }
+
+  /**
+   * «حذف همهٔ جستجوها»: every saved search of yours made up to `at` goes (searches made after it
+   * stay). Ads, their price history and follow-up stay as they are. Hidden entries (the daily
+   * check's switch, the caps, Bama's prices) stay. With `withRuns`, the run history goes too.
+   * A backup is written first, and `at` is kept (db.wipedAt): a search made before it that the
+   * online panel still has is not taken back (see host bot_sync).
+   * The caller makes sure no search is running (Cloud.wipeAll stops them first).
+   */
+  deleteAllSearches({ at = Date.now(), withRuns = false } = {}) {
+    let backup = null;
+    try { backup = this.backupNow(true, 'wipe'); } catch (_) { /* the daily backup is still there */ }
+    let removed = 0;
+    for (const [key, s] of Object.entries(this.db.searches)) {
+      if (!isUserSearch(key, s) || (s.createdAt || 0) > at) continue;
+      delete this.db.searches[key];
+      removed++;
+    }
+    let removedRuns = 0;
+    if (withRuns) {
+      const gone = this.gone();
+      for (const f of fs.readdirSync(this.runsDir)) {
+        if (!f.endsWith('.json')) continue;
+        const id = f.replace(/\.json$/, '');
+        clearTimeout(this.timers.get(id));
+        this.timers.delete(id);
+        fs.rmSync(path.join(this.runsDir, f), { force: true });
+        this.changes.runs.delete(id);
+        gone.runs.push(id);
+        removedRuns++;
+      }
+      gone.runs = gone.runs.slice(-500);
+    }
+    this.db.wipedAt = Math.max(this.db.wipedAt || 0, at);
+    this.changes.searches = true;
+    this.bump();
+    this.flush();
+    return { removed, removedRuns, backup };
+  }
+
+  /**
+   * Saved searches brought back by a backup restored in the online panel: the ones missing here
+   * are added (their ads that this PC does not know are left out). Returns how many were added.
+   */
+  mergeSearches(searches) {
+    let added = 0;
+    for (const [key, s] of Object.entries(searches || {})) {
+      if (!s || typeof s !== 'object' || !isUserSearch(key, s) || this.db.searches[key]) continue;
+      this.db.searches[key] = { ...s, tokens: (Array.isArray(s.tokens) ? s.tokens : []).filter((t) => this.db.ads[t]) };
+      added++;
+    }
+    if (added) { this.changes.searches = true; this.bump(); this.scheduleFlush(); }
+    return added;
+  }
+
+  /**
+   * Ads you are following up that no saved search of yours holds any more (its search was
+   * deleted, or all of them were): { site: [token…] }. They are re-checked once a day on their own
+   * (see app.js trackCheck), so deleting searches never stops the follow-up checks.
+   */
+  orphanTracked() {
+    const held = new Set();
+    for (const [k, s] of Object.entries(this.db.searches)) if (isUserSearch(k, s)) for (const t of s.tokens || []) held.add(t);
+    const out = {};
+    for (const [t, rec] of Object.entries(this.db.ads)) {
+      if (held.has(t) || !rec || !rec.post || rec.removed || !rec.crm || !CRM.ACTIVE_STAGES.includes(rec.crm.stage)) continue;
+      const site = ['bama', 'hamrah', 'k45'].includes(rec.post.source) ? rec.post.source : 'divar';
+      (out[site] || (out[site] = [])).push(t);
+    }
     return out;
   }
 
@@ -581,4 +670,4 @@ class Store {
   }
 }
 
-module.exports = { Store, CAPS_KEY, CAP_SITES, DEFAULT_CAP };
+module.exports = { Store, CAPS_KEY, CAP_SITES, DEFAULT_CAP, isUserSearch, WIPE_LABEL };

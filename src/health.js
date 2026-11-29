@@ -71,6 +71,17 @@ class Health {
     this.save();
   }
 
+  /**
+   * «حذف همهٔ جستجوها» was done (Cloud.finishWipe): who, from where, when and how many are kept
+   * in health.json (the last 20), next to the day's repairs.
+   */
+  noteWipe(w) {
+    const entry = { at: w.doneAt || this.now(), askedAt: w.askedAt || null, from: w.from === 'online' ? 'online' : 'laptop', by: w.by || '',
+      removed: w.removed || 0, removedRuns: w.removedRuns || 0, withRuns: !!w.withRuns, backup: w.backup || null };
+    this.st.wipes = [...(this.st.wipes || []), entry].slice(-20);
+    this.repaired(`حذف همهٔ جستجوها از ${entry.from === 'online' ? 'پنل آنلاین' : 'پنل لپ‌تاپ'}${entry.by ? ` (${entry.by})` : ''}: ${fa(entry.removed)} جستجو`);
+  }
+
   /** A run ended (from the scanner's events). */
   runEnded(run, kind) {
     if (!['done', 'stopped', 'error'].includes(kind)) return;

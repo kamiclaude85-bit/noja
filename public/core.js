@@ -221,6 +221,7 @@ function sellerBadge(p) {
 
 function describeCriteria(c) {
   if (!c) return 'جستجو';
+  if (c.trackOnly) return 'بررسی روزانهٔ آگهی‌های پیگیری';
   const parts = [];
   const lim = P.limitsOf(c);
   if (c.query) parts.push(c.query);
