@@ -284,9 +284,29 @@ function brandOfModel(key) {
 const PICKER_TOP = 12; // brands shown before «+ n برند دیگر»
 let pickerAllBrands = false;
 
-/** Brands → models → years of `ads`, with counts. */
+/**
+ * A model's trim group, like Divar's own: «تیپ ۲», «تیپ ۳ پانوراما», «صندوق‌دار (SD)», «کروک».
+ * «تیپ 2» and «تیپ ۲» are one; «تیپ 5 فول» is «تیپ ۵»; every «SD V8 / V20…» is «صندوق‌دار (SD)».
+ * Other models: the first two words of the trim («دنده ای», «پانوراما اتوماتیک»).
+ */
+function trimGroupOf(trim) {
+  const t = P.normalizeText(trim || '');
+  if (!t) return { key: '-', label: 'بدون تیپ' };
+  if (/(^| )sd( |$)|صندوق/.test(t)) return { key: 'sd', label: 'صندوق‌دار (SD)' };
+  if (/کروک|(^| )cc( |$)/.test(t)) return { key: 'cc', label: 'کروک' };
+  const m = t.match(/تیپ ?(\d+)/);
+  if (m) {
+    const pano = /پانوراما|پاناروما/.test(t);
+    return { key: `${Number(m[1])}${pano ? 'p' : ''}`, label: `تیپ ${fa(Number(m[1]))}${pano ? ' پانوراما' : ''}` };
+  }
+  const words = t.split(' ').slice(0, 2);
+  return { key: words.join(' '), label: String(trim).replace(/\s+/g, ' ').trim().split(' ').slice(0, 2).join(' ') };
+}
+
+/** Brands → models → trims → years of `ads`, with counts (and each trim's usual price and mileage). */
 function carTree(ads) {
   const brands = new Map();
+  const yearOf = (map, y) => { if (y) map.set(y, (map.get(y) || 0) + 1); };
   for (const a of ads) {
     const m = P.modelOf(a.post);
     if (!m.key) continue;
@@ -295,9 +315,16 @@ function carTree(ads) {
     if (!b) brands.set(bk, (b = { key: bk, label: '', n: 0, models: new Map() }));
     b.n++;
     let g = b.models.get(m.key);
-    if (!g) b.models.set(m.key, (g = { key: m.key, label: m.label, n: 0, years: new Map() }));
+    if (!g) b.models.set(m.key, (g = { key: m.key, label: m.label, n: 0, years: new Map(), trims: new Map() }));
     g.n++;
-    if (a.post.year) g.years.set(a.post.year, (g.years.get(a.post.year) || 0) + 1);
+    yearOf(g.years, a.post.year);
+    const tg = trimGroupOf(m.trim);
+    let t = g.trims.get(tg.key);
+    if (!t) g.trims.set(tg.key, (t = { ...tg, n: 0, years: new Map(), prices: [], kms: [] }));
+    t.n++;
+    yearOf(t.years, a.post.year);
+    if (a.post.price > 0) t.prices.push(a.post.price);
+    if (a.post.mileage != null) t.kms.push(a.post.mileage);
   }
   for (const b of brands.values()) {
     // the brand's name as ads write it (the first words of its most common model)
@@ -306,16 +333,17 @@ function carTree(ads) {
   }
   return brands;
 }
-/** Does an ad match the picked brand / model / year? */
+/** Does an ad match the picked brand / model / trim / year? */
 function carPicked(a, sel) {
-  if (!sel.brand && !sel.model && !sel.year) return true;
+  if (!sel.brand && !sel.model && !sel.year && !sel.trim) return true;
   const m = P.modelOf(a.post);
   if (sel.model && m.key !== sel.model) return false;
   if (sel.brand && !sel.model && brandOfModel(m.key) !== sel.brand) return false;
+  if (sel.trim && trimGroupOf(m.trim).key !== sel.trim) return false;
   return !sel.year || a.post.year === sel.year;
 }
 /**
- * The picker. ads: what is counted (the page's list before the pick); sel: { brand, model, year };
+ * The picker. ads: what is counted (the page's list before the pick); sel: { brand, model, trim, year };
  * go(patch): changes the page's address; noun: what is counted («آگهی», «پیشنهاد ویژه»);
  * extra(model): more chips for a picked model.
  */
@@ -325,18 +353,29 @@ function carPicker({ ads, sel, go, noun = 'آگهی', extra }) {
   const brandKey = sel.brand || (sel.model ? brandOfModel(sel.model) : '');
   const brand = tree.get(brandKey);
   const model = brand && sel.model ? brand.models.get(sel.model) : null;
+  // a model with one trim only (or none written) skips the trim step
+  const trims = model ? Array.from(model.trims.values()).sort((x, y) => y.n - x.n) : [];
+  const hasTrims = trims.filter((t) => t.key !== '-').length > 1;
+  const trim = model && sel.trim ? model.trims.get(sel.trim) : null;
   const count = (n) => h('small', { class: 'num' }, `${fa(n)} ${noun}`);
+  const NONE = { brand: '', model: '', trim: '', year: '' };
+  const toModel = (key) => ({ ...NONE, model: key });
 
-  // ---- search with suggestions ----
+  // ---- search with suggestions: brands, models, and «۲۰۶ تیپ ۵» ----
   const items = [];
   for (const b of tree.values()) {
-    items.push({ kind: 'برند', text: b.label, n: b.n, pick: { brand: b.key, model: '', year: '' } });
-    for (const g of b.models.values()) if (b.models.size > 1 || P.normalizeText(g.label) !== b.key) items.push({ kind: 'مدل', text: g.label, n: g.n, pick: { brand: '', model: g.key, year: '' } });
+    items.push({ kind: 'برند', text: b.label, n: b.n, pick: { ...NONE, brand: b.key } });
+    for (const g of b.models.values()) {
+      if (b.models.size > 1 || P.normalizeText(g.label) !== b.key) items.push({ kind: 'مدل', text: g.label, n: g.n, pick: toModel(g.key) });
+      if (Array.from(g.trims.keys()).filter((k) => k !== '-').length > 1) {
+        for (const t of g.trims.values()) if (t.key !== '-') items.push({ kind: 'تیپ', text: `${g.label} ${t.label}`, n: t.n, pick: { ...toModel(g.key), trim: t.key } });
+      }
+    }
   }
   const box = h('div', { class: 'cp-sugg', role: 'listbox', hidden: true });
   let hits = [];
   let at = 0;
-  const input = h('input', { type: 'search', class: 'cp-input', placeholder: 'جستجوی ماشین… مثلاً ۲۰۶، النترا، جک', 'aria-label': 'جستجوی ماشین', autocomplete: 'off' });
+  const input = h('input', { type: 'search', class: 'cp-input', placeholder: 'جستجوی ماشین… مثلاً ۲۰۶ تیپ ۵، النترا، جک', 'aria-label': 'جستجوی ماشین', autocomplete: 'off' });
   const mark = () => Array.from(box.children).forEach((c, i) => c.classList.toggle('on', i === at));
   const suggest = () => {
     const words = P.normalizeText(input.value).split(' ').filter(Boolean);
@@ -359,28 +398,55 @@ function carPicker({ ads, sel, go, noun = 'آگهی', extra }) {
     else if (e.key === 'Escape') box.hidden = true;
   });
 
-  // ---- where you are: همه › پژو › 206 › ۱۳۸۸ ----
+  // ---- where you are: همه › پژو › 206 › تیپ ۵ › ۱۳۸۸ ----
   const crumb = (label, patch, last) => (last ? h('b', null, label) : h('button', { type: 'button', onclick: () => go(patch) }, label));
+  const sep = () => h('span', { 'aria-hidden': 'true' }, '‹');
   const one = brand && brand.models.size === 1; // «دنا», «ساینا»: the brand is the model
   const crumbs = h('nav', { class: 'cp-crumbs', 'aria-label': 'ماشین انتخاب‌شده' },
-    crumb('همهٔ ماشین‌ها', { brand: '', model: '', year: '' }, !brand && !sel.year),
-    brand ? [h('span', { 'aria-hidden': 'true' }, '‹'), crumb(brand.label, { brand: brand.key, model: '', year: '' }, !model && !sel.year)] : null,
-    model && !one ? [h('span', { 'aria-hidden': 'true' }, '‹'), crumb(model.label.slice(brand.label.length).trim() || model.label, { brand: '', model: model.key, year: '' }, !sel.year)] : null,
-    sel.year ? [h('span', { 'aria-hidden': 'true' }, '‹'), h('b', null, faYear(sel.year))] : null);
+    crumb('همهٔ ماشین‌ها', NONE, !brand && !sel.year),
+    brand ? [sep(), crumb(brand.label, { ...NONE, brand: brand.key }, !model && !sel.year)] : null,
+    model && !one ? [sep(), crumb(model.label.slice(brand.label.length).trim() || model.label, toModel(model.key), !trim && !sel.year)] : null,
+    trim ? [sep(), crumb(trim.label, { ...toModel(model.key), trim: trim.key }, !sel.year)] : null,
+    sel.year ? [sep(), h('b', null, faYear(sel.year))] : null);
 
-  // ---- brands, then models, then years ----
+  // ---- brands, then models, then trims (like Divar), then years ----
+  const median = (xs) => { if (!xs.length) return null; const s = xs.slice().sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
   let body;
   if (!brand) {
     const list = Array.from(tree.values()).sort((x, y) => y.n - x.n);
     const shown = pickerAllBrands ? list : list.slice(0, PICKER_TOP);
-    body = [h('div', { class: 'cp-grid' }, shown.map((b) => h('button', { type: 'button', class: 'cp-tile', onclick: () => go(b.models.size === 1 ? { brand: '', model: Array.from(b.models.keys())[0], year: '' } : { brand: b.key, model: '', year: '' }) },
+    body = [h('div', { class: 'cp-grid' }, shown.map((b) => h('button', { type: 'button', class: 'cp-tile', onclick: () => go(b.models.size === 1 ? toModel(Array.from(b.models.keys())[0]) : { ...NONE, brand: b.key }) },
       h('b', null, b.label), count(b.n)))),
     list.length > shown.length ? h('button', { type: 'button', class: 'cp-more', onclick: () => { pickerAllBrands = true; if (refreshModelStrip) refreshModelStrip(); } }, `+ ${fa(list.length - shown.length)} برند دیگر`) : null];
   } else if (!model) {
-    body = h('div', { class: 'cp-grid' }, Array.from(brand.models.values()).sort((x, y) => y.n - x.n).map((g) => h('button', { type: 'button', class: 'cp-tile', onclick: () => go({ brand: '', model: g.key, year: '' }) },
+    body = h('div', { class: 'cp-grid' }, Array.from(brand.models.values()).sort((x, y) => y.n - x.n).map((g) => h('button', { type: 'button', class: 'cp-tile', onclick: () => go(toModel(g.key)) },
       h('b', null, g.label.slice(brand.label.length).trim() || g.label), count(g.n))));
   } else {
-    const years = Array.from(model.years.entries()).sort((x, y) => y[0] - x[0]);
+    // each trim's usual price and mileage: from every ad of the model on hand, not only the ones listed here
+    const market = new Map();
+    for (const x of allAds()) {
+      if (x.removed || !x.post) continue;
+      const m = P.modelOf(x.post);
+      if (m.key !== model.key) continue;
+      const k = trimGroupOf(m.trim).key;
+      const st = market.get(k) || { prices: [], kms: [] };
+      if (x.post.price > 0) st.prices.push(x.post.price);
+      if (x.post.mileage != null) st.kms.push(x.post.mileage);
+      market.set(k, st);
+    }
+    const trimTiles = hasTrims ? h('div', { class: 'cp-grid cp-trims', role: 'group', 'aria-label': 'تیپ' },
+      h('button', { type: 'button', class: 'cp-tile', 'aria-pressed': String(!trim), onclick: () => go({ trim: '', year: '' }) }, h('b', null, 'همهٔ تیپ‌ها'), count(model.n)),
+      trims.map((t) => {
+        const st = market.get(t.key) || t;
+        const p = median(st.prices); const k = median(st.kms);
+        return h('button', { type: 'button', class: 'cp-tile', 'aria-pressed': String(t.key === sel.trim), onclick: () => go({ trim: t.key === sel.trim ? '' : t.key, year: '' }) },
+          h('b', null, t.label), count(t.n),
+          p ? h('span', { class: 'cp-tstat num' }, `قیمت معمول ${formatPrice(p)}`) : null,
+          k != null ? h('span', { class: 'cp-tstat num' }, `کارکرد ${fa(Math.round(k / 1000))} هزار`) : null);
+      })) : null;
+    const yrs = trim ? trim.years : model.years;
+    const total = trim ? trim.n : model.n;
+    const years = Array.from(yrs.entries()).sort((x, y) => y[0] - x[0]);
     // a small chart of the years: one column each, as tall as its number of ads; sideways scroll
     const max = Math.max(1, ...years.map(([, n]) => n));
     const row = h('div', { class: 'cp-years', role: 'group', 'aria-label': 'سال ساخت' },
@@ -389,12 +455,14 @@ function carPicker({ ads, sel, go, noun = 'آگهی', extra }) {
         h('span', { class: 'cp-ycol' }, h('span', { class: 'cp-yfill', style: `height:${Math.max(8, Math.round((n / max) * 100))}%` })),
         h('span', { class: 'cp-yy num' }, faYear(y)))));
     body = [
+      trimTiles,
       h('div', { class: 'cp-yearbox' },
-        h('button', { type: 'button', class: 'cp-yall', 'aria-pressed': String(!sel.year), onclick: () => go({ year: '' }) }, 'همه', h('small', { class: 'num' }, fa(model.n))),
+        h('button', { type: 'button', class: 'cp-yall', 'aria-pressed': String(!sel.year), onclick: () => go({ year: '' }) }, 'همه', h('small', { class: 'num' }, fa(total))),
         row),
       extra ? h('div', { class: 'cp-extra' }, extra(model)) : null];
     // the picked year in sight
     if (sel.year) setTimeout(() => { const on = row.querySelector('[aria-pressed="true"]'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' }); }, 0);
+    if (trim && trimTiles) setTimeout(() => { const on = trimTiles.querySelector('[aria-pressed="true"]'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' }); }, 0);
   }
   return h('section', { class: 'card car-picker' },
     h('div', { class: 'cp-search' }, icon('search', 'sm'), input, box), crumbs, body);
@@ -920,7 +988,7 @@ function renderAds(view, params) {
   const viewName = AD_VIEWS[params.get('view')] ? params.get('view') : null;
   const tab = viewName ? null : (params.get('stage') || 'active');
   const searchKey = params.get('search') || '';
-  const pick = { brand: params.get('brand') || '', model: params.get('model') || '', year: Number(params.get('year')) || 0 };
+  const pick = { brand: params.get('brand') || '', model: params.get('model') || '', trim: params.get('trim') || '', year: Number(params.get('year')) || 0 };
   const period = reviewPeriod();
   const city = reviewCity();
   const sKeys = searchKeysOf(searchKey);
@@ -1762,7 +1830,7 @@ function renderDeals(view, params) {
   const company = tab === 'hamrah' || tab === 'k45';
   const caution = tab === 'caution';
   const searchKey = params.get('search') || '';
-  const pick = { brand: params.get('brand') || '', model: params.get('model') || '', year: Number(params.get('year')) || 0 };
+  const pick = { brand: params.get('brand') || '', model: params.get('model') || '', trim: params.get('trim') || '', year: Number(params.get('year')) || 0 };
   const modelKey = pick.model;
   const year = pick.year;
   const city = reviewCity();
@@ -1799,7 +1867,7 @@ function renderDeals(view, params) {
     h('button', { role: 'tab', type: 'button', 'aria-selected': String(tab === 'hamrah'), onclick: () => nav({ view: 'hamrah' }) }, icon('check', 'sm'), 'همراه مکانیک', h('small', { class: 'num' }, fa(count('hamrah')))),
     h('button', { role: 'tab', type: 'button', 'aria-selected': String(tab === 'k45'), onclick: () => nav({ view: 'k45' }) }, icon('check', 'sm'), 'خودرو۴۵', h('small', { class: 'num' }, fa(count('k45')))),
     h('button', { role: 'tab', type: 'button', 'aria-selected': String(caution), onclick: () => nav({ view: 'caution' }) }, icon('alert', 'sm'), 'با احتیاط', h('small', { class: 'num' }, fa(count('caution')))));
-  const searchSel = searchSelect(searchKey, (v) => nav({ search: v, brand: '', model: '', year: '' }));
+  const searchSel = searchSelect(searchKey, (v) => nav({ search: v, brand: '', model: '', trim: '', year: '' }));
 
   // Brand → model → year: deals are only comparable within the same model and model year.
   const tabNoun = tab === 'buy' ? 'خرید خوب' : !tab ? 'پیشنهاد ویژه' : 'آگهی';
@@ -1813,9 +1881,10 @@ function renderDeals(view, params) {
   drawPicker();
   refreshModelStrip = () => drawPicker(true);
   const selModel = modelKey ? (allAds().map((a) => P.modelOf(a.post)).find((m) => m.key === modelKey) || null) : null;
-  const sel = selModel ? { label: selModel.label } : pick.brand ? { label: (carTree(picks).get(pick.brand) || { label: pick.brand }).label } : null;
+  const trimName = pick.trim ? (allAds().map((a) => P.modelOf(a.post)).filter((m) => m.key === modelKey).map((m) => trimGroupOf(m.trim)).find((t) => t.key === pick.trim) || {}).label : '';
+  const sel = selModel ? { label: `${selModel.label}${trimName ? ` ${trimName}` : ''}` } : pick.brand ? { label: (carTree(picks).get(pick.brand) || { label: pick.brand }).label } : null;
   // The market for the chosen model + year, so each deal can be judged against it.
-  const market = sel && year ? App.guide.filter((g) => g.enough && g.modelKey === modelKey && g.year === year) : [];
+  const market = sel && year ? App.guide.filter((g) => g.enough && g.modelKey === modelKey && g.year === year && (!pick.trim || trimGroupOf(g.trim).key === pick.trim)) : [];
   const marketLine = market.length ? h('div', { class: 'notice soft' }, icon('trend'), h('div', { class: 'grow' },
     market.map((g, i) => [i ? ' · ' : '', h('bdi', null, `${g.trim || g.label} ${faYear(g.year)}: `), 'بازار ', h('b', { class: 'num' }, formatPrice(g.market)), ' · خرید خوب تا ', h('b', { class: 'num' }, formatPrice(g.buyGood))]))) : null;
 

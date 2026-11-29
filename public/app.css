@@ -436,6 +436,9 @@ td.good { color: var(--good); }
 .cp-tile:hover { border-color: var(--primary); }
 .cp-tile b { font-size: 14.5px; }
 .cp-tile small { color: var(--text-3); font-size: 12.5px; }
+.cp-tile[aria-pressed="true"] { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.cp-tstat { font-size: 11.5px; color: var(--text-3); line-height: 1.6; white-space: nowrap; }
+.cp-trims { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 .cp-more { align-self: flex-start; border: 0; background: none; color: var(--primary); font: inherit; cursor: pointer; padding: 2px 0; }
 .car-picker .quick { margin: 0; }
 .cp-yearbox { display: flex; gap: 8px; align-items: stretch; }
@@ -454,7 +457,12 @@ td.good { color: var(--good); }
 .cp-year:focus-visible, .cp-yall:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 6px; }
 .cp-extra { display: flex; justify-content: flex-end; }
 @media (prefers-color-scheme: dark) { .cp-yfill { background: #3a4466; } .cp-year:hover .cp-yfill { background: #4b5784; } }
-@media (max-width: 560px) { .cp-grid { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 560px) {
+  .cp-grid { grid-template-columns: repeat(2, 1fr); }
+  /* trims: one row you slide sideways, like the years */
+  .cp-trims { display: flex; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
+  .cp-trims .cp-tile { flex: 0 0 150px; }
+}
 /* Car model cards */
 .models-wrap:empty { display: none; }
 .models { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 10px; margin: 4px 0 6px; scroll-snap-type: x proximity; scrollbar-width: thin; }
