@@ -12,6 +12,7 @@ require __DIR__ . '/lib/boot.php';
 require __DIR__ . '/lib/crm.php';
 require __DIR__ . '/lib/notify.php';
 require __DIR__ . '/lib/store.php';
+require __DIR__ . '/lib/leads.php';
 
 radyab_config();
 $sent = notify_tick(true);

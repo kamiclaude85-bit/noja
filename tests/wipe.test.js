@@ -80,8 +80,11 @@ test('followed-up ads keep their daily re-check after the searches are gone', ()
   // the price check has no search left, but the follow-up check still lines up one run
   const plan = planPriceCheck(store.db.searches, store.db.ads, CRM.ACTIVE_STAGES);
   assert.equal(plan.items.length, 0);
-  const day = Date.now() + 30 * 3600000; // read more than 20 hours ago
-  const morning = new Date(day); morning.setHours(10, 0, 0, 0);
+  // the first 10:00 at least 20 hours from now (the ads were read now); «now + 30 h, at 10:00»
+  // fell only 18 hours later when the tests ran in the afternoon
+  const morning = new Date(Date.now() + 20 * 3600000);
+  if (morning.getHours() >= 10) morning.setDate(morning.getDate() + 1);
+  morning.setHours(10, 0, 0, 0);
   const items = trackPlan(orphans, store.db.ads, { now: morning.getTime(), hour: 6 });
   assert.equal(items.length, 1);
   const c = cleanCriteria(items[0].criteria);

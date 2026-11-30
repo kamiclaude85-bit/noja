@@ -136,6 +136,20 @@ function createServer({ scanner, store, context, notifier, cloud, story = null, 
       const url = new URL(req.url, 'http://127.0.0.1');
       const p = url.pathname;
 
+      // «پیگیری لید»: the leads live on the online panel; this panel reads and writes them there with
+      // the bot key (cloud.js). When it cannot be reached, the last copy is shown read-only («آفلاین»).
+      if (p === '/api/leads' || p.startsWith('/api/leads/')) {
+        if (req.method === 'GET' && p === '/api/leads') return send(res, 200, cloud ? await cloud.leadsGet() : { leads: [], offline: true, offlineWhy: 'پنل آنلاین وصل نیست.' });
+        if (!/^\/api\/leads(\/(import|settings|keys(\/[a-f0-9]{8})?|L[a-f0-9]{14}))?$/.test(p) || !['GET', 'POST', 'DELETE'].includes(req.method)) return send(res, 404, { error: 'not found' });
+        if (!cloud) return send(res, 503, { error: 'پنل آنلاین وصل نیست؛ لیدها روی پنل آنلاین نگه داشته می‌شوند.', offline: true });
+        const body = req.method === 'POST' ? await readBody(req, p === '/api/leads/import' ? 2e7 : 1e6) : null;
+        try {
+          const r = await cloud.leadCall(req.method, p.slice(5), body);
+          return send(res, r.status, r.json);
+        } catch (e) {
+          return send(res, 503, { error: e.message, offline: true });
+        }
+      }
       if (p === '/api/state' && req.method === 'GET') {
         return send(res, 200, {
           busy: scanner.busy ? scanner.current.id : null,
@@ -341,8 +355,9 @@ function createServer({ scanner, store, context, notifier, cloud, story = null, 
       else if (p === '/deals.js') file = path.join(__dirname, 'deals.js');
       else if (p === '/car-models.js') file = path.join(__dirname, 'car-models.js');
       else if (p === '/market.js') file = path.join(__dirname, 'market.js');
+      else if (['/leads.js', '/leadparse.js', '/xlsx.js'].includes(p)) file = path.join(__dirname, p.slice(1));
       else file = path.join(PUBLIC, path.normalize(decodeURIComponent(p)).replace(/^([/\\])+/, ''));
-      if (!file.startsWith(PUBLIC) && !['parser.js', 'deals.js', 'car-models.js', 'market.js'].map((f) => path.join(__dirname, f)).includes(file)) return send(res, 403, 'forbidden', 'text/plain');
+      if (!file.startsWith(PUBLIC) && !['parser.js', 'deals.js', 'car-models.js', 'market.js', 'leads.js', 'leadparse.js', 'xlsx.js'].map((f) => path.join(__dirname, f)).includes(file)) return send(res, 403, 'forbidden', 'text/plain');
       fs.readFile(file, (err, buf) => {
         if (err) return send(res, 404, 'not found', 'text/plain');
         send(res, 200, buf, TYPES[path.extname(file)] || 'application/octet-stream');

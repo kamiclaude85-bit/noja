@@ -51,6 +51,8 @@ function radyab_schema(PDO $pdo, string $driver): void {
     // One row per ad: the whole record as JSON; seq = last change (any), crm_seq = last follow-up change.
     $pdo->exec("CREATE TABLE IF NOT EXISTS radyab_ads (token VARCHAR(32) PRIMARY KEY, rec $text NOT NULL, seq BIGINT NOT NULL DEFAULT 0, crm_seq BIGINT NOT NULL DEFAULT 0)$engine");
     $pdo->exec("CREATE TABLE IF NOT EXISTS radyab_runs (id VARCHAR(64) PRIMARY KEY, data $text NOT NULL, summary $text NOT NULL, created BIGINT NOT NULL)$engine");
+    // «پیگیری لید»: one row per lead (lib/leads.php); version: for two people writing at once
+    $pdo->exec("CREATE TABLE IF NOT EXISTS radyab_leads (id VARCHAR(32) PRIMARY KEY, rec $text NOT NULL, version INT NOT NULL DEFAULT 1, seq BIGINT NOT NULL DEFAULT 0, phone VARCHAR(16) NOT NULL DEFAULT '', created BIGINT NOT NULL DEFAULT 0)$engine");
     $pdo->exec("CREATE TABLE IF NOT EXISTS radyab_queue (id VARCHAR(16) PRIMARY KEY, kind VARCHAR(16) NOT NULL, body $text NOT NULL, created BIGINT NOT NULL, taken BIGINT NOT NULL DEFAULT 0)$engine");
 }
 

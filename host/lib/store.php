@@ -330,6 +330,7 @@ function backup_now(bool $force, string $tag = ''): ?string {
     $ads = [];
     foreach (db()->query('SELECT token, rec FROM radyab_ads')->fetchAll() as $r) $ads[$r['token']] = jdec($r['rec']);
     $payload = ['app' => 'radyab', 'kind' => 'backup', 'createdAt' => now_ms(), 'db' => ['ads' => $ads ?: new stdClass(), 'searches' => kv_get('searches', []) ?: new stdClass()]];
+    if (function_exists('leads_all')) $payload['leads'] = leads_all();
     file_put_contents(backup_dir() . "/$name", gzencode(jenc($payload), 6));
     foreach (array_slice(backups_list(), 30) as $old) @unlink(backup_dir() . '/' . $old['name']);
     return $name;
@@ -352,6 +353,12 @@ function backup_restore(array $obj): int {
         $n++;
     }
     kv_set('searches', $db['searches']);
+    // the leads, if the backup has them (a backup from before «پیگیری لید» leaves today's leads alone)
+    if (isset($obj['leads']) && is_array($obj['leads']) && function_exists('leads_table')) {
+        leads_table();
+        $pdo->exec('DELETE FROM radyab_leads');
+        foreach ($obj['leads'] as $l) if (is_array($l) && preg_match('/^L[a-f0-9]{14}$/', (string) ($l['id'] ?? ''))) lead_insert($l);
+    }
     $pdo->commit();
     // the PC owns the saved searches: the ones brought back go to the bot too (it adds the missing ones)
     $back = [];

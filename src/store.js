@@ -391,7 +391,10 @@ class Store {
       if (!force) return null;
       name = `radyab-${day}-${Date.now() % 100000}.json.gz`;
     }
-    const payload = JSON.stringify({ app: 'radyab', kind: 'backup', createdAt: Date.now(), db: this.db });
+    // with the last copy of the leads read from the online panel (the host is their home; see cloud.js)
+    let leads;
+    try { leads = JSON.parse(fs.readFileSync(path.join(this.dataDir || path.dirname(this.backupDir), 'leads.json'), 'utf8')).leads; } catch (_) { leads = undefined; }
+    const payload = JSON.stringify({ app: 'radyab', kind: 'backup', createdAt: Date.now(), db: this.db, ...(Array.isArray(leads) ? { leads } : {}) });
     fs.writeFileSync(path.join(this.backupDir, name), zlib.gzipSync(payload));
     for (const old of this.listBackups().slice(MAX_BACKUPS)) fs.rmSync(path.join(this.backupDir, old.name), { force: true });
     return name;

@@ -1,0 +1,495 @@
+<?php
+/*
+ * «پیگیری لید» — the one home of the leads (customers who want a service from us).
+ *
+ * The online panel and the PC panel both read and write leads here (the PC through its own
+ * server with the bot key, src/server.js). The PC keeps only a read-only copy for when the host
+ * cannot be reached, and for its backups.
+ *
+ * A change is a patch: { set: {field: value}, unset: [field], notes: [note], sms: {attempt} }.
+ * Each lead has a version. When two people write at once, the second patch is applied to the
+ * newest copy (never the whole lead replacing the other's): the fields it sets win, and notes
+ * are joined by their id. Times of notes and of creation are the host's clock.
+ *
+ * SMS to a lead («جواب نداد», try 2 and 4) and the messages to the phone go out from here only.
+ * The rules of the next step live in src/leads.js (one copy, shared by both panels).
+ */
+declare(strict_types=1);
+
+if (!defined('RADYAB')) { http_response_code(403); exit('Forbidden'); }
+
+const LEAD_TYPES = ['buyer', 'seller', 'trade', 'partner'];
+const LEAD_STAGES = ['new', 'needs', 'sent', 'visit', 'deal', 'priced', 'listed', 'sold', 'lost'];
+const LEAD_NOTE_KINDS = ['call', 'info', 'event', 'note', 'sms'];
+// the fields a patch may set (anything else is ignored)
+const LEAD_FIELDS = [
+    'type' => 'type', 'name' => 's120', 'phone' => 'phone', 'instagram' => 's80', 'city' => 's60', 'source' => 's60', 'request' => 's3000',
+    'urgent' => 'bool', 'urgentWhy' => 's120', 'smsOnly' => 'bool', 'stage' => 'stage', 'sellStage' => 'stage', 'prevStage' => 'stage',
+    'want' => 'obj', 'own' => 'obj', 'incomplete' => 'list', 'nextCall' => 'int', 'callRetryAt' => 'int', 'nextWhy' => 's60', 'nextLabel' => 's60',
+    'assignedTo' => 's40', 'assignedToName' => 's80', 'parsed' => 'bool', 'matches' => 'obj', 'cash' => 'int',
+];
+const LEAD_SMS_DEFAULT = [
+    'enabled' => true,
+    'text' => 'سلام {name}، از کارگزین با شما تماس گرفتیم ولی در دسترس نبودید. هر وقت فرصت کردید با همین شماره تماس بگیرید.',
+    'templateId' => 0,
+    'param' => 'NAME',
+    'dailyCap' => 20,
+];
+const LEAD_DEFAULT_SOURCE = 'اینستاگرام کارگزین';
+
+function leads_table(): void {
+    static $done = false;
+    if ($done) return;
+    $sqlite = RADYAB_DB_DRIVER === 'sqlite';
+    $text = $sqlite ? 'TEXT' : 'LONGTEXT';
+    $engine = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+    db()->exec("CREATE TABLE IF NOT EXISTS radyab_leads (id VARCHAR(32) PRIMARY KEY, rec $text NOT NULL, version INT NOT NULL DEFAULT 1, seq BIGINT NOT NULL DEFAULT 0, phone VARCHAR(16) NOT NULL DEFAULT '', created BIGINT NOT NULL DEFAULT 0)$engine");
+    $done = true;
+}
+
+/** 09xxxxxxxxx, or '' if it is not an Iranian mobile (the same rule as src/leads.js phoneKey). */
+function lead_phone_key($v): string {
+    $s = preg_replace('/[^\d+]/', '', en_digits((string) $v)) ?? '';
+    if (strpos($s, '+98') === 0) $s = '0' . substr($s, 3);
+    elseif (strpos($s, '0098') === 0) $s = '0' . substr($s, 4);
+    elseif (preg_match('/^98\d{10}$/', $s)) $s = '0' . substr($s, 2);
+    elseif (preg_match('/^9\d{9}$/', $s)) $s = '0' . $s;
+    return preg_match('/^09\d{9}$/', $s) ? $s : '';
+}
+
+function lead_owner(): array {
+    $auth = kv_get('auth');
+    return ['id' => 'owner', 'name' => is_array($auth) && !empty($auth['user']) ? (string) $auth['user'] : 'مدیر'];
+}
+
+// ---------- storage ----------
+function leads_all(): array {
+    leads_table();
+    $out = [];
+    foreach (db()->query('SELECT rec, version FROM radyab_leads ORDER BY created DESC')->fetchAll() as $r) {
+        $rec = jdec($r['rec']);
+        if (!is_array($rec)) continue;
+        $rec['version'] = (int) $r['version'];
+        $out[] = $rec;
+    }
+    return $out;
+}
+
+function lead_load(string $id): ?array {
+    leads_table();
+    $st = db()->prepare('SELECT rec, version FROM radyab_leads WHERE id = ?');
+    $st->execute([$id]);
+    $r = $st->fetch();
+    if (!$r) return null;
+    $rec = jdec($r['rec']);
+    if (!is_array($rec)) return null;
+    $rec['version'] = (int) $r['version'];
+    return $rec;
+}
+
+function lead_by_phone(string $key, ?string $notId = null): ?array {
+    if ($key === '') return null;
+    leads_table();
+    $st = db()->prepare('SELECT id FROM radyab_leads WHERE phone = ? ORDER BY created LIMIT 5');
+    $st->execute([$key]);
+    foreach ($st->fetchAll() as $r) if ($r['id'] !== $notId) return lead_load($r['id']);
+    return null;
+}
+
+function lead_insert(array $rec): array {
+    leads_table();
+    $rec['version'] = 1;
+    $rec['updatedAt'] = now_ms();
+    $store = $rec;
+    unset($store['version']);
+    db()->prepare('INSERT INTO radyab_leads (id, rec, version, seq, phone, created) VALUES (?, ?, 1, ?, ?, ?)')
+        ->execute([$rec['id'], jenc($store), next_seq(), lead_phone_key($rec['phone'] ?? ''), (int) ($rec['createdAt'] ?? now_ms())]);
+    return $rec;
+}
+
+/** Save if nobody saved in between (version check); false if the lead changed meanwhile. */
+function lead_update(array $rec, int $expect): ?array {
+    $rec['version'] = $expect + 1;
+    $rec['updatedAt'] = now_ms();
+    $store = $rec;
+    unset($store['version']);
+    $st = db()->prepare('UPDATE radyab_leads SET rec = ?, version = ?, seq = ?, phone = ? WHERE id = ? AND version = ?');
+    $st->execute([jenc($store), $expect + 1, next_seq(), lead_phone_key($rec['phone'] ?? ''), $rec['id'], $expect]);
+    return $st->rowCount() === 1 ? $rec : null;
+}
+
+// ---------- cleaning what comes in ----------
+function lead_clean_value(string $rule, $v) {
+    if ($v === null) return null;
+    if ($rule === 'bool') return (bool) $v;
+    if ($rule === 'int') return is_numeric($v) ? (int) $v : null;
+    if ($rule === 'type') return in_array($v, LEAD_TYPES, true) ? $v : null;
+    if ($rule === 'stage') return in_array($v, LEAD_STAGES, true) ? $v : null;
+    if ($rule === 'phone') return mb_substr(trim(en_digits((string) $v)), 0, 20);
+    if ($rule === 'list') return is_array($v) ? array_values(array_slice(array_map(function ($x) { return mb_substr(trim((string) $x), 0, 80); }, array_filter($v, 'is_scalar')), 0, 12)) : [];
+    if ($rule === 'obj') {
+        if (!is_array($v)) return null;
+        if (strlen(jenc($v)) > 40000) throw new CrmError('اطلاعات این لید خیلی بزرگ است.');
+        return $v;
+    }
+    if ($rule[0] === 's') return mb_substr(trim(preg_replace('/[\x00-\x08\x0b\x0c\x0e-\x1f]/u', '', (string) $v) ?? ''), 0, (int) substr($rule, 1));
+    return null;
+}
+
+function lead_clean_note($n, int $now): ?array {
+    if (!is_array($n)) return null;
+    $id = (string) ($n['id'] ?? '');
+    if (!preg_match('/^[A-Za-z0-9:_-]{1,48}$/', $id)) return null;
+    $kind = in_array($n['kind'] ?? '', LEAD_NOTE_KINDS, true) ? $n['kind'] : 'note';
+    $text = mb_substr(trim(preg_replace('/[\x00-\x08\x0b\x0c\x0e-\x1f]/u', '', (string) ($n['text'] ?? '')) ?? ''), 0, 3000);
+    if ($text === '') return null;
+    $out = ['id' => $id, 't' => $now, 'kind' => $kind, 'text' => $text];
+    if (!empty($n['na'])) $out['na'] = true;
+    return $out;
+}
+
+/**
+ * Apply a patch to a lead (the same rule as src/leads.js applyPatch): set, unset, and notes joined
+ * by id. New notes get the host's time. A phone number another lead already has is refused.
+ */
+function lead_apply_patch(array &$rec, array $patch, int $now): void {
+    $set = is_array($patch['set'] ?? null) ? $patch['set'] : [];
+    foreach ($set as $k => $v) {
+        if (!isset(LEAD_FIELDS[$k])) continue;
+        $c = lead_clean_value(LEAD_FIELDS[$k], $v);
+        if ($k === 'phone') {
+            $key = lead_phone_key($c);
+            if ($key !== '' && ($dup = lead_by_phone($key, $rec['id']))) throw new CrmError('این شماره قبلاً برای «' . ($dup['name'] ?: $dup['phone']) . '» ثبت شده.');
+        }
+        if ($c === null) unset($rec[$k]); else $rec[$k] = $c;
+    }
+    foreach ((array) ($patch['unset'] ?? []) as $k) if (is_string($k) && isset(LEAD_FIELDS[$k])) unset($rec[$k]);
+    if (!empty($patch['notes']) && is_array($patch['notes'])) {
+        $have = [];
+        foreach ($rec['notes'] ?? [] as $n) $have[$n['id'] ?? ''] = true;
+        $by = $GLOBALS['RADYAB_ACTOR'] ?? '';
+        foreach (array_slice($patch['notes'], 0, 20) as $n) {
+            $c = lead_clean_note($n, $now);
+            if (!$c || isset($have[$c['id']])) continue;
+            if ($by !== '') $c['by'] = $by;
+            $rec['notes'][] = $c;
+            $have[$c['id']] = true;
+        }
+    }
+}
+
+// ---------- create / change ----------
+function lead_new_id(): string { return 'L' . rand_id(7); }
+
+/** A lead typed in by hand. A phone number that is already there is refused (like Noja). */
+function lead_create(array $b): array {
+    $now = now_ms();
+    $key = lead_phone_key(is_array($b['set'] ?? null) ? ($b['set']['phone'] ?? '') : ($b['phone'] ?? ''));
+    if ($key !== '' && ($dup = lead_by_phone($key))) {
+        json_out(409, ['error' => 'این شماره قبلاً برای «' . ($dup['name'] ?: $dup['phone']) . '» ثبت شده.', 'dup' => ['id' => $dup['id'], 'name' => $dup['name'] ?? '']]);
+    }
+    $owner = lead_owner();
+    $rec = ['id' => lead_new_id(), 'createdAt' => $now, 'stage' => 'new', 'type' => 'buyer', 'notes' => [], 'assignedTo' => $owner['id'], 'assignedToName' => $owner['name'], 'source' => 'دستی'];
+    lead_apply_patch($rec, ['set' => $b['set'] ?? [], 'notes' => $b['notes'] ?? []], $now);
+    if (trim((string) ($rec['name'] ?? '')) === '' && trim((string) ($rec['phone'] ?? '')) === '') throw new CrmError('نام یا شماره را بنویس.');
+    return lead_insert($rec);
+}
+
+/** Apply a patch, on the newest copy if someone saved in between. { lead, stale } */
+function lead_patch(string $id, array $b): array {
+    $base = (int) ($b['version'] ?? 0);
+    $patch = is_array($b['patch'] ?? null) ? $b['patch'] : [];
+    for ($i = 0; $i < 5; $i++) {
+        $rec = lead_load($id);
+        if (!$rec) throw new CrmError('این لید پیدا نشد (شاید حذف شده).');
+        $v = (int) $rec['version'];
+        $now = now_ms();
+        lead_apply_patch($rec, $patch, $now);
+        $saved = lead_update($rec, $v);
+        if (!$saved) continue;
+        $attempt = (int) (($patch['sms'] ?? [])['attempt'] ?? 0);
+        if (in_array($attempt, [2, 4], true)) $saved = lead_sms_na($saved, $attempt);
+        return ['lead' => $saved, 'stale' => $base > 0 && $base !== $v];
+    }
+    throw new CrmError('این لید هم‌زمان در حال تغییر است؛ چند لحظه بعد دوباره امتحان کن.');
+}
+
+function lead_delete(string $id): void {
+    leads_table();
+    db()->prepare('DELETE FROM radyab_leads WHERE id = ?')->execute([$id]);
+    next_seq();
+}
+
+// ---------- leads that come in (machine intake, Excel import) ----------
+/**
+ * One incoming message: a new lead, or merged into the lead it belongs to — the same
+ * external id / contact id, or the same phone. A second message of the same person adds a note
+ * and makes the lead «فوری · دوباره پیام داد»; the same message again changes nothing.
+ * $in: phone, name, instagram, request, source, extIds[], createdAt?, noteId, fields? (already read on the PC)
+ * Returns ['status' => created|merged|same, 'id' => …, 'called' => bool].
+ */
+function lead_incoming(array $in, bool $imported, int $now): array {
+    $key = lead_phone_key($in['phone'] ?? '');
+    $ext = array_values(array_filter(array_map('strval', (array) ($in['extIds'] ?? [])), function ($x) { return preg_match('/^[a-z]+:[A-Za-z0-9:._-]{1,80}$/', $x) === 1; }));
+    $req = mb_substr(trim((string) ($in['request'] ?? '')), 0, 3000);
+    $at = isset($in['createdAt']) && is_numeric($in['createdAt']) && (int) $in['createdAt'] > 0 && (int) $in['createdAt'] <= $now ? (int) $in['createdAt'] : $now;
+    $noteId = preg_match('/^[A-Za-z0-9:_-]{1,48}$/', (string) ($in['noteId'] ?? '')) ? (string) $in['noteId'] : 'in:' . substr(sha1($req . '|' . $key), 0, 16);
+    if ($key === '' && !$ext) throw new CrmError('شمارهٔ موبایل معتبر نیست.');
+
+    for ($i = 0; $i < 5; $i++) {
+        $found = null;
+        if ($ext) {
+            foreach (leads_all() as $l) {
+                if (array_intersect($ext, (array) ($l['extIds'] ?? []))) { $found = $l; break; }
+            }
+        }
+        if (!$found && $key !== '') $found = lead_by_phone($key);
+
+        if (!$found) {
+            $owner = lead_owner();
+            $rec = [
+                'id' => lead_new_id(), 'createdAt' => $at, 'stage' => 'new', 'type' => 'buyer',
+                'name' => mb_substr(trim((string) ($in['name'] ?? '')), 0, 120), 'phone' => $key ?: mb_substr((string) ($in['phone'] ?? ''), 0, 20),
+                'instagram' => mb_substr(trim((string) ($in['instagram'] ?? '')), 0, 80), 'source' => mb_substr(trim((string) ($in['source'] ?? '')), 0, 60) ?: LEAD_DEFAULT_SOURCE,
+                'request' => $req, 'extIds' => $ext, 'assignedTo' => $owner['id'], 'assignedToName' => $owner['name'],
+                'notes' => $req !== '' ? [['id' => $noteId, 't' => $at, 'kind' => 'info', 'text' => $req]] : [],
+                'parsed' => false,
+            ];
+            if ($imported) $rec['imported'] = true;
+            if (!empty($in['urgent'])) { $rec['urgent'] = true; $rec['urgentWhy'] = 'در پیام خواسته'; }
+            if (is_array($in['fields'] ?? null)) { lead_apply_patch($rec, ['set' => $in['fields']], $now); $rec['parsed'] = true; }
+            lead_insert($rec);
+            return ['status' => 'created', 'id' => $rec['id'], 'called' => false];
+        }
+
+        $rec = $found;
+        $v = (int) $rec['version'];
+        $changed = false;
+        $haveNote = false;
+        foreach ($rec['notes'] ?? [] as $n) if (($n['id'] ?? '') === $noteId || ($req !== '' && ($n['kind'] ?? '') === 'info' && trim((string) ($n['text'] ?? '')) === $req)) $haveNote = true;
+        if (trim((string) ($rec['request'] ?? '')) === $req) $haveNote = true;
+        foreach ($ext as $x) if (!in_array($x, (array) ($rec['extIds'] ?? []), true)) { $rec['extIds'][] = $x; $changed = true; }
+        if (trim((string) ($rec['name'] ?? '')) === '' && trim((string) ($in['name'] ?? '')) !== '') { $rec['name'] = mb_substr(trim((string) $in['name']), 0, 120); $changed = true; }
+        if (trim((string) ($rec['instagram'] ?? '')) === '' && trim((string) ($in['instagram'] ?? '')) !== '') { $rec['instagram'] = mb_substr(trim((string) $in['instagram']), 0, 80); $changed = true; }
+        if (!$haveNote && $req !== '') {
+            $rec['notes'][] = ['id' => $noteId, 't' => $at, 'kind' => 'info', 'text' => 'دوباره پیام داد: ' . $req];
+            $rec['urgent'] = true;
+            $rec['urgentWhy'] = 'دوباره پیام داد';
+            $rec['parsed'] = false; // the new message may say more: the panel fills what is still empty
+            if (($rec['stage'] ?? 'new') === 'lost') { $rec['stage'] = ($rec['prevStage'] ?? '') && $rec['prevStage'] !== 'lost' ? $rec['prevStage'] : 'new'; }
+            $changed = true;
+        }
+        $called = false;
+        foreach ($rec['notes'] ?? [] as $n) if (($n['kind'] ?? '') === 'call') $called = true;
+        if (!$changed) return ['status' => 'same', 'id' => $rec['id'], 'called' => $called];
+        if (lead_update($rec, $v)) return ['status' => $haveNote ? 'same' : 'merged', 'id' => $rec['id'], 'called' => $called];
+    }
+    throw new CrmError('ذخیرهٔ لید به‌خاطر تغییر هم‌زمان ممکن نشد؛ دوباره بفرست.');
+}
+
+/** Rows read from an Excel file on the panel (oldest first, so a second message merges into the first). */
+function leads_import(array $b): array {
+    $rows = is_array($b['rows'] ?? null) ? array_slice($b['rows'], 0, 3000) : [];
+    if (!$rows) throw new CrmError('ردیفی برای ورود نیست.');
+    usort($rows, function ($x, $y) { return ((int) ($x['createdAt'] ?? 0)) <=> ((int) ($y['createdAt'] ?? 0)); });
+    $now = now_ms();
+    $out = ['created' => 0, 'merged' => 0, 'same' => 0, 'skipped' => 0, 'errors' => []];
+    $touched = [];
+    foreach ($rows as $i => $r) {
+        if (!is_array($r)) { $out['skipped']++; continue; }
+        try {
+            $res = lead_incoming($r, true, $now);
+            $out[$res['status']]++;
+            if ($res['status'] !== 'same') $touched[$res['id']] = true;
+        } catch (CrmError $e) {
+            $out['skipped']++;
+            if (count($out['errors']) < 10) $out['errors'][] = 'ردیف ' . ($i + 1) . ': ' . $e->getMessage();
+        }
+    }
+    // one message for the whole file, not one «۴ ساعت بی‌تماس» per lead
+    $uncalled = 0;
+    foreach (array_keys($touched) as $id) {
+        $l = lead_load((string) $id);
+        if (!$l) continue;
+        $called = false;
+        foreach ($l['notes'] ?? [] as $n) if (($n['kind'] ?? '') === 'call') $called = true;
+        if (!$called && !in_array($l['stage'] ?? 'new', ['deal', 'sold', 'lost'], true) && ($l['type'] ?? '') !== 'partner') $uncalled++;
+    }
+    $out['uncalled'] = $uncalled;
+    if ($out['created'] + $out['merged'] > 0) {
+        $file = mb_substr(trim((string) ($b['file'] ?? '')), 0, 80);
+        notify_send('leads-import-' . $now, '📥 ' . fa_num($out['created']) . ' لید' . ($file !== '' ? ' از «' . $file . '»' : '') . ' وارد شد'
+            . ($out['merged'] ? '، ' . fa_num($out['merged']) . ' پیام دوباره' : '') . '؛ ' . fa_num($uncalled) . ' تا هنوز بی‌تماس.');
+    }
+    return $out;
+}
+
+// ---------- machine intake keys (each key has the source name its leads get) ----------
+function intake_keys(): array { $k = kv_get('intake_keys', []); return is_array($k) ? $k : []; }
+
+function intake_keys_public(): array {
+    return array_map(function ($k) {
+        return ['id' => $k['id'], 'name' => $k['name'], 'createdAt' => $k['createdAt'] ?? null, 'lastAt' => $k['lastAt'] ?? null, 'count' => (int) ($k['count'] ?? 0), 'tail' => $k['tail'] ?? ''];
+    }, intake_keys());
+}
+
+function intake_key_create(string $name): array {
+    $name = mb_substr(trim($name), 0, 60);
+    if ($name === '') $name = LEAD_DEFAULT_SOURCE;
+    $plain = 'li_' . bin2hex(random_bytes(20));
+    $keys = intake_keys();
+    $id = rand_id(4);
+    $keys[] = ['id' => $id, 'name' => $name, 'hash' => hash('sha256', $plain), 'tail' => substr($plain, -4), 'createdAt' => now_ms(), 'lastAt' => null, 'count' => 0];
+    kv_set('intake_keys', $keys);
+    return ['id' => $id, 'name' => $name, 'key' => $plain];
+}
+
+function intake_key_delete(string $id): void {
+    kv_set('intake_keys', array_values(array_filter(intake_keys(), function ($k) use ($id) { return $k['id'] !== $id; })));
+}
+
+/** POST /api/lead-intake with X-Intake-Key: a machine sends one lead. No session; only adds or merges. */
+function lead_intake(): void {
+    $given = (string) ($_SERVER['HTTP_X_INTAKE_KEY'] ?? '');
+    $keys = intake_keys();
+    // no key made yet: the door is not there at all (404, not 403, so a scan learns nothing)
+    if (!$keys) json_out(404, ['error' => 'not found']);
+    $hit = null;
+    if ($given !== '') foreach ($keys as $i => $k) if (hash_equals((string) $k['hash'], hash('sha256', $given))) { $hit = $i; break; }
+    if ($hit === null) json_out(401, ['ok' => false, 'error' => 'unauthorized', 'message' => 'کلید دسترسی معتبر نیست']);
+    $b = body_json(200000);
+    $phone = (string) ($b['phone'] ?? $b['phone_number'] ?? '');
+    $comment = (string) ($b['comment'] ?? $b['note'] ?? '');
+    $ext = [];
+    foreach (['external_id' => 'ext', 'id' => 'id', 'contact_id' => 'contact'] as $f => $p) {
+        $v = trim((string) ($b[$f] ?? ''));
+        if ($v !== '' && preg_match('/^[A-Za-z0-9._:-]{1,80}$/', $v)) $ext[] = "$p:$v";
+    }
+    if (mb_strlen((string) ($b['name'] ?? $b['full_name'] ?? '')) > 120 || mb_strlen($comment) > 3000) json_out(400, ['ok' => false, 'error' => 'field_too_long', 'message' => 'طول یکی از فیلدها بیش از حد مجاز است']);
+    $now = now_ms();
+    $at = null;
+    if (isset($b['created_at']) && is_numeric($b['created_at'])) { $n = (float) $b['created_at']; $at = $n > 1e11 ? (int) $n : ($n > 1e9 ? (int) ($n * 1000) : null); }
+    elseif (!empty($b['created_at']) && is_string($b['created_at']) && ($t = strtotime($b['created_at']))) $at = $t * 1000;
+    try {
+        $res = lead_incoming([
+            'phone' => $phone, 'name' => (string) ($b['name'] ?? $b['full_name'] ?? ''), 'instagram' => (string) ($b['username'] ?? $b['instagram'] ?? ''),
+            'request' => $comment, 'source' => $keys[$hit]['name'], 'extIds' => $ext, 'createdAt' => $at, 'urgent' => ($b['urgent'] ?? false) === true,
+        ], false, $now);
+    } catch (CrmError $e) {
+        json_out(400, ['ok' => false, 'error' => 'invalid', 'message' => $e->getMessage()]);
+    }
+    $keys[$hit]['lastAt'] = $now;
+    $keys[$hit]['count'] = (int) ($keys[$hit]['count'] ?? 0) + 1;
+    kv_set('intake_keys', $keys);
+    json_out(200, ['ok' => true, 'created' => $res['status'] === 'created', 'merged' => $res['status'] !== 'created', 'leadId' => $res['id']]);
+}
+
+// ---------- SMS to a lead ----------
+function lead_sms_settings(): array {
+    $s = kv_get('lead_sms', []);
+    $out = LEAD_SMS_DEFAULT;
+    if (is_array($s)) foreach ($s as $k => $v) if (array_key_exists($k, $out)) $out[$k] = $v;
+    return $out;
+}
+
+function lead_sms_update(array $p): array {
+    $s = lead_sms_settings();
+    if (array_key_exists('enabled', $p)) $s['enabled'] = (bool) $p['enabled'];
+    if (array_key_exists('text', $p)) { $t = mb_substr(trim((string) $p['text']), 0, 400); if ($t !== '') $s['text'] = $t; }
+    if (array_key_exists('templateId', $p)) $s['templateId'] = max(0, (int) en_digits((string) $p['templateId']));
+    if (array_key_exists('param', $p)) $s['param'] = preg_match('/^[A-Za-z0-9_]{1,30}$/', (string) $p['param']) ? (string) $p['param'] : 'NAME';
+    if (array_key_exists('dailyCap', $p)) $s['dailyCap'] = max(0, min(500, (int) $p['dailyCap']));
+    kv_set('lead_sms', $s);
+    return lead_sms_public();
+}
+
+function lead_sms_public(): array {
+    $s = lead_sms_settings();
+    $n = notify_settings();
+    $day = kv_get('lead_sms_day', ['day' => '', 'n' => 0]);
+    $s['ready'] = $n['sms']['apiKey'] !== '' && ((int) $s['templateId'] > 0 || $n['sms']['line'] !== '');
+    $s['today'] = ($day['day'] ?? '') === date('Y-m-d') ? (int) $day['n'] : 0;
+    return $s;
+}
+
+/**
+ * «جواب نداد» try 2 or 4: one SMS to the lead — once per try, with the daily cap, never at night.
+ * With a pattern id (templateId) it goes as a pattern (verify), because free text from an
+ * advertising line never reaches numbers on the operators' block list. The result is a note.
+ */
+function lead_sms_na(array $rec, int $attempt): array {
+    $sent = is_array($rec['smsSent'] ?? null) ? $rec['smsSent'] : [];
+    if (isset($sent[(string) $attempt])) return $rec;
+    $s = lead_sms_settings();
+    $n = notify_settings();
+    $phone = lead_phone_key($rec['phone'] ?? '');
+    $why = null;
+    if (!$s['enabled']) $why = 'پیامک «تماس گرفتیم» خاموش است';
+    elseif ($phone === '') $why = 'شمارهٔ موبایل ندارد';
+    elseif ($n['sms']['apiKey'] === '') $why = 'کلید sms.ir تنظیم نشده';
+    elseif ((int) $s['templateId'] <= 0 && $n['sms']['line'] === '') $why = 'خط پیامک تنظیم نشده';
+    elseif (notify_is_quiet($n)) $why = 'ساعت سکوت شبانه';
+    $day = kv_get('lead_sms_day', ['day' => '', 'n' => 0]);
+    if (($day['day'] ?? '') !== date('Y-m-d')) $day = ['day' => date('Y-m-d'), 'n' => 0];
+    if (!$why && (int) $day['n'] >= (int) $s['dailyCap']) $why = 'سقف روزانهٔ پیامک (' . fa_num($s['dailyCap']) . ') پر شده';
+    $note = null;
+    if ($why) {
+        $note = 'پیامک «تماس گرفتیم» نرفت — ' . $why;
+    } else {
+        $name = trim((string) ($rec['name'] ?? '')) ?: 'مشتری گرامی';
+        try {
+            if ((int) $s['templateId'] > 0) {
+                [$code, $data] = http_post_json(NOTIFY_BASES['sms'] . '/v1/send/verify',
+                    ['mobile' => $phone, 'templateId' => (int) $s['templateId'], 'parameters' => [['name' => $s['param'] ?: 'NAME', 'value' => $name]]],
+                    ['x-api-key: ' . $n['sms']['apiKey']]);
+            } else {
+                [$code, $data] = http_post_json(NOTIFY_BASES['sms'] . '/v1/send/bulk',
+                    ['lineNumber' => (int) $n['sms']['line'], 'messageText' => str_replace('{name}', $name, $s['text']), 'mobiles' => [$phone], 'sendDateTime' => null],
+                    ['x-api-key: ' . $n['sms']['apiKey']]);
+            }
+            if ($code >= 400 || ($data['status'] ?? 0) !== 1) throw new CrmError('پاسخ sms.ir: ' . ($data['message'] ?? $code));
+            $day['n'] = (int) $day['n'] + 1;
+            kv_set('lead_sms_day', $day);
+            $note = 'پیامک «تماس گرفتیم» رفت (تلاش ' . fa_digits((string) $attempt) . ((int) $s['templateId'] > 0 ? '، با پترن' : '') . ')';
+        } catch (Throwable $e) {
+            $note = 'پیامک «تماس گرفتیم» نرفت — ' . $e->getMessage();
+        }
+    }
+    // the try is marked even if it did not go: the next «جواب نداد» does not send this one late
+    for ($i = 0; $i < 5; $i++) {
+        $cur = lead_load($rec['id']);
+        if (!$cur) return $rec;
+        $cur['smsSent'] = (is_array($cur['smsSent'] ?? null) ? $cur['smsSent'] : []) + [(string) $attempt => now_ms()];
+        $cur['notes'][] = ['id' => 'sms' . $attempt . rand_id(3), 't' => now_ms(), 'kind' => 'sms', 'text' => $note];
+        $saved = lead_update($cur, (int) $cur['version']);
+        if ($saved) return $saved;
+    }
+    return $rec;
+}
+
+// ---------- routes ----------
+/** The session of the online panel, or the PC panel through its server (bot key). */
+function require_user_or_bot(): void {
+    if (!empty($_SERVER['HTTP_X_RADYAB_KEY'])) { require_bot(); $GLOBALS['RADYAB_ACTOR'] = ''; return; }
+    require_user();
+}
+
+function leads_route(string $path, string $method): void {
+    if ($path === '/lead-intake' && $method === 'POST') lead_intake();
+    require_user_or_bot();
+    leads_table();
+    if ($path === '/leads' && $method === 'GET') {
+        json_out(200, ['leads' => leads_all(), 'now' => now_ms(), 'seq' => (int) kv_get('seq', 0), 'sms' => lead_sms_public(), 'owner' => lead_owner()]);
+    }
+    if ($path === '/leads' && $method === 'POST') json_out(200, ['lead' => lead_create(body_json(200000))]);
+    if ($path === '/leads/import' && $method === 'POST') json_out(200, leads_import(body_json(20000000)));
+    if ($path === '/leads/settings' && $method === 'GET') json_out(200, ['sms' => lead_sms_public(), 'keys' => intake_keys_public()]);
+    if ($path === '/leads/settings' && $method === 'POST') json_out(200, ['sms' => lead_sms_update(body_json(20000)), 'keys' => intake_keys_public()]);
+    if ($path === '/leads/keys' && $method === 'POST') { $b = body_json(5000); json_out(200, intake_key_create((string) ($b['name'] ?? ''))); }
+    if (preg_match('#^/leads/keys/([a-f0-9]{8})$#', $path, $m) && $method === 'DELETE') { intake_key_delete($m[1]); json_out(200, ['ok' => true, 'keys' => intake_keys_public()]); }
+    if (preg_match('#^/leads/(L[a-f0-9]{14})$#', $path, $m)) {
+        if ($method === 'POST') json_out(200, lead_patch($m[1], body_json(200000)));
+        if ($method === 'DELETE') { lead_delete($m[1]); json_out(200, ['ok' => true]); }
+    }
+    json_out(404, ['error' => 'not found']);
+}

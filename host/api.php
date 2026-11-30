@@ -10,6 +10,7 @@ require __DIR__ . '/lib/boot.php';
 require __DIR__ . '/lib/crm.php';
 require __DIR__ . '/lib/notify.php';
 require __DIR__ . '/lib/store.php';
+require __DIR__ . '/lib/leads.php';
 
 $path = '/' . ltrim((string) ($_GET['p'] ?? ''), '/');
 if ($path === '/') $path = '/' . ltrim(preg_replace('#^.*?/api/#', '', parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: ''), '/');
@@ -44,6 +45,9 @@ try {
         story_prune(7);
         json_out(200, ['ok' => true, 'size' => strlen($data)]);
     }
+
+    // ---------- «پیگیری لید»: the online panel (session), the PC panel (bot key), machines (intake key) ----------
+    if ($path === '/lead-intake' || $path === '/leads' || strpos($path, '/leads/') === 0) leads_route($path, $method);
 
     // ---------- sign-in ----------
     if ($path === '/session') {

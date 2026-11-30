@@ -7,6 +7,7 @@
   <link rel="icon" href="icons/icon32.png">
   <link rel="stylesheet" href="fonts/fonts.css">
   <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="leads.css">
 </head>
 <body>
   <!-- Icon set (Lucide-style, 24px, stroke 2) -->
@@ -77,6 +78,8 @@
         <a href="#/deals" data-nav="deals"><svg class="icon"><use href="#i-flame"/></svg>پیشنهاد ویژه<span class="nav-badge deal" data-badge="deals" hidden></span></a>
         <a href="#/ads" data-nav="ads"><svg class="icon"><use href="#i-list"/></svg>پیگیری آگهی‌ها<span class="nav-badge" data-badge="new" hidden></span></a>
         <a href="#/ads?view=calls" data-nav="calls"><svg class="icon"><use href="#i-phone"/></svg>تماس‌های امروز<span class="nav-badge red" data-badge="calls" hidden></span></a>
+        <div class="nav-group">مشتری‌ها</div>
+        <a href="#/leads" data-nav="leads"><svg class="icon"><use href="#i-user"/></svg>پیگیری لید<span class="nav-badge red" data-badge="leads" hidden></span></a>
         <div class="nav-group">برنامه</div>
         <a href="#/story" data-nav="story"><svg class="icon"><use href="#i-image"/></svg>استوری روزانه</a>
         <a href="#/settings" data-nav="settings"><svg class="icon"><use href="#i-sliders"/></svg>تنظیمات</a>
@@ -122,6 +125,10 @@
   <script src="pages.js"></script>
   <script src="budget.js"></script>
   <script src="market-page.js"></script>
+  <script src="leads.js"></script>
+  <script src="leadparse.js"></script>
+  <script src="xlsx.js"></script>
+  <script src="leads-page.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -203,7 +203,7 @@ function parseRoute() {
   const params = new URLSearchParams(query || '');
   const m = path.match(/^\/run\/([A-Za-z0-9_-]+)/);
   if (m) return { name: 'run', id: m[1], params };
-  const name = { '/': 'dash', '': 'dash', '/ads': 'ads', '/search': 'search', '/runs': 'runs', '/backup': 'backup', '/settings': 'settings', '/story': 'story', '/market': 'market', '/deals': 'deals', '/prices': 'prices', '/budget': 'search' }[path] || 'dash';
+  const name = { '/': 'dash', '': 'dash', '/ads': 'ads', '/search': 'search', '/runs': 'runs', '/backup': 'backup', '/settings': 'settings', '/story': 'story', '/market': 'market', '/deals': 'deals', '/prices': 'prices', '/budget': 'search', '/leads': 'leads' }[path] || 'dash';
   return { name, params };
 }
 
@@ -246,6 +246,7 @@ function render() {
       if (route.params.get('tab') === 'story') { location.replace('#/story'); return; }
       setTitle('تنظیمات'); renderSettings(view, route.params); break;
     case 'story': setTitle('استوری روزانه'); renderStory(view); break;
+    case 'leads': setTitle('پیگیری لید'); renderLeads(view, route.params); break;
     case 'market': setTitle('تحلیل بازار'); renderMarket(view, route.params); PAGE.update = () => renderMarket(view, parseRoute().params); break;
     default:
       setTitle('پیشخوان');

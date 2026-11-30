@@ -469,11 +469,105 @@ async function main() {
     assert.ok(!fs.existsSync(path.join(site, 'new-file.js')), 'file added by the update removed');
     assert.notEqual((await (await fetch(`${BASE}update.php?action=info`, { headers: { cookie } })).json()).version.version, '9.9.9-test');
 
+    // ---- «پیگیری لید»: machine intake with a key, merging, writing at once, SMS, import twice ----
+    {
+      const LPx = require('../src/leadparse');
+      const Xx = require('../src/xlsx');
+      const intake = (body, k) => fetch(`${BASE}api/lead-intake`, { method: 'POST', headers: k ? { 'x-intake-key': k } : {}, body: JSON.stringify(body) });
+      assert.equal((await intake({ phone: '09990001111' })).status, 404, 'no intake key yet: the door is not there');
+      const k1 = await api('/api/leads/keys', { method: 'POST', body: { name: 'اینستاگرام کارگزین' } });
+      assert.match(k1.key, /^li_[a-f0-9]{40}$/);
+      assert.equal((await intake({ phone: '09990001111' }, 'li_wrong')).status, 401);
+      assert.equal((await intake({ phone: '123' }, k1.key)).status, 400, 'not a mobile number');
+      const before = Date.now();
+      const r1 = await (await intake({ phone: '+989990001111', full_name: 'سارا', username: 'sara_x', comment: 'مشتری دنبال پژو ۲۰۷ با بودجه ۲ میلیارد است.', external_id: 'm-1', contact_id: 'c-1' }, k1.key)).json();
+      assert.equal(r1.created, true);
+      let all = (await api('/api/leads')).leads;
+      let one = all.find((l) => l.id === r1.leadId);
+      assert.equal(one.source, 'اینستاگرام کارگزین', 'the source name of the key is on its leads');
+      assert.equal(one.phone, '09990001111');
+      assert.equal(one.instagram, 'sara_x');
+      assert.equal(one.parsed, false, 'the panel reads the text (one copy of the reader, in JS)');
+      assert.ok(one.createdAt >= before - 2000 && one.createdAt <= Date.now() + 2000, 'the clock of the host');
+      // the same person writes again: no new lead; a note, and «فوری · دوباره پیام داد»
+      const r2 = await (await intake({ phone: '09990001111', comment: 'سلام، بودجه‌ام ۲.۵ شد', contact_id: 'c-1' }, k1.key)).json();
+      assert.equal(r2.created, false);
+      assert.equal(r2.leadId, r1.leadId);
+      await intake({ phone: '09990001111', comment: 'سلام، بودجه‌ام ۲.۵ شد' }, k1.key); // the same message again (a retry)
+      all = (await api('/api/leads')).leads;
+      assert.equal(all.length, 1);
+      one = all[0];
+      assert.equal(one.notes.length, 2, 'the second message once, the retry not again');
+      assert.match(one.notes[1].text, /^دوباره پیام داد: /);
+      assert.equal(one.urgent, true);
+      assert.equal(one.urgentWhy, 'دوباره پیام داد');
+      const keys = (await api('/api/leads/settings')).keys;
+      assert.equal(keys[0].count, 3);
+      assert.ok(!('hash' in keys[0]), 'the key itself never comes back');
+      // the PC panel reads and writes with the bot key
+      const viaBot = await fetch(`${BASE}api/leads`, { headers: { 'x-radyab-key': key } });
+      assert.equal(viaBot.status, 200);
+      assert.equal((await viaBot.json()).leads.length, 1);
+      // two people at once: the second patch goes onto the newest copy; both notes stay
+      const v = one.version;
+      await api(`/api/leads/${one.id}`, { method: 'POST', body: { version: v, patch: { set: { stage: 'needs' }, notes: [{ id: 'a1', kind: 'call', text: 'صحبت شد' }] } } });
+      const st2 = await api(`/api/leads/${one.id}`, { method: 'POST', body: { version: v, patch: { set: { urgent: false }, unset: ['urgentWhy'], notes: [{ id: 'b1', kind: 'call', text: 'جواب نداد (بار ۱)', na: true }, { id: 'a1', kind: 'call', text: 'تکرار' }] } } });
+      assert.equal(st2.stale, true);
+      assert.deepEqual(st2.lead.notes.map((n) => n.id).slice(-2), ['a1', 'b1'], 'joined by id, nothing lost or doubled');
+      assert.equal(st2.lead.stage, 'needs', 'the change of the first person stays');
+      assert.equal(st2.lead.urgent, false);
+      assert.ok(st2.lead.notes.every((n) => n.t <= Date.now() + 1000), 'note times are those of the host');
+      // «جواب نداد» try 2: one SMS attempt (here without an sms.ir key: a note says why), never twice
+      const smsPatch = { patch: { notes: [{ id: 'c1', kind: 'call', text: 'جواب نداد (بار ۲)', na: true }], sms: { attempt: 2 } } };
+      let s = await api(`/api/leads/${one.id}`, { method: 'POST', body: smsPatch });
+      assert.equal(s.lead.notes.filter((n) => n.kind === 'sms').length, 1);
+      assert.match(s.lead.notes.find((n) => n.kind === 'sms').text, /نرفت — کلید sms\.ir تنظیم نشده/);
+      assert.ok(s.lead.smsSent['2']);
+      s = await api(`/api/leads/${one.id}`, { method: 'POST', body: { patch: { sms: { attempt: 2 } } } });
+      assert.equal(s.lead.notes.filter((n) => n.kind === 'sms').length, 1, 'once per try');
+      // SMS settings: free text or a pattern id
+      const sset = await api('/api/leads/settings', { method: 'POST', body: { templateId: '۱۲۳۴۵', text: 'سلام {name}', dailyCap: 5 } });
+      assert.equal(sset.sms.templateId, 12345);
+      assert.equal(sset.sms.dailyCap, 5);
+      // by hand: a number that is already there is refused, with the lead it belongs to
+      const dup = await fetch(`${BASE}api/leads`, { method: 'POST', headers: { cookie }, body: JSON.stringify({ set: { name: 'دیگری', phone: '0999 000 1111' } }) });
+      assert.equal(dup.status, 409);
+      assert.equal((await dup.json()).dup.id, one.id);
+      const made = await api('/api/leads', { method: 'POST', body: { set: { name: 'دستی', phone: '09990002222', type: 'seller' } } });
+      assert.equal(made.lead.source, 'دستی');
+      await api(`/api/leads/${made.lead.id}`, { method: 'DELETE' });
+
+      // the sample export, twice: the second time adds nothing
+      const xrows = Xx.rowsToObjects(await Xx.readXlsx(fs.readFileSync(path.join(__dirname, 'fixtures', 'contacts_report.sample.xlsx'))));
+      const body = { file: 'contacts_report.sample.xlsx', rows: xrows.map((r) => LPx.importRow(r, 'اینستاگرام کارگزین')) };
+      const imp1 = await api('/api/leads/import', { method: 'POST', body });
+      assert.equal(imp1.created, 67);
+      assert.equal(imp1.merged, 3, 'three numbers wrote twice: merged into their lead');
+      assert.equal(imp1.uncalled, 66, 'one summary for the file (the partner is not counted)');
+      const imp2 = await api('/api/leads/import', { method: 'POST', body });
+      assert.deepEqual([imp2.created, imp2.merged, imp2.same], [0, 0, 70], 'the same file again adds nothing');
+      all = (await api('/api/leads')).leads;
+      assert.equal(all.length, 68);
+      const first = all.find((l) => (l.extIds || []).includes(`id:${xrows[0].id}`));
+      assert.equal(first.createdAt, Xx.excelTime(xrows[0].created_at), 'created_at of the file is the time of the lead');
+      assert.equal(first.imported, true, 'imported: no «۴ ساعت بی‌تماس» alert of its own');
+      assert.equal(first.parsed, true);
+      assert.equal(first.want.priceMax, 3.5e9);
+      const twice = all.filter((l) => l.imported && l.notes.filter((n) => n.kind === 'info').length === 2);
+      assert.equal(twice.length, 3);
+      assert.ok(twice.every((l) => l.urgent && l.urgentWhy === 'دوباره پیام داد'));
+      assert.equal(all.filter((l) => l.type === 'partner').length, 1);
+      assert.equal(all.filter((l) => l.type === 'trade').length, 3);
+      // backups carry the leads
+      const bk = await api('/api/backups', { method: 'POST' });
+      assert.ok(bk.name);
+    }
+
     // ---- sign out ----
     await api('/api/session', { method: 'DELETE' });
     assert.equal((await fetch(`${BASE}api/state`, { headers: { cookie } })).status, 401);
 
-    console.log('host e2e OK — setup, sign-in, upload, two-way follow-up, newer change wins, PHP = JS rules, phone search queue, run commands, daily check setting, messages, backups, delete all searches both ways + restore, last seen + ad life settings, update + rollback');
+    console.log('host e2e OK — setup, sign-in, upload, two-way follow-up, newer change wins, PHP = JS rules, phone search queue, run commands, daily check setting, messages, backups, delete all searches both ways + restore, last seen + ad life settings, update + rollback, leads: intake keys, merging, writing at once, lead SMS once, import twice');
   } finally {
     server.kill();
   }
