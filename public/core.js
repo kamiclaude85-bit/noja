@@ -313,8 +313,8 @@ const App = {
 App.computeGuide = () => {
   // Same market for everyone: the last two months, every city (see src/deals.js), not this device's filters.
   const posts = App.marketPosts || Array.from(App.ads.values()).filter((a) => a.post).map((a) => globalThis.NojaDeals.marketPost(a, App.meta && App.meta.activeStages));
-  App.guide = globalThis.NojaDeals.priceGuide(posts);
-  App.guideAll = globalThis.NojaDeals.priceGuide(posts, { allTrims: true }); // «همهٔ تیپ‌ها»
+  App.guide = globalThis.NojaDeals.priceGuide(posts, { life: App.life });
+  App.guideAll = globalThis.NojaDeals.priceGuide(posts, { allTrims: true, life: App.life }); // «همهٔ تیپ‌ها»
 };
 
 App.onChange = (fn) => { App.listeners.add(fn); return () => App.listeners.delete(fn); };

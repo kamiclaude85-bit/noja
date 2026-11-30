@@ -272,10 +272,10 @@
 
   // ---------------------------------------------------------------------------
   // The life of an ad: active (seen or read in the last 3 days), old (3 to 14 days not seen), archived
-  // (confirmed removed from the site, or more than 14 days not seen). The two numbers are set in
+  // (confirmed removed from the site, or more than 7 days not seen). The two numbers are set in
   // «تنظیمات ← ربات». Used by the bot and the panel alike, so both give the same answer.
   // ---------------------------------------------------------------------------
-  const LIFE_DEFAULT = { activeDays: 3, oldDays: 14 };
+  const LIFE_DEFAULT = { activeDays: 3, oldDays: 7 };
   function cleanLife(l) {
     const a = Math.round(Number(l && l.activeDays));
     const activeDays = a >= 1 && a <= 30 ? a : LIFE_DEFAULT.activeDays;
@@ -572,7 +572,20 @@
     return out;
   }
 
-  function marketGroups(posts, now, allTrims = false) {
+  // An archived ad (removed from the site, or not seen for more than «oldDays») is not part of any
+  // market: its price may be gone, so it is left out of the usual price, the index and the lead matches.
+  let liveMemo = null;
+  function liveOnly(posts, now, life) {
+    const k = JSON.stringify(cleanLife(life));
+    if (liveMemo && liveMemo.posts === posts && liveMemo.k === k && Math.abs(liveMemo.now - now) < 60000) return liveMemo.out;
+    // (an ad with no date at all is not known to be old: it stays)
+    const out = posts.filter((p) => !(p && (p.removed || seenAtOf(p)) && lifeOf(p, now, life).status === 'archived'));
+    liveMemo = { posts, k, now, out };
+    return out;
+  }
+
+  function marketGroups(posts, now, allTrims = false, life = null) {
+    posts = liveOnly(posts, now, life);
     learnGears(posts);
     const idx = buildIndex(posts, now);
     const groups = new Map();
@@ -859,7 +872,7 @@
   function computeDeals(posts, { now = Date.now(), newPrices = null, life = null, ignoreLife = false } = {}) {
     // ads saved before mileage in thousands was read right (parser.fixMileage)
     if (P.fixMileage) for (const p of posts) P.fixMileage(p, now);
-    const groups = marketGroups(posts, now);
+    const groups = marketGroups(posts, now, false, life);
     learnYearSteps(groups);
     learnOptionPremiums(groups);
     const byModel = new Map();
@@ -900,8 +913,8 @@
    * posts: parsed posts (removed ones count too: they were on sale at that price).
    * Returns [{ key, modelKey, label, trim, year, ...guideFor }] sorted by model size, then year.
    */
-  function priceGuide(posts, { now = Date.now(), allTrims = false } = {}) {
-    const groups = marketGroups(posts, now, allTrims);
+  function priceGuide(posts, { now = Date.now(), allTrims = false, life = null } = {}) {
+    const groups = marketGroups(posts, now, allTrims, life);
     const sizes = new Map();
     for (const g of groups.values()) sizes.set(g.modelKey, (sizes.get(g.modelKey) || 0) + g.list.length);
     return Array.from(groups.values())
@@ -988,7 +1001,8 @@
     return out;
   }
   /** The price index of every model: { series(scope), models(), factor(post) } (see buildIndex). */
-  function priceIndex(posts, { now = Date.now() } = {}) {
+  function priceIndex(posts, { now = Date.now(), life = null } = {}) {
+    posts = liveOnly(posts, now, life);
     learnGears(posts);
     return buildIndex(posts, now);
   }

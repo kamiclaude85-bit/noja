@@ -46,7 +46,7 @@ function modelNames() {
 
 /** The price index of one model over the last 60 days (first day = 100) and how long its archived ads stayed on the market. */
 function modelIndexCard(modelKey) {
-  const idx = NojaDeals.priceIndex(App.marketPosts || []);
+  const idx = NojaDeals.priceIndex(App.marketPosts || [], { life: App.life });
   const s = idx.series(`m:${modelKey}`);
   const days = NojaDeals.marketDays(App.marketRecords || [], { life: App.life }).get(modelKey);
   const dFa = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('fa-IR', { day: 'numeric', month: 'long' });
@@ -66,7 +66,7 @@ function modelIndexCard(modelKey) {
 
 /** «تحلیل بازار»: the index of any model with enough ads, and the days on the market of each model. */
 function indexAndDaysCards() {
-  const idx = NojaDeals.priceIndex(App.marketPosts || []);
+  const idx = NojaDeals.priceIndex(App.marketPosts || [], { life: App.life });
   const names = modelNames();
   const models = idx.models().slice(0, 40);
   const days = NojaDeals.marketDays(App.marketRecords || [], { life: App.life });

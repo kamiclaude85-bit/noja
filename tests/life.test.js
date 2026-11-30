@@ -15,6 +15,8 @@ const { verifyPlan } = require('../src/daily');
 const { cleanCriteria } = require('../src/server');
 
 const DAY = 864e5;
+// a wide life: these tests are about the market's own look-back windows (14 / 30 / 60 days)
+const WIDE = { activeDays: 3, oldDays: 90 };
 const NOW = Date.UTC(2026, 10, 29, 12);
 const base = { brand: 'پژو 206 تیپ ۲', year: 1397, body: 'سالم و بی‌خط و خش', engine: 'سالم', seller: 'personal', description: '', mileage: 100000 };
 const car = (token, priceM, extra = {}) => ({ ...base, token, price: priceM * 1e6, ...extra });
@@ -34,9 +36,10 @@ test('the status of an ad: active, old, archived (removed, or unseen for long)',
   assert.equal(L({ lastReadAt: NOW - 20 * DAY, firstSeenAt: NOW - 30 * DAY }).days, 20);
   // the numbers are settings; odd values fall back
   assert.deepEqual(D.cleanLife({ activeDays: 5, oldDays: 14 }), { activeDays: 5, oldDays: 14 });
-  assert.deepEqual(D.cleanLife({ activeDays: 5, oldDays: 4 }), { activeDays: 5, oldDays: 14 });
-  assert.deepEqual(D.cleanLife(null), { activeDays: 3, oldDays: 14 }, 'defaults: active 3 days, old up to 14');
-  assert.equal(D.lifeOf({ lastSeenAt: NOW - 12 * DAY }, NOW).status, 'old');
+  assert.deepEqual(D.cleanLife({ activeDays: 5, oldDays: 4 }), { activeDays: 5, oldDays: 7 });
+  assert.deepEqual(D.cleanLife(null), { activeDays: 3, oldDays: 7 }, 'defaults: active 3 days, old up to 7, then archived');
+  assert.equal(D.lifeOf({ lastSeenAt: NOW - 6 * DAY }, NOW).status, 'old');
+  assert.equal(D.lifeOf({ lastSeenAt: NOW - 8 * DAY }, NOW).status, 'archived', 'more than 7 days unseen: archived');
   assert.equal(D.lifeOf({ lastSeenAt: NOW - 15 * DAY }, NOW).status, 'archived');
   assert.equal(D.lifeOf({ lastSeenAt: NOW - 5 * DAY }, NOW, { activeDays: 7, oldDays: 14 }).status, 'active');
   assert.equal(D.lifeOf({ crm: { stage: 'shortlist' }, lastSeenAt: NOW - 40 * DAY }, NOW, null, CRM.ACTIVE_STAGES).tracked, true);
@@ -73,8 +76,8 @@ test('in a market that rose 10%, an old cheap ad is not an offer and old prices 
   const d = D.computeDeals(posts, { now: NOW, life: { activeDays: 3, oldDays: 10 } });
   assert.equal(d.get('old-cheap').level, null, 'archived: never an offer');
   // the market at today's level: the prices of the last 2 weeks are brought up with the model's index
-  const guide = D.priceGuide(posts, { now: NOW })[0];
-  const raw = D.priceGuide(posts.map((p) => ({ ...p, lastSeenAt: null, firstSeenAt: null, publishedAt: null })), { now: NOW })[0];
+  const guide = D.priceGuide(posts, { now: NOW, life: WIDE })[0];
+  const raw = D.priceGuide(posts.map((p) => ({ ...p, lastSeenAt: null, firstSeenAt: null, publishedAt: null })), { now: NOW, life: WIDE })[0];
   assert.ok(guide.market >= 495e6 && guide.market <= 510e6, `market ${guide.market / 1e6}`);
   assert.ok(guide.market - raw.market >= 10e6, `corrected ${guide.market / 1e6} vs raw ${raw.market / 1e6}`);
   // and the active ad says so, in words
@@ -82,7 +85,7 @@ test('in a market that rose 10%, an old cheap ad is not an offer and old prices 
   assert.ok(priced.timeNote && priced.timeNote.pct > 0, JSON.stringify(priced.timeNote));
   assert.ok(priced.reasons.some((r) => /بالاتر حساب شده‌اند/.test(r)), priced.reasons.join(' | '));
   // the index of the model rose about 10%
-  const idx = D.priceIndex(posts, { now: NOW });
+  const idx = D.priceIndex(posts, { now: NOW, life: WIDE });
   const s = idx.series(`m:${idx.models()[0].model}`);
   assert.ok(s[s.length - 1].v / s[0].v > 1.07 && s[s.length - 1].v / s[0].v < 1.13, `index ${s[0].v} → ${s[s.length - 1].v}`);
 });
@@ -90,22 +93,22 @@ test('in a market that rose 10%, an old cheap ad is not an offer and old prices 
 test('the market looks back 14 days; with fewer than 8 ads it looks back 30 days and says «تقریبی»', () => {
   // 8 fresh ads, and a very cheap one 30 days ago: ignored
   const enough = [...fresh(8), ad('cheap-old', 300, 30, 30), ad('x', 430, 0, 0)];
-  const g1 = D.priceGuide(enough, { now: NOW })[0];
+  const g1 = D.priceGuide(enough, { now: NOW, life: WIDE })[0];
   assert.equal(g1.n, 9, 'the 30-day-old ad is outside the 14-day window');
   assert.equal(g1.wide, false);
   // only 4 fresh ads: the older ones (up to 30 days) join, and it is labelled
   const few = [...fresh(4), ...[16, 20, 24, 28].map((a, i) => ad(`o${i}`, 500, a, a)), ad('x', 430, 0, 0), ad('too-old', 100, 35, 35)];
-  const g2 = D.priceGuide(few, { now: NOW })[0];
+  const g2 = D.priceGuide(few, { now: NOW, life: WIDE })[0];
   assert.equal(g2.wide, true);
   assert.ok(g2.n >= 8 && g2.n <= 9, `n ${g2.n}`);
-  const d = D.computeDeals(few, { now: NOW, life: { activeDays: 3, oldDays: 10 } }).get('x');
+  const d = D.computeDeals(few, { now: NOW, life: WIDE }).get('x');
   assert.equal(d.timeApprox, true);
   assert.ok(d.reasons.some((r) => /تقریبی/.test(r) && /۳۰/.test(r)), d.reasons.join(' | '));
 });
 
 test('the date of a price is when the ad was last seen at it: seen today = no adjustment', () => {
   const posts = rising();
-  const idx = D.priceIndex(posts, { now: NOW });
+  const idx = D.priceIndex(posts, { now: NOW, life: WIDE });
   // published 40 days ago, but seen today in the list at its price: today's price, not moved
   const seenToday = ad('pub40-seen0', 450, 0, 40);
   assert.equal(idx.factor(seenToday).f, 1);
@@ -121,7 +124,7 @@ test('the date of a price is when the ad was last seen at it: seen today = no ad
   assert.equal(changed.priceSince, NOW - 2 * DAY);
   assert.ok(Math.abs(idx.factor(changed).f - idx.factor(ad('x2', 480, 2, 40)).f) < 1e-9);
   // in the market an ad published long ago but seen today counts as today's price, inside the 14-day window
-  const g = D.priceGuide([...fresh(8), seenToday], { now: NOW })[0];
+  const g = D.priceGuide([...fresh(8), seenToday], { now: NOW, life: WIDE })[0];
   assert.equal(g.n, 9);
 });
 
@@ -135,7 +138,7 @@ test('the index does not move with the mix of years or mileages (a day of only o
       if (!onlyOld) posts.push(ad(`n${d}-${k}`, 800 + (k % 3), d, d, { year: 1402, mileage: 20000 + k * 1000 }));
     }
   }
-  const idx = D.priceIndex(posts, { now: NOW });
+  const idx = D.priceIndex(posts, { now: NOW, life: WIDE });
   const s = idx.series(`m:${idx.models()[0].model}`);
   const vs = s.map((x) => x.v);
   assert.ok(Math.max(...vs) - Math.min(...vs) < 1.5, `index moved: ${Math.min(...vs)} … ${Math.max(...vs)}`);
@@ -259,7 +262,7 @@ test('last seen: a list sighting updates it without opening, old data migrates, 
   assert.ok(!payload.ads.some((a) => a.token === 'old'), 'the ad was not sent again');
   assert.deepEqual(sent.seenTokens, ['old']);
   // life settings
-  assert.deepEqual(store.life(), { activeDays: 3, oldDays: 14 });
+  assert.deepEqual(store.life(), { activeDays: 3, oldDays: 7 });
   assert.deepEqual(store.setLife({ activeDays: 4, oldDays: 12 }), { activeDays: 4, oldDays: 12 });
   store.flush();
   assert.deepEqual(new Store(dir).life(), { activeDays: 4, oldDays: 12 });

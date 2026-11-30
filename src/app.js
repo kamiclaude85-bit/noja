@@ -193,7 +193,7 @@ async function startApp(opts = {}) {
   // Daily price history (history.js): today's market prices, renewed every hour (the last one counts).
   const history = new PriceHistory(dataDir);
   const snapshot = () => {
-    try { history.snapshot(Object.values(store.db.ads).filter((r) => r.post).map((r) => D.marketPost(r, CRM.ACTIVE_STAGES))); } catch (e) { log(e); }
+    try { history.snapshot(Object.values(store.db.ads).filter((r) => r.post).map((r) => D.marketPost(r, CRM.ACTIVE_STAGES)), Date.now(), store.life()); } catch (e) { log(e); }
   };
   setTimeout(snapshot, 30 * 1000).unref();
   const backupTimer = setInterval(() => { try { store.backupNow(false); } catch (_) { /* retry next hour */ } snapshot(); }, 60 * 60 * 1000);

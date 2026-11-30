@@ -22,7 +22,7 @@ class PriceHistory {
   }
 
   /** Today's prices from the ads in memory (posts: every ad read, sold ones too). */
-  snapshot(posts, now = Date.now()) {
+  snapshot(posts, now = Date.now(), life = null) {
     const rows = {};
     const keep = (g, all) => {
       if (!g.enough) return;
@@ -31,13 +31,13 @@ class PriceHistory {
         market: g.market, buyGood: g.buyGood, n: g.n, medKm: g.medKm,
       };
     };
-    for (const g of D.priceGuide(posts, { now })) keep(g, false);
-    for (const g of D.priceGuide(posts, { now, allTrims: true })) keep(g, true);
+    for (const g of D.priceGuide(posts, { now, life })) keep(g, false);
+    for (const g of D.priceGuide(posts, { now, allTrims: true, life })) keep(g, true);
     // the price index of every model (deals.js priceIndex): today's like-for-like level and its change
     // over a week, two weeks and a month, kept day by day
     const index = {};
     try {
-      const idx = D.priceIndex(posts, { now });
+      const idx = D.priceIndex(posts, { now, life });
       const r3 = (x) => (x == null ? null : Math.round(x * 1000) / 1000);
       for (const m of idx.models()) {
         const sc = 'm:' + m.model;

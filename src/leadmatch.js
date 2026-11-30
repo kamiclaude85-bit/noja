@@ -160,7 +160,7 @@
     let usual = null;
     if (mode === 'models' && max) {
       // the usual price of the model in the years asked for (deals.js «قیمت‌یاب»)
-      const g = (guide || D.priceGuide(posts, { now })).filter((x) => keys.has(x.modelKey) && x.enough && x.market
+      const g = (guide || D.priceGuide(posts, { now, life })).filter((x) => keys.has(x.modelKey) && x.enough && x.market
         && (!w.yearMin || shamsi(x.year) >= shamsi(w.yearMin)) && (!w.yearMax || shamsi(x.year) <= shamsi(w.yearMax)));
       if (g.length) {
         const lo = g.reduce((a, b) => (b.market < a.market ? b : a));
@@ -219,7 +219,7 @@
    */
   function matchesPayload(leads, posts, deals, { now = Date.now(), life = null, guide = null } = {}) {
     const out = {};
-    const g = guide || D.priceGuide(posts, { now });
+    const g = guide || D.priceGuide(posts, { now, life });
     for (const l of leads) {
       if (!l || l.deleted || ['deal', 'sold', 'lost'].includes(l.stage || 'new') || !['buyer', 'trade', undefined].includes(l.type)) continue;
       const m = matchLead(l, posts, deals, { now, life, guide: g, limit: 30 });
