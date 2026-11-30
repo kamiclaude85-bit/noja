@@ -383,6 +383,33 @@ class Store {
     return path.join(this.backupDir, name);
   }
 
+  /**
+   * «پیگیری لید» lives on the online panel only. A version before that kept a copy of the leads
+   * here (data/leads.json, and inside backups): remove it — the file, and the leads in any backup.
+   * Returns how many places held leads.
+   */
+  purgeLeadCopies() {
+    let n = 0;
+    const dataDir = path.dirname(this.backupDir);
+    for (const f of ['leads.json', 'leads.json.tmp']) {
+      const file = path.join(dataDir, f);
+      if (fs.existsSync(file)) { fs.rmSync(file, { force: true }); n++; }
+    }
+    for (const b of this.listBackups()) {
+      const file = path.join(this.backupDir, b.name);
+      try {
+        const obj = JSON.parse(zlib.gunzipSync(fs.readFileSync(file)).toString('utf8'));
+        if (!obj || !('leads' in obj)) continue;
+        delete obj.leads;
+        const st = fs.statSync(file);
+        fs.writeFileSync(file, zlib.gzipSync(JSON.stringify(obj)));
+        fs.utimesSync(file, st.atime, st.mtime); // keep its date (the list is sorted by it)
+        n++;
+      } catch (_) { /* not ours */ }
+    }
+    return n;
+  }
+
   /** Write a compressed backup. `force` makes an extra one even if today's exists. */
   backupNow(force, tag) {
     const day = new Date().toLocaleDateString('en-CA');
@@ -391,10 +418,8 @@ class Store {
       if (!force) return null;
       name = `radyab-${day}-${Date.now() % 100000}.json.gz`;
     }
-    // with the last copy of the leads read from the online panel (the host is their home; see cloud.js)
-    let leads;
-    try { leads = JSON.parse(fs.readFileSync(path.join(this.dataDir || path.dirname(this.backupDir), 'leads.json'), 'utf8')).leads; } catch (_) { leads = undefined; }
-    const payload = JSON.stringify({ app: 'radyab', kind: 'backup', createdAt: Date.now(), db: this.db, ...(Array.isArray(leads) ? { leads } : {}) });
+    // ads and searches only: the leads live on the online panel, with its own backups
+    const payload = JSON.stringify({ app: 'radyab', kind: 'backup', createdAt: Date.now(), db: this.db });
     fs.writeFileSync(path.join(this.backupDir, name), zlib.gzipSync(payload));
     for (const old of this.listBackups().slice(MAX_BACKUPS)) fs.rmSync(path.join(this.backupDir, old.name), { force: true });
     return name;

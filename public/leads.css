@@ -186,3 +186,9 @@
   .ld-mrow { align-items: flex-start; }
   .ld-mrow-m a, .ld-mrow-m b { white-space: normal; }
 }
+
+/* the PC panel's door to the online panel; the Chinese makes list */
+.ld-door { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.ld-door p { margin: 0 0 6px; }
+.ld-cn { margin: 8px 0; }
+.ld-cn .tag .btn.icon-only { min-height: 0; width: 22px; height: 22px; padding: 0; }

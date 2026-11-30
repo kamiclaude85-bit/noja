@@ -129,27 +129,33 @@ test('a patch joins notes by id (two people writing at once lose nothing); phone
   assert.equal(L.phoneKey('021 1234'), '');
 });
 
-test('PC panel: leads come from the host; a copy is kept for when it cannot be reached (read-only)', async () => {
+test('the PC keeps no lead: no /api/leads, no leads.json, old copies removed from data and backups', async () => {
+  const zlib = require('node:zlib');
+  const { Store } = require('../src/store');
+  const { createServer } = require('../src/server');
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'radyab-leads-'));
-  fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ cloud: { url: 'https://panel.example/', key: `rk_${'a'.repeat(40)}` } }));
-  let up = true;
-  const calls = [];
-  const fetchImpl = async (url, o) => {
-    calls.push([o.method, url, o.headers['x-radyab-key'] ? 'key' : '']);
-    if (!up) throw new Error('down');
-    return { status: 200, json: async () => ({ leads: [{ id: 'L00000000000001', name: 'الف', version: 3 }], now: Date.now() }) };
-  };
-  const cloud = new Cloud({ store: {}, dataDir, fetchImpl });
-  const on = await cloud.leadsGet();
-  assert.equal(on.offline, false);
-  assert.equal(on.leads[0].name, 'الف');
-  assert.deepEqual(calls[0], ['GET', 'https://panel.example/api/leads', 'key'], 'with the bot key, straight to the host');
-  assert.ok(fs.existsSync(path.join(dataDir, 'leads.json')), 'a copy is kept on the PC');
-  up = false;
-  const off = await cloud.leadsGet();
-  assert.equal(off.offline, true);
-  assert.equal(off.leads[0].name, 'الف', 'the last copy is shown');
-  await assert.rejects(cloud.leadCall('POST', 'leads/L00000000000001', { patch: {} }), (e) => e.offline === true, 'no writing while offline');
-  const none = new Cloud({ store: {}, dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'radyab-leads-')) });
-  assert.equal((await none.leadsGet()).offline, true, 'no online panel set up: offline');
+  // what an older version left: a copy of the leads, and a backup carrying them
+  fs.writeFileSync(path.join(dataDir, 'leads.json'), JSON.stringify({ leads: [{ id: 'L00000000000001', name: 'الف', phone: '09990001234' }] }));
+  const store = new Store(dataDir);
+  const old = path.join(store.backupDir, 'radyab-2026-11-01.json.gz');
+  fs.writeFileSync(old, zlib.gzipSync(JSON.stringify({ app: 'radyab', kind: 'backup', db: { ads: {}, searches: {} }, leads: [{ phone: '09990001234' }] })));
+  assert.equal(store.purgeLeadCopies(), 2);
+  assert.ok(!fs.existsSync(path.join(dataDir, 'leads.json')));
+  const back = JSON.parse(zlib.gunzipSync(fs.readFileSync(old)).toString('utf8'));
+  assert.ok(!('leads' in back) && back.db, 'the backup keeps its ads, not the leads');
+  assert.equal(store.purgeLeadCopies(), 0, 'nothing left');
+  // a new backup never carries leads
+  const name = store.backupNow(true);
+  assert.ok(!('leads' in JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(store.backupDir, name))).toString('utf8'))));
+  // the cloud connection has no way to fetch the leads list
+  assert.equal(typeof new Cloud({ store: {}, dataDir }).leadsGet, 'undefined');
+  // the PC server has no /api/leads (its menu opens the online panel)
+  const server = createServer({ scanner: { runs: [] }, store, context: null, notifier: {}, cloud: null });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const port = server.address().port;
+    for (const p of ['/api/leads', '/api/leads/settings', '/api/leads/L00000000000001']) {
+      assert.equal((await fetch(`http://127.0.0.1:${port}${p}`)).status, 404, p);
+    }
+  } finally { server.close(); }
 });

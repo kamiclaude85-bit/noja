@@ -75,6 +75,16 @@ async function startApp(opts = {}) {
   });
   const log = opts.log || ((e) => console.error(e));
   const store = new Store(dataDir);
+  // «پیگیری لید» is on the online panel only: no copy of a customer's name or phone stays on this PC
+  // (once per data folder; an older version kept data/leads.json and leads in the backups)
+  try {
+    const mark = path.join(dataDir, 'no-lead-copies');
+    if (fs.existsSync(path.join(dataDir, 'leads.json')) || !fs.existsSync(mark)) {
+      const n = store.purgeLeadCopies();
+      if (n) log(`removed ${n} old copies of the leads`);
+      fs.writeFileSync(mark, `${new Date().toISOString()}\n`);
+    }
+  } catch (e) { log(e); }
   // A search that was still running when the bot was closed last time: mark it as stopped.
   for (const r of store.listRuns()) {
     if (['done', 'stopped', 'error'].includes(r.status)) continue;

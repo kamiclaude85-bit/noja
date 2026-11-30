@@ -151,6 +151,15 @@ test('«بدون چینی»: Chinese makes and Iranian names on a Chinese base',
   for (const name of ['پژو 206', 'دنا', 'شاهین', 'تارا', 'کیا سراتو', 'تویوتا کمری', 'کی جی موبیلیتی رکستون', 'لوکسژن u6', 'ون تویوتا']) {
     assert.equal(chinese(name), false, name);
   }
+  // the list can be changed («تنظیمات ← پیگیری لید»): a make taken out or added counts at once; null = default
+  M.setChineseMakes(M.CHINESE_MAKES.filter((x) => x !== 'جک').concat(['کاپرا']));
+  assert.equal(chinese('جک s5'), false);
+  assert.equal(chinese('کاپرا تک کابین'), true);
+  M.setChineseMakes(null);
+  assert.equal(chinese('جک s5'), true);
+  assert.equal(chinese('کاپرا تک کابین'), false, 'unsure makes stay out by default');
+  assert.equal(M.inCatalog('کی‌ام‌سی'), true);
+  assert.equal(M.inCatalog('تسلا'), false);
   // every make of Divar's catalog that the list names is really in the catalog (no typo leaves one out)
   const catalog = require('../src/car-models').map((x) => P.normalizeText(x).replace(/^(ون|وانت|پیکاپ)\s+/, ''));
   for (const make of M.CHINESE_MAKES) assert.ok(catalog.some((k) => k === make || k.startsWith(`${make} `)), `${make} is in car-models.js`);

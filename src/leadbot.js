@@ -22,6 +22,8 @@ async function leadMatchTick({ cloud, store, now = Date.now(), log = () => {} })
   let got;
   try { got = await cloud.leadCall('GET', 'leads/match-feed'); } catch (e) { return { skipped: 'offline' }; }
   if (got.status !== 200 || !Array.isArray(got.json.leads)) { log(`lead feed: ${got.status}`); return { error: got.status }; }
+  // the Chinese makes of «تنظیمات ← پیگیری لید» (null: the default list)
+  M.setChineseMakes(got.json.chinese || null);
   const leads = got.json.leads.filter((l) => l && l.want && l.type !== 'seller' && l.type !== 'partner');
   if (!leads.length) return { sent: 0 };
   const posts = Object.values(store.db.ads).filter((r) => r.post).map((r) => D.marketPost(r, CRM.ACTIVE_STAGES));

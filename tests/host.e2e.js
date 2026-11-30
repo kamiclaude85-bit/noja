@@ -602,8 +602,39 @@ async function main() {
         for (const k of Object.keys(l.want)) assert.ok(['models', 'exclude', 'priceMin', 'priceMax', 'yearMin', 'yearMax', 'kmMax', 'gearbox', 'colors', 'body', 'noBody', 'origin', 'noChinese', 'bodyCond', 'visitCity'].includes(k), k);
       }
       const { leadMatchTick } = require('../src/leadbot');
+      // the Chinese makes of «تنظیمات ← پیگیری لید» reach the bot's feed; null = the default list
+      const M2 = require('../src/leadmatch');
+      let cs = await api('/api/leads/settings', { method: 'POST', body: { chinese: M2.CHINESE_MAKES.filter((x) => x !== 'جک').concat(['کاپرا']) } });
+      assert.ok(cs.chinese.includes('کاپرا') && !cs.chinese.includes('جک'));
+      let fd = await (await fetch(`${BASE}api/leads/match-feed`, { headers: { 'x-radyab-key': key } })).json();
+      assert.deepEqual(fd.chinese, cs.chinese);
       const tick = await leadMatchTick({ cloud, store });
       assert.ok(tick.sent >= 1, JSON.stringify(tick));
+      assert.ok(M2.chineseMakes().includes('کاپرا'), 'the bot matched with the list of the panel');
+      cs = await api('/api/leads/settings', { method: 'POST', body: { chinese: null } });
+      assert.equal(cs.chinese, null);
+      fd = await (await fetch(`${BASE}api/leads/match-feed`, { headers: { 'x-radyab-key': key } })).json();
+      assert.equal(fd.chinese, null);
+      await leadMatchTick({ cloud, store });
+      assert.ok(!M2.chineseMakes().includes('کاپرا'), 'back to the default list');
+
+      // after a full round of the bot (sync, matching, a backup), no lead's number or name is on the PC's disk
+      await cloud.sync();
+      store.backupNow(true);
+      store.flush();
+      const zlib = require('node:zlib');
+      const files = [];
+      const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else files.push(f); } };
+      walk(dataDir);
+      const disk = files.map((f) => { const b = fs.readFileSync(f); try { return f.endsWith('.gz') ? zlib.gunzipSync(b).toString('utf8') : b.toString('utf8'); } catch (_) { return b.toString('utf8'); } }).join('\n');
+      const everyLead = (await api('/api/leads')).leads;
+      assert.ok(everyLead.length > 60);
+      for (const l of everyLead) {
+        const k = L2.phoneKey(l.phone);
+        if (k) for (const form of [k, k.slice(1), `+98${k.slice(1)}`]) assert.ok(!disk.includes(form), `no lead number on the PC (${form})`);
+        if (l.name && l.name.length > 3) assert.ok(!disk.includes(l.name), `no lead name on the PC (${l.name})`);
+      }
+      assert.ok(!fs.existsSync(path.join(dataDir, 'leads.json')));
 
       // «۴ ساعت کاری بی‌تماس»: a lead that came in two days ago and was never called gets one alert;
       // an imported one (its file had one summary) does not

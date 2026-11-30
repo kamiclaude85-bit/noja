@@ -33,6 +33,7 @@ async function ldLoad() {
   try {
     const r = await api('/api/leads');
     LD.data = { ...r, leads: Array.isArray(r.leads) ? r.leads : [] };
+    ldUseChinese(r.chinese);
     if (r.now && !r.offline) LD.skew = r.now - Date.now(); // the host's clock decides «امروز»
     LD.loaded = true;
     ldPlans();
@@ -101,7 +102,23 @@ async function ldParseNew() {
 }
 
 // ---------- page ----------
+/**
+ * On the PC panel «پیگیری لید» is only a door to the online panel: the leads (names, phones) never
+ * come to this computer.
+ */
+async function renderLeadsDoor(view) {
+  let url = '';
+  try { url = (await api('/api/cloud')).url || ''; } catch (_) { url = ''; }
+  const target = url ? `${url}#/leads` : '';
+  view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'empty ld-door' }, icon('user'),
+    h('b', null, 'پیگیری لید روی پنل آنلاین است'),
+    h('p', { class: 'muted' }, 'نام و شمارهٔ مشتری‌ها روی این کامپیوتر نگه داشته نمی‌شود.'),
+    target ? h('a', { class: 'btn primary', href: target, target: '_blank', rel: 'noopener' }, icon('external', 'sm'), 'باز کردن در پنل آنلاین')
+      : h('a', { class: 'btn', href: '#/settings?tab=cloud' }, 'اول پنل آنلاین را وصل کنید'))));
+}
+
 async function renderLeads(view, params) {
+  if (!App.host) return renderLeadsDoor(view);
   LD.view = view;
   const t = params && params.get('tab');
   if (t && ['today', 'all', 'partners', 'health', 'report', 'settings'].includes(t)) LD.tab = t;
@@ -805,9 +822,63 @@ async function ldSettings(body) {
       const days = dayBoxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => Number(i.dataset.d));
       try { const r = await api('/api/leads/settings', { method: 'POST', body: { work: { days, from: Number(L.en(wFrom.value)), to: Number(L.en(wTo.value)) } } }); LD.data.work = r.work; toast('ذخیره شد'); } catch (e) { toast(e.message, 'err'); }
     } }, 'ذخیره')));
-  body.replaceChildren(h('div', { class: 'ld-settings' }, smsCard, keysCard, workCard));
+  body.replaceChildren(h('div', { class: 'ld-settings' }, smsCard, keysCard, workCard, ldChineseCard(st.chinese)));
+}
+
+/** The Chinese makes of «بدون چینی» in use here (null: the default list); matches are worked out again. */
+function ldUseChinese(list) {
+  const before = globalThis.NojaLeadMatch.chineseMakes().join('|');
+  globalThis.NojaLeadMatch.setChineseMakes(list || null);
+  if (globalThis.NojaLeadMatch.chineseMakes().join('|') !== before) ldMatchMemo.clear();
+}
+
+/**
+ * «برندهای چینی»: the makes «بدون چینی» leaves out. The default list (src/leadmatch.js) until it is
+ * changed here; a make can be added from Divar's catalog or taken out. The bot gets the same list.
+ */
+function ldChineseCard(saved) {
+  const M = globalThis.NojaLeadMatch;
+  let list = (saved && saved.length ? saved : M.CHINESE_MAKES).slice();
+  const chips = h('div', { class: 'chips ld-cn' });
+  const err = h('div', { class: 'form-error', role: 'alert' });
+  const draw = () => chips.replaceChildren(...list.map((m) => h('span', { class: 'tag' }, m,
+    h('button', { type: 'button', class: 'btn ghost icon-only', 'aria-label': `برداشتن ${m}`, onclick: () => { list = list.filter((x) => x !== m); draw(); } }, icon('x', 'sm')))));
+  draw();
+  const add = h('input', { list: 'ldMakes', placeholder: 'نام برند از کاتالوگ دیوار' });
+  const opts = h('datalist', { id: 'ldMakes' });
+  // the makes of Divar's catalog, for the list to pick from
+  loadCatalog().then((brands) => opts.replaceChildren(...(brands || []).map((b) => h('option', { value: P.normalizeText(String(b.fa || '').replace(/\s*\(.*\)\s*/, '')) })))).catch(() => {});
+  const save = async (next) => {
+    try {
+      const r = await api('/api/leads/settings', { method: 'POST', body: { chinese: next } });
+      ldUseChinese(r.chinese);
+      list = (r.chinese && r.chinese.length ? r.chinese : M.CHINESE_MAKES).slice();
+      draw();
+      toast(next ? 'فهرست برندهای چینی ذخیره شد' : 'فهرست پیش‌فرض برگشت');
+    } catch (e) { toast(e.message, 'err'); }
+  };
+  return h('section', { class: 'card' },
+    h('h2', { class: 'card-h' }, 'برندهای چینی («بدون چینی»)'),
+    h('p', { class: 'muted' }, `مشتری‌ای که «بدون چینی» خواسته، آگهی این برندها را نمی‌بیند. هم ساخت چین است و هم برندهای ایرانی با پایهٔ چینی. ربات هم همین فهرست را به کار می‌برد. ${saved && saved.length ? 'این فهرست تغییر داده شده است.' : 'این فهرست پیش‌فرض است.'}`),
+    chips,
+    h('div', { class: 'ld-eg' }, h('label', { class: 'field' }, h('span', null, 'افزودن برند'), add, opts),
+      h('div', { class: 'field' }, h('span', null, ' '), h('button', { class: 'btn sm', type: 'button', onclick: () => {
+        err.textContent = '';
+        const m = P.normalizeText(add.value).trim();
+        if (!m) return;
+        if (!M.inCatalog(m)) { err.textContent = `«${add.value}» در کاتالوگ مدل‌های دیوار نیست.`; return; }
+        if (!list.includes(m)) list.push(m);
+        add.value = '';
+        draw();
+      } }, icon('plus', 'sm'), 'افزودن'))),
+    err,
+    h('p', { class: 'muted ld-help' }, `مطمئن نیستیم و فعلاً بیرون‌اند: ${M.CHINESE_UNSURE.join('، ')}.`),
+    h('div', { class: 'card-actions' },
+      h('button', { class: 'btn ghost sm', type: 'button', onclick: () => { if (confirm('فهرست برندهای چینی به پیش‌فرض برگردد؟')) save(null); } }, 'بازگشت به پیش‌فرض'),
+      h('button', { class: 'btn primary sm', type: 'button', onclick: () => save(list) }, 'ذخیره')));
 }
 
 // the menu counter: the leads due today, also when another page is open
-setInterval(() => { if (!document.hidden && location.hash.split('?')[0] !== '#/leads') ldLoad().catch(() => {}); }, 120000);
-setTimeout(() => ldLoad().catch(() => {}), 1500);
+// (online panel only: the PC panel never asks for leads)
+setInterval(() => { if (App.host && !document.hidden && location.hash.split('?')[0] !== '#/leads') ldLoad().catch(() => {}); }, 120000);
+setTimeout(() => { if (App.host) ldLoad().catch(() => {}); }, 3000);

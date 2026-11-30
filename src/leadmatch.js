@@ -34,8 +34,23 @@
   // not sure (left out until confirmed): Persian names whose base is unclear; لوکسژن is Taiwanese
   const CHINESE_UNSURE = ['آرتابان', 'اونترا', 'اینوی', 'بی ای سی', 'تیگارد', 'تیسان', 'راین', 'سیناد', 'کاپرا', 'لاماکو', 'مارس', 'ریسپکت', 'ری را'];
   const startsWithAny = (k, list) => list.some((b) => k === b || k.startsWith(`${b} `));
-  const isChinese = (k) => startsWithAny(k.replace(/^(ون|وانت|پیکاپ)\s+/, ''), CHINESE_MAKES);
+  const bare = (k) => P.normalizeText(k).replace(/^(ون|وانت|پیکاپ)\s+/, '');
+  // the list in use: CHINESE_MAKES unless «تنظیمات ← پیگیری لید» has its own (setChineseMakes)
+  let chineseNow = CHINESE_MAKES;
+  const isChinese = (k) => startsWithAny(bare(k), chineseNow);
   const memo = new Map();
+  /** Use another list of Chinese makes (null or empty: the default). Returns the list in use. */
+  function setChineseMakes(list) {
+    const next = Array.isArray(list) && list.length ? Array.from(new Set(list.map((x) => P.normalizeText(String(x || '')).trim()).filter(Boolean))) : CHINESE_MAKES;
+    if (next.join('|') !== chineseNow.join('|')) { chineseNow = next; memo.clear(); }
+    return chineseNow;
+  }
+  /** Is a make name in Divar's catalog (src/car-models.js)? «ون جک» counts for «جک». */
+  function inCatalog(make) {
+    const m = P.normalizeText(String(make || '')).trim();
+    const models = root.NojaCarModels || (typeof require === 'function' ? require('./car-models') : []);
+    return !!m && models.some((x) => { const k = bare(x); return k === m || k.startsWith(`${m} `); });
+  }
   /** { origin: ایرانی | مونتاژ | وارداتی, body: سدان | شاسی‌بلند | هاچبک | وانت | ون, chinese } */
   function classOf(p) {
     const m = P.modelOf(p);
@@ -214,7 +229,7 @@
     return out;
   }
 
-  const api = { classOf, isChinese, fits, matchLead, uncovered, sendText, matchesPayload, readableUrl, shortLink, CHINESE_MAKES, CHINESE_UNSURE };
+  const api = { classOf, isChinese, setChineseMakes, inCatalog, chineseMakes: () => chineseNow.slice(), fits, matchLead, uncovered, sendText, matchesPayload, readableUrl, shortLink, CHINESE_MAKES, CHINESE_UNSURE };
   root.NojaLeadMatch = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

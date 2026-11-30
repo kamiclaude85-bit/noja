@@ -100,13 +100,14 @@ function requestJson(method, url, { headers = {}, body = null, timeout = 60000 }
 }
 
 class Cloud {
-  // ---------- «پیگیری لید»: the leads live on the host; the PC panel reads and writes them there ----------
+  // ---------- «پیگیری لید»: the leads live on the host only ----------
   /**
-   * A lead request to the online panel with the bot key: { status, json }. Throws «آفلاین» when the
-   * panel is not set up or cannot be reached (the PC panel then shows its last copy, read-only).
+   * The bot's own lead requests, with the bot key: GET leads/match-feed (no names or phones) and
+   * POST leads/matches. { status, json }. Throws (offline) when the panel is not set up or out of reach.
+   * Nothing a lead says is written to this PC's disk.
    */
   async leadCall(method, pathname, body) {
-    if (!this.enabled) { const e = new Error('پنل آنلاین وصل نیست؛ لیدها روی پنل آنلاین نگه داشته می‌شوند.'); e.offline = true; throw e; }
+    if (!this.enabled) { const e = new Error('پنل آنلاین وصل نیست.'); e.offline = true; throw e; }
     const url = `${this.cfg.url}api/${pathname.replace(/^\/+/, '')}`;
     const headers = { 'x-radyab-key': this.cfg.key };
     try {
@@ -116,24 +117,9 @@ class Cloud {
       }
       return await requestJson(method, url, { headers, body, timeout: 60000 });
     } catch (err) {
-      const e = new Error('پنل آنلاین در دسترس نیست (اینترنت یا هاست)؛ لیدها فعلاً فقط خواندنی‌اند.');
+      const e = new Error('پنل آنلاین در دسترس نیست (اینترنت یا هاست).');
       e.offline = true;
       throw e;
-    }
-  }
-
-  /** The leads, from the host; the copy in data/leads.json when it cannot be reached (offline: true). */
-  async leadsGet() {
-    const file = path.join(this.dataDir, 'leads.json');
-    const cached = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { return { leads: [], savedAt: null }; } };
-    try {
-      const r = await this.leadCall('GET', 'leads');
-      if (r.status !== 200 || !Array.isArray(r.json.leads)) throw Object.assign(new Error(r.json.error || `پاسخ پنل: ${r.status}`), { offline: true });
-      const keep = { ...r.json, savedAt: Date.now() };
-      try { fs.writeFileSync(`${file}.tmp`, JSON.stringify(keep)); fs.renameSync(`${file}.tmp`, file); } catch (_) { /* disk */ }
-      return { ...keep, offline: false };
-    } catch (e) {
-      return { ...cached(), offline: true, offlineWhy: e.message };
     }
   }
 

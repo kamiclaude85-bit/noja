@@ -475,6 +475,26 @@ const LEAD_FEED_WANT = ['models', 'exclude', 'priceMin', 'priceMax', 'yearMin', 
  * models, budget, years, mileage, gearbox, colour, body, origin, «بدون چینی», body condition, city).
  * Never the name, phone, Instagram, the request text or the notes.
  */
+/**
+ * The makes that count as Chinese for «بدون چینی», as set in «تنظیمات ← پیگیری لید»; null = the
+ * default list of src/leadmatch.js (the panels and the bot both use it from there).
+ */
+function lead_chinese(): ?array {
+    $v = kv_get('lead_chinese', null);
+    return is_array($v) && $v ? array_values($v) : null;
+}
+
+/** null or [] = back to the default list. Names are kept as typed (the JS side normalizes them). */
+function lead_chinese_set($list): void {
+    if (!is_array($list) || !$list) { kv_set('lead_chinese', null); return; }
+    $out = [];
+    foreach (array_slice($list, 0, 300) as $x) {
+        $x = trim(mb_substr(preg_replace('/[\x00-\x1f]/u', '', (string) $x) ?? '', 0, 40));
+        if ($x !== '' && !in_array($x, $out, true)) $out[] = $x;
+    }
+    kv_set('lead_chinese', $out ?: null);
+}
+
 function lead_match_feed(): array {
     $out = [];
     foreach (leads_all() as $l) {
@@ -639,12 +659,12 @@ function leads_route(string $path, string $method): void {
         $mt = lead_matches_all();
         foreach ($leads as &$l) if (isset($mt[$l['id']])) $l['matches'] = ['tokens' => $mt[$l['id']]['tokens'] ?? [], 'good' => $mt[$l['id']]['good'] ?? [], 'at' => $mt[$l['id']]['at'] ?? null];
         unset($l);
-        json_out(200, ['leads' => $leads, 'now' => now_ms(), 'seq' => (int) kv_get('seq', 0), 'sms' => lead_sms_public(), 'owner' => lead_owner(), 'work' => lead_work()]);
+        json_out(200, ['leads' => $leads, 'now' => now_ms(), 'seq' => (int) kv_get('seq', 0), 'sms' => lead_sms_public(), 'owner' => lead_owner(), 'work' => lead_work(), 'chinese' => lead_chinese()]);
     }
     // the bot only: what it needs to match each open buyer — no name, phone or Instagram (src/leadbot.js)
     if ($path === '/leads/match-feed' && $method === 'GET') {
         if (empty($_SERVER['HTTP_X_RADYAB_KEY'])) json_out(403, ['error' => 'فقط ربات']);
-        json_out(200, ['leads' => lead_match_feed(), 'now' => now_ms()]);
+        json_out(200, ['leads' => lead_match_feed(), 'now' => now_ms(), 'chinese' => lead_chinese()]);
     }
     // the bot only: the ads that fit each buyer (src/leadbot.js)
     if ($path === '/leads/matches' && $method === 'POST') {
@@ -653,11 +673,12 @@ function leads_route(string $path, string $method): void {
     }
     if ($path === '/leads' && $method === 'POST') json_out(200, ['lead' => lead_create(body_json(200000))]);
     if ($path === '/leads/import' && $method === 'POST') json_out(200, leads_import(body_json(20000000)));
-    if ($path === '/leads/settings' && $method === 'GET') json_out(200, ['sms' => lead_sms_public(), 'keys' => intake_keys_public(), 'work' => lead_work()]);
+    if ($path === '/leads/settings' && $method === 'GET') json_out(200, ['sms' => lead_sms_public(), 'keys' => intake_keys_public(), 'work' => lead_work(), 'chinese' => lead_chinese()]);
     if ($path === '/leads/settings' && $method === 'POST') {
         $b = body_json(20000);
         if (isset($b['work']) && is_array($b['work'])) { kv_set('lead_work', $b['work']); unset($b['work']); }
-        json_out(200, ['sms' => lead_sms_update($b), 'keys' => intake_keys_public(), 'work' => lead_work()]);
+        if (array_key_exists('chinese', $b)) { lead_chinese_set($b['chinese']); unset($b['chinese']); }
+        json_out(200, ['sms' => lead_sms_update($b), 'keys' => intake_keys_public(), 'work' => lead_work(), 'chinese' => lead_chinese()]);
     }
     if ($path === '/leads/keys' && $method === 'POST') { $b = body_json(5000); json_out(200, intake_key_create((string) ($b['name'] ?? ''))); }
     if (preg_match('#^/leads/keys/([a-f0-9]{8})$#', $path, $m) && $method === 'DELETE') { intake_key_delete($m[1]); json_out(200, ['ok' => true, 'keys' => intake_keys_public()]); }
