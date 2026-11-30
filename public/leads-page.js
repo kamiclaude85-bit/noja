@@ -489,9 +489,13 @@ function ldMatches(l) {
   return h('div', { class: 'ld-mt' },
     head(m.total, m.mode === 'budget' ? h('small', { class: 'muted' }, ' · بی‌مدل: از «خرید با بودجه»') : null),
     m.insufficient ? h('div', { class: 'ld-inc' }, icon('alert', 'sm'), h('span', null, h('b', null, 'بودجه ناکافی: '),
-      `قیمت معمول ${m.insufficient.label}${m.insufficient.year ? ` مدل ${L.fa(m.insufficient.year)}` : ''} حدود ${formatPrice(m.insufficient.price)} تومان است؛ بودجهٔ مشتری تا ${formatPrice(l.want.priceMax)}.`))
-      : (m.usual && !m.items.length ? h('div', { class: 'muted ld-usual' }, `الان آگهی فعالی در بودجه نیست؛ قیمت معمول ${m.usual.label}: ${formatPrice(m.usual.price)} تومان`) : null),
-    unc.length ? h('div', { class: 'notice soft ld-unc' }, icon('search', 'sm'), h('span', { class: 'grow' }, `«${unc.map((x) => x.label).join('، ')}» در هیچ جستجوی ذخیره‌شده‌ای نیست؛ آگهی‌هایش خوانده نمی‌شوند.`),
+      `قیمت معمول ${m.insufficient.label}${m.insufficient.year ? ` مدل ${L.fa(m.insufficient.year)}` : ''} حدود ${formatPrice(m.insufficient.price)} تومان است؛ بودجهٔ مشتری تا ${formatPrice(l.want.priceMax)}.`)) : null,
+    // «آگهی فعال نداریم»: the budget is fine (or there is no usual price), the market just has no ad now
+    m.noActive ? h('div', { class: 'notice soft ld-unc' }, icon('search', 'sm'),
+      h('span', { class: 'grow' }, h('b', null, 'آگهی فعال نداریم. '), m.usual ? `قیمت معمول ${m.usual.label}: ${formatPrice(m.usual.price)} تومان، در بودجه است.` : 'قیمت معمولی هم هنوز نداریم.'),
+      (l.want.models || []).length ? l.want.models.map((x) => h('button', { class: 'btn sm', type: 'button', onclick: () => ldMakeSearch(l, x) }, `ساخت جستجو: ${x.label}`))
+        : h('button', { class: 'btn sm', type: 'button', onclick: () => ldMakeSearch(l, null) }, 'ساخت جستجو با بودجه')) : null,
+    !m.noActive && unc.length ? h('div', { class: 'notice soft ld-unc' }, icon('search', 'sm'), h('span', { class: 'grow' }, `«${unc.map((x) => x.label).join('، ')}» در هیچ جستجوی ذخیره‌شده‌ای نیست؛ آگهی‌هایش خوانده نمی‌شوند.`),
       unc.map((x) => h('button', { class: 'btn sm', type: 'button', onclick: () => ldMakeSearch(l, x) }, 'ساخت جستجو برای این مدل'))) : null,
     m.items.length ? h('div', { class: 'ld-mrows' }, m.items.map((x) => {
       const p = x.post;
@@ -502,14 +506,17 @@ function ldMatches(l) {
           url ? h('a', { href: url, target: '_blank', rel: 'noopener', onclick: (e) => e.stopPropagation() }, p.title) : h('b', null, p.title),
           h('small', { class: 'muted' }, [p.year ? `مدل ${yearFa(p.year)}` : '', p.mileage != null ? `${fa(p.mileage)} کیلومتر` : '', p.color, P.placeOf(p.subtitle), p.seller === 'dealer' ? 'نمایشگاهی' : ''].filter(Boolean).join(' · '))),
         h('span', { class: 'ld-mrow-s' }, h('b', { class: 'num' }, formatPrice(p.price)), ldPct(x)));
-    })) : (!m.insufficient && !m.usual ? h('div', { class: 'muted' }, 'الان آگهی فعالی با این مشخصات نیست.') : null),
+    })) : null,
     m.items.length ? h('div', { class: 'ld-mt-a' }, send, m.total > m.items.length ? h('span', { class: 'muted' }, `${fa(m.items.length)} تا از ${fa(m.total)} آگهی، بهترین‌ها اول`) : null) : null);
 }
 
 /** «فرستادن برای مشتری»: a short text with the specs and links, to copy or send; then «گزینه فرستاده شد». */
 function ldSendDialog(l, items) {
   const tel = L.phoneKey(l.phone);
-  const text = h('textarea', { rows: 10, value: `سلام${l.name ? ` ${l.name}` : ''}، چند گزینه که با درخواستتان جور است:\n\n${globalThis.NojaLeadMatch.sendText(items)}\n\nکارگزین` });
+  const compose = (withLink) => `سلام${l.name ? ` ${l.name}` : ''}، چند گزینه که با درخواستتان جور است:\n\n${globalThis.NojaLeadMatch.sendText(items, { withLink })}\n\nکارگزین`;
+  const text = h('textarea', { rows: 12, value: compose(false) });
+  // off by default: the customer should not reach the seller directly; on: Divar's short link only
+  const linkBox = h('input', { type: 'checkbox', onchange: () => { text.value = compose(linkBox.checked); } });
   let noted = false;
   const note = async () => {
     if (noted) return;
@@ -521,6 +528,7 @@ function ldSendDialog(l, items) {
   const scrim = h('div', { class: 'scrim', onclick: closeOverlay });
   const box = h('div', { class: 'dialog ld-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'فرستادن برای مشتری' },
     h('h2', null, `فرستادن ${fa(items.length)} گزینه برای ${ldName(l)}`), text,
+    h('label', { class: 'check' }, linkBox, 'با لینک (فقط لینک کوتاه دیوار؛ آگهی سایت‌های دیگر بی‌لینک می‌ماند)'),
     h('p', { class: 'muted ld-help' }, 'با «کپی» یا «پیامک»، در یادداشت‌های لید «گزینه فرستاده شد» با همین آگهی‌ها ثبت می‌شود و لید به همین مرحله می‌رود.'),
     h('div', { class: 'dialog-actions' },
       h('button', { class: 'btn ghost', type: 'button', onclick: closeOverlay }, 'بستن'),
@@ -532,11 +540,12 @@ function ldSendDialog(l, items) {
 /** «ساخت جستجو برای این مدل»: a saved search with the lead's model, years, budget and city. */
 async function ldMakeSearch(l, model) {
   const w = l.want || {};
+  const label = model ? model.label : `بودجهٔ ${formatPrice(w.priceMin || 0)} تا ${formatPrice(w.priceMax || 0)}`;
   const cityName = (w.visitCity || l.city || '').split('،')[0].trim();
   const city = (CITIES.find(([, n]) => n === cityName) || ['tehran'])[0];
-  if (!confirm(`جستجوی «${model.label}» در ${CITY_NAME[city] || city} ساخته و ربات برایش فرستاده شود؟`)) return;
+  if (!confirm(`جستجوی «${label}» در ${CITY_NAME[city] || city} ساخته و ربات برایش فرستاده شود؟`)) return;
   try {
-    await startScan({ query: model.label.replace(/\s*\(.*\)$/, ''), city, yearMin: w.yearMin || null, yearMax: w.yearMax || null, priceMax: w.priceMax ? Math.round(w.priceMax * 1.1) : null, maxAds: 150 });
+    await startScan({ query: model ? model.label.replace(/\s*\(.*\)$/, '') : '', city, yearMin: w.yearMin || null, yearMax: w.yearMax || null, priceMin: model ? null : w.priceMin || null, priceMax: w.priceMax ? Math.round(w.priceMax * (model ? 1.1 : 1)) : null, maxAds: 150 });
   } catch (e) { toast(e.message, 'err'); }
 }
 
@@ -596,6 +605,7 @@ function ldAll() {
     trade: ['معاوضه', (l) => L.isOpen(l) && l.type === 'trade'], inc: ['نیازسنجی ناقص', (l) => L.isOpen(l) && l.incomplete && l.incomplete.length],
     urgent: ['فوری', (l) => L.isOpen(l) && l.urgent], sms: ['فقط پیامک', (l) => L.isOpen(l) && l.smsOnly],
     poor: ['بودجه ناکافی', (l) => L.isOpen(l) && !!(ldMatchOf(l) || {}).insufficient],
+    noads: ['آگهی فعال نداریم', (l) => L.isOpen(l) && !!(ldMatchOf(l) || {}).noActive],
     deal: ['معامله شد', (l) => ['deal', 'sold'].includes(l.stage)], lost: ['منصرف', (l) => l.stage === 'lost'],
   };
   if (!F[LD.filter]) LD.filter = 'open';
@@ -613,7 +623,7 @@ function ldAll() {
     list.length ? h('div', { class: 'ld-rows' }, list.map((l) => h('button', { type: 'button', class: 'ld-row card', onclick: () => ldDrawer(l.id) },
       h('span', { class: 'ld-av' }, ldIni(l)),
       h('span', { class: 'ld-row-m' }, h('b', null, ldName(l), l.urgent ? h('span', { class: 'ld-dot' }) : null), h('span', { class: 'muted' }, LP.wantLine(l.want) || (l.own && l.own.model ? `ماشین خودش: ${l.own.model}` : '') || (l.request || '').slice(0, 70))),
-      h('span', { class: 'ld-row-s' }, L.isOpen(l) && (ldMatchOf(l) || {}).insufficient ? ldChip('بودجه ناکافی', 'warn') : null, l.matches && l.matches.tokens && l.matches.tokens.length ? ldChip(`${fa(l.matches.tokens.length)} آگهی جور`, 'done') : null, ldChip(L.TYPES[l.type] || 'خریدار', `t-${l.type || 'buyer'}`), stage(l), nxt(l)))))
+      h('span', { class: 'ld-row-s' }, L.isOpen(l) && (ldMatchOf(l) || {}).insufficient ? ldChip('بودجه ناکافی', 'warn') : null, L.isOpen(l) && (ldMatchOf(l) || {}).noActive ? ldChip('آگهی فعال نداریم') : null, l.matches && l.matches.tokens && l.matches.tokens.length ? ldChip(`${fa(l.matches.tokens.length)} آگهی جور`, 'done') : null, ldChip(L.TYPES[l.type] || 'خریدار', `t-${l.type || 'buyer'}`), stage(l), nxt(l)))))
       : h('div', { class: 'empty' }, icon('user'), h('b', null, 'لیدی اینجا نیست'), LD.data.leads.length ? '' : 'از «ورود از اکسل» یا «لید تازه» شروع کن.'),
     total > list.length ? h('button', { class: 'btn ld-more', type: 'button', onclick: () => { LD.limit += 80; ldDrawBody(); } }, `${fa(total - list.length)} لید دیگر`) : null);
 }

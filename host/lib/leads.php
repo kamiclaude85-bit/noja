@@ -468,6 +468,27 @@ function lead_sms_na(array $rec, int $attempt): array {
 }
 
 // ---------- the ads that fit each buyer (sent by the bot: src/leadbot.js) ----------
+const LEAD_FEED_WANT = ['models', 'exclude', 'priceMin', 'priceMax', 'yearMin', 'yearMax', 'kmMax', 'gearbox', 'colors', 'body', 'noBody', 'origin', 'noChinese', 'bodyCond', 'visitCity'];
+
+/**
+ * What the bot gets to match the open buyers: id, type and the wanted car only (models, excluded
+ * models, budget, years, mileage, gearbox, colour, body, origin, «بدون چینی», body condition, city).
+ * Never the name, phone, Instagram, the request text or the notes.
+ */
+function lead_match_feed(): array {
+    $out = [];
+    foreach (leads_all() as $l) {
+        if (!is_array($l['want'] ?? null) || in_array($l['stage'] ?? 'new', ['deal', 'sold', 'lost'], true) || !in_array($l['type'] ?? 'buyer', ['buyer', 'trade'], true)) continue;
+        $w = [];
+        foreach (LEAD_FEED_WANT as $k) if (array_key_exists($k, $l['want'])) $w[$k] = $l['want'][$k];
+        foreach (['models', 'exclude'] as $k) if (isset($w[$k]) && is_array($w[$k])) {
+            $w[$k] = array_values(array_map(function ($m) { return ['label' => (string) ($m['label'] ?? ''), 'keys' => array_values((array) ($m['keys'] ?? []))]; }, array_filter($w[$k], 'is_array')));
+        }
+        if (empty($w['visitCity']) && !empty($l['city'])) $w['visitCity'] = (string) $l['city'];
+        $out[] = ['id' => $l['id'], 'type' => $l['type'] ?? 'buyer', 'want' => $w];
+    }
+    return $out;
+}
 function lead_matches_table(): void {
     static $done = false;
     if ($done) return;
@@ -619,6 +640,11 @@ function leads_route(string $path, string $method): void {
         foreach ($leads as &$l) if (isset($mt[$l['id']])) $l['matches'] = ['tokens' => $mt[$l['id']]['tokens'] ?? [], 'good' => $mt[$l['id']]['good'] ?? [], 'at' => $mt[$l['id']]['at'] ?? null];
         unset($l);
         json_out(200, ['leads' => $leads, 'now' => now_ms(), 'seq' => (int) kv_get('seq', 0), 'sms' => lead_sms_public(), 'owner' => lead_owner(), 'work' => lead_work()]);
+    }
+    // the bot only: what it needs to match each open buyer — no name, phone or Instagram (src/leadbot.js)
+    if ($path === '/leads/match-feed' && $method === 'GET') {
+        if (empty($_SERVER['HTTP_X_RADYAB_KEY'])) json_out(403, ['error' => 'فقط ربات']);
+        json_out(200, ['leads' => lead_match_feed(), 'now' => now_ms()]);
     }
     // the bot only: the ads that fit each buyer (src/leadbot.js)
     if ($path === '/leads/matches' && $method === 'POST') {

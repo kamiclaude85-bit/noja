@@ -19,12 +19,22 @@
   const IRAN_MAKES = ['پژو', 'سمند', 'دنا', 'رانا', 'پراید', 'تیبا', 'ساینا', 'کوییک', 'شاهین', 'سایپا', 'زامیاد', 'تارا', 'آریسان', 'وانت آریسان', 'پیکان', 'ری را', 'ایران خودرو', 'ریسپکت', 'نیسان آبی']
     .map((x) => P.normalizeText(x));
   const ASSEMBLED_MAKES = ['فونیکس', 'ام وی ام', 'جک', 'کی ام سی', 'بسترن', 'هایما', 'دیگنیتی', 'فیدلیتی', 'لاماری', 'آریو'].map((x) => P.normalizeText(x));
-  // Chinese makes, for «بدون چینی» (made in China or assembled here from a Chinese car)
-  const CHINESE_MAKES = ['چری', 'فونیکس', 'ام وی ام', 'جک', 'کی ام سی', 'بسترن', 'هایما', 'دیگنیتی', 'فیدلیتی', 'لاماری', 'آریو', 'جیلی', 'چانگان', 'بایک',
-    'برلیانس', 'لیفان', 'هاوال', 'گریت وال', 'بی وای دی', 'دانگ فنگ', 'جی ای سی', 'گک', 'ام جی', 'تیگارد', 'دایون', 'اکستریم', 'ریگان', 'هن تنگ', 'سوئیست',
-    'کاپرا', 'شوال', 'لوکانو', 'نتا', 'زوتی', 'بورگوارد', 'جتور', 'ونوسیا', 'وویا', 'لیپ موتور', 'آواتار', 'ایکس پنگ', 'اوشان', 'بیسو', 'دامای', 'بستیون',
-    'هونگچی', 'رووی', 'اس دبلیو ام', 'فوتون', 'جی ام سی', 'سینوگلد', 'آرتابان', 'مکث موتور', 'تیسان', 'لونا', 'مارس', 'اینرودز', 'کی جی'].map((x) => P.normalizeText(x));
+  // For «بدون چینی»: makes from China, and Iranian names on a Chinese base (made here from a Chinese
+  // car: KMC = JAC/Kaiyi, فونیکس/ام وی ام = Chery, دیگنیتی/فیدلیتی = Brilliance/Changan, …).
+  // Names as in Divar's catalog (src/car-models.js); «ون …», «وانت …», «پیکاپ …» are read without that word.
+  const CHINESE_MAKES = [
+    // made in China
+    'چری', 'جیلی', 'چانگان', 'چانگهه', 'بایک', 'برلیانس', 'لیفان', 'هاوال', 'گریت وال', 'بی وای دی', 'دانگ فنگ', 'جی ای سی', 'گک', 'ام جی',
+    'بسترن', 'بستیون', 'هایما', 'دایون', 'ریگان', 'هن تنگ', 'سوئیست', 'لوکانو', 'نتا', 'زوتی', 'بورگوارد', 'جتور', 'ونوسیا', 'وویا', 'لیپ موتور',
+    'آواتار', 'آی ام', 'ایکس پنگ', 'اوشان', 'بیسو', 'دامای', 'هونگچی', 'رووی', 'اس دبلیو ام', 'اسکای ول', 'فوتون', 'جی ام سی', 'سینوگلد', 'لونا',
+    'اینرودز', 'ایرس', 'ارس', 'بی ای دبلیو', 'جوی لانگ', 'دییر', 'ریچ', 'گینگ لینگ', 'فاو', 'مکسوس', 'نامی', 'هافی لوبو', 'هیوسو', 'زد ایکس اتو',
+    // Iranian names on a Chinese base
+    'کی ام سی', 'فونیکس', 'ام وی ام', 'جک', 'دیگنیتی', 'فیدلیتی', 'لاماری', 'آریو', 'شوال', 'اکستریم', 'مکث موتور', 'فردا', 'وی جی وی',
+  ].map((x) => P.normalizeText(x));
+  // not sure (left out until confirmed): Persian names whose base is unclear; لوکسژن is Taiwanese
+  const CHINESE_UNSURE = ['آرتابان', 'اونترا', 'اینوی', 'بی ای سی', 'تیگارد', 'تیسان', 'راین', 'سیناد', 'کاپرا', 'لاماکو', 'مارس', 'ریسپکت', 'ری را'];
   const startsWithAny = (k, list) => list.some((b) => k === b || k.startsWith(`${b} `));
+  const isChinese = (k) => startsWithAny(k.replace(/^(ون|وانت|پیکاپ)\s+/, ''), CHINESE_MAKES);
   const memo = new Map();
   /** { origin: ایرانی | مونتاژ | وارداتی, body: سدان | شاسی‌بلند | هاچبک | وانت | ون, chinese } */
   function classOf(p) {
@@ -44,7 +54,7 @@
           : /تیگو|(^| )x(22|33|55|60|70|5|7)( |$)|ix ?35|ix ?55|توسان|سانتافه|اسپورتیج|سورنتو|(^| )fx( |$)|جک s5|h30|کراس|cs ?35|cs ?55|راوفور|پاترول|لندکروزر|پرادو|bx ?\d|هاوال|t77|t99|ایگل|(^| )t8( |$)|جک j4|سمند x7|کاپرا|مونجارو|کوراندو|رکستون|تیوولی|پالیسید|کونا|cx ?\d|qx|q5|q7|گرند ویتارا|جیمنی|کیکس|قشقایی|ایکس تریل|مورانو|تاهو|شاسی/.test(name) ? 'شاسی‌بلند'
             : /(^| )206( |$)|207|i20|i10|تیبا 2|کوییک|پراید 111|پراید 141|هاچبک|ساندرو|ریو|پیکانتو|ام جی 3|315 هاچ|گلف|پولو|یاریس/.test(name) ? 'هاچبک'
               : 'سدان';
-    c = { origin, body, chinese: startsWithAny(k, CHINESE_MAKES) };
+    c = { origin, body, chinese: isChinese(k) };
     if (memo.size > 20000) memo.clear();
     memo.set(ck, c);
     return c;
@@ -58,6 +68,7 @@
   const norm = (s) => P.normalizeText(String(s || '')).replace(/\s+/g, '');
 
   const keysOf = (list) => new Set((list || []).flatMap((m) => m.keys || []));
+  const CITY_NAMES = ['تهران', 'کرج', 'مشهد', 'اصفهان', 'شیراز', 'تبریز', 'اهواز', 'قم', 'رشت', 'کرمانشاه', 'ارومیه', 'کرمان', 'یزد', 'همدان', 'قزوین', 'اراک', 'ساری', 'گرگان', 'زنجان', 'اردبیل', 'بندرعباس', 'زاهدان'];
 
   /** Does an ad meet the lead's conditions (all but model and price)? */
   function fits(p, w) {
@@ -92,9 +103,11 @@
   /**
    * The ads for one lead.
    * posts: market posts (deals.marketPost), deals: computeDeals(posts) Map, opts: { now, life, guide, limit }.
-   * Returns { mode: models | budget, items: [{ token, post, deal, pct, zone, good }], total, good, insufficient, usual } or null.
+   * Returns { mode: models | budget, items: [{ token, post, deal, pct, zone, good }], total, good, insufficient, noActive, usual } or null.
    *   pct: price against the usual price (−0.07 = 7% under); good: «عالی» or «خوب» and not «با احتیاط».
-   *   insufficient: no active ad in the budget and no usual price in it either (usual: the model's lowest usual price).
+   *   When no active ad fits, one of two labels:
+   *     insufficient («بودجه ناکافی»): the model's usual price (deals.js) in the lead's years is above the budget;
+   *     noActive («آگهی فعال نداریم»): the usual price is within the budget, or there is none — the market has no ad now.
    */
   function matchLead(lead, posts, deals, { now = Date.now(), life = null, guide = null, limit = 10 } = {}) {
     const w = lead && lead.want;
@@ -115,6 +128,9 @@
       cand = D.budgetPicks(active, deals, { min, max, kmMax: w.kmMax || null }).picks.map((x) => x.post);
     }
     cand = cand.filter((p) => !D.isInstallment(p) && !D.isBuyAd(p) && fits(p, w));
+    // the city of the visit, when it is a city (not a province): ads of other cities are left out (unknown place stays)
+    const cities = String(w.visitCity || '').split(/[،,]/).map((x) => x.trim()).filter((x) => CITY_NAMES.includes(x));
+    if (cities.length) cand = cand.filter((p) => { const c = P.placeOf(p.subtitle).split('،')[0].trim(); return !c || cities.includes(c); });
     const items = cand.map((p) => {
       const d = deals.get(p.token) || null;
       const pct = d && d.expected ? (p.price - d.expected) / d.expected : null;
@@ -137,7 +153,8 @@
         if (!items.length && lo.market > max) insufficient = usual;
       }
     }
-    return { mode, items: items.slice(0, limit), total: items.length, good: items.filter((x) => x.good), insufficient, usual };
+    const noActive = !items.length && !insufficient;
+    return { mode, items: items.slice(0, limit), total: items.length, good: items.filter((x) => x.good), insufficient, noActive, usual };
   }
 
   /** The models of a lead that no saved search covers (from the ads each search has read). */
@@ -150,14 +167,34 @@
   /** A link as people read it (Divar's Persian slugs unescaped: shorter in an SMS too). */
   const readableUrl = (u) => { try { return decodeURI(u || ''); } catch (_) { return u || ''; } };
 
-  /** A short text for the customer: each ad with its specs, price, how it stands, and its link. */
-  function sendText(items, { fa = (s) => String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]) } = {}) {
+  /** The short link of a Divar ad: divar.ir/v/<token> (Divar opens the ad from its token alone). Other sites: none. */
+  function shortLink(p) {
+    if (!p || !/^[A-Za-z0-9_-]{4,32}$/.test(p.token || '') || (p.source && p.source !== 'divar') || !/(^|[./])divar\.ir\//.test(String(p.url || 'divar.ir/'))) return '';
+    return `https://divar.ir/v/${p.token}`;
+  }
+
+  /**
+   * A short text for the customer, one ad a few lines: model and trim, year, mileage, body, price,
+   * neighbourhood and how the price stands. No link unless withLink — the customer should not go to
+   * the seller directly; with it, only Divar's short link (divar.ir/v/<token>), nothing for other sites.
+   */
+  function sendText(items, { withLink = false, fa = (s) => String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]) } = {}) {
     const price = (v) => (v >= 1e9 ? `${fa(+(v / 1e9).toFixed(3))} میلیارد`.replace('.', '٫') : `${fa(Math.round(v / 1e6))} میلیون`);
     return items.map((x, i) => {
       const p = x.post;
-      const bits = [p.year ? `مدل ${fa(p.year)}` : '', p.mileage != null ? `${fa(Math.round(p.mileage / 1000))} هزار کیلومتر` : '', p.color || '', p.gearbox || ''].filter(Boolean).join('، ');
+      const m = P.modelOf(p);
+      const name = [m.label, m.trim].filter(Boolean).join(' ') || p.title;
+      const bc = P.bodyCondition(p);
+      // «بدنه سالم» → «بدنه: سالم»
+      const body = (bc.level && P.BODY_LEVELS[bc.level] ? P.BODY_LEVELS[bc.level].label : (p.body || '')).replace(/^بدنه\s+/, '');
+      // «تهران، صادقیه» → the neighbourhood; only a city → the city
+      const place = P.placeOf(p.subtitle).split('،').map((s) => s.trim()).filter(Boolean);
+      const where = place.length > 1 ? `محله: ${place.slice(1).join('، ')}` : place[0] ? `شهر: ${place[0]}` : '';
+      const km = p.mileage == null ? '' : p.mileage < 1000 ? 'صفر کیلومتر' : `${fa(Math.round(p.mileage / 1000))} هزار کیلومتر`;
+      const specs = [p.year ? `مدل ${fa(p.year)}` : '', km, body ? `بدنه: ${body}` : ''].filter(Boolean).join('، ');
       const vs = x.pct == null ? '' : x.pct < -0.005 ? ` (${fa(Math.round(-x.pct * 100))}٪ زیر قیمت معمول)` : x.pct > 0.005 ? ` (${fa(Math.round(x.pct * 100))}٪ بالاتر از قیمت معمول)` : ' (هم‌قیمت بازار)';
-      return `${fa(i + 1)}. ${p.title}${bits ? ` — ${bits}` : ''}\nقیمت: ${price(p.price)} تومان${vs}\n${readableUrl(p.url)}`.trim();
+      const link = withLink ? shortLink(p) : '';
+      return [`${fa(i + 1)}. ${name}`, specs, `قیمت: ${price(p.price)} تومان${vs}`, where, link].filter(Boolean).join('\n');
     }).join('\n\n');
   }
 
@@ -177,7 +214,7 @@
     return out;
   }
 
-  const api = { classOf, fits, matchLead, uncovered, sendText, matchesPayload, readableUrl, CHINESE_MAKES };
+  const api = { classOf, isChinese, fits, matchLead, uncovered, sendText, matchesPayload, readableUrl, shortLink, CHINESE_MAKES, CHINESE_UNSURE };
   root.NojaLeadMatch = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -78,9 +78,37 @@ test('«بودجه ناکافی»: no active ad in the budget and the usual pric
   const m = M.matchLead(lead({ models: M206, priceMax: 300e6, yearMin: 1397 }), posts, deals, { now: NOW, life: LIFE });
   assert.equal(m.items.length, 0);
   assert.ok(m.insufficient, 'labelled');
+  assert.equal(m.noActive, false, 'only one of the two labels');
   assert.ok(m.insufficient.price > 650e6 && m.insufficient.price < 800e6, 'with the usual price of the model next to it');
   const ok = M.matchLead(lead({ models: M206, priceMax: 760e6 }), posts, deals, { now: NOW, life: LIFE });
   assert.equal(ok.insufficient, null);
+  assert.equal(ok.noActive, false, 'there are ads: no label');
+});
+
+test('«آگهی فعال نداریم»: the usual price is within the budget, or there is none, but no active ad fits', () => {
+  const { posts, deals } = setup();
+  // the budget covers the usual price; only no ad of this colour is on the market now
+  const inBudget = M.matchLead(lead({ models: M206, priceMax: 900e6, yearMin: 1397, colors: ['زرد'] }), posts, deals, { now: NOW, life: LIFE });
+  assert.equal(inBudget.items.length, 0);
+  assert.equal(inBudget.insufficient, null);
+  assert.equal(inBudget.noActive, true);
+  assert.ok(inBudget.usual && inBudget.usual.price <= 900e6, 'the usual price, within the budget');
+  // a model never seen: no usual price at all
+  const unseen = M.matchLead(lead({ models: [{ label: 'هایما s7', keys: ['هایما s7'] }], priceMax: 2e9 }), posts, deals, { now: NOW, life: LIFE });
+  assert.deepEqual([unseen.items.length, unseen.insufficient, unseen.noActive, unseen.usual], [0, null, true, null]);
+  // no model, a budget nothing fits
+  const budget = M.matchLead(lead({ priceMax: 100e6 }), posts, deals, { now: NOW, life: LIFE });
+  assert.deepEqual([budget.mode, budget.noActive, budget.insufficient], ['budget', true, null]);
+});
+
+test('the city of the visit: ads of other cities are left out (an ad with no place stays)', () => {
+  const { posts } = setup();
+  const more = posts.concat([car(700, { token: 'inMashhad', subtitle: 'مشهد، احمدآباد' }), car(700, { token: 'inTehran', subtitle: 'تهران، صادقیه' })]);
+  const deals = D.computeDeals(more, { now: NOW, life: LIFE });
+  const get = (city) => M.matchLead(lead({ models: M206, priceMax: 9e8, visitCity: city }), more, deals, { now: NOW, life: LIFE, limit: 50 }).items.map((x) => x.token);
+  assert.ok(get('مشهد').includes('inMashhad'));
+  assert.ok(!get('مشهد').includes('inTehran'));
+  assert.ok(get('هرمزگان، فارس').includes('inTehran'), 'a province is not a city: no filter');
 });
 
 test('what the bot sends: matched and good ads with when each was first seen; the text for the customer', () => {
@@ -92,15 +120,40 @@ test('what the bot sends: matched and good ads with when each was first seen; th
   assert.equal(g.f, NOW - 3600e3);
   assert.ok(!pay.L00000000000001.tokens.includes('oldAd'));
   const m = M.matchLead(leads[0], posts, deals, { now: NOW, life: LIFE });
-  const text = M.sendText(m.items.slice(0, 2));
-  assert.match(text, /divar\.ir\/v\/x\/cheapNew/);
-  assert.match(text, /زیر قیمت معمول/);
-  assert.match(text, /^۱\. /);
+  // the text for the customer: no link by default (the customer should not reach the seller directly)
+  const top = m.items.slice(0, 2).map((x) => ({ ...x, post: { ...x.post, subtitle: 'تهران، صادقیه', body: 'دو لکه رنگ شدگی' } }));
+  const text = M.sendText(top);
+  assert.ok(!/http|divar/.test(text), 'no link at all');
+  assert.match(text, /^۱\. پژو 206 تیپ ۲\n/, 'model and trim');
+  assert.match(text, /مدل ۱۳۹۷، ۱۰۰ هزار کیلومتر، بدنه: رنگ‌شدگی ۱ تا ۲ قطعه/);
+  assert.match(text, /قیمت: ۶۴۰ میلیون تومان \([۰-۹]+٪ زیر قیمت معمول\)/);
+  assert.match(text, /محله: صادقیه/);
+  // «با لینک»: Divar's short link with the token only; an ad of another site gets none
+  const withLink = M.sendText([top[0], { ...top[1], post: { ...top[1].post, source: 'bama', url: 'https://bama.ir/car/detail-x' } }], { withLink: true });
+  assert.match(withLink, /\nhttps:\/\/divar\.ir\/v\/cheapNew(\n|$)/);
+  assert.equal((withLink.match(/https?:/g) || []).length, 1);
+  assert.equal(M.shortLink({ token: 'waNAYtcj', url: 'https://divar.ir/v/%D8%AF/waNAYtcj' }), 'https://divar.ir/v/waNAYtcj');
+  assert.equal(M.shortLink({ token: 'abc', url: 'https://divar.ir/v/x/abc' }), '', 'not a token');
   // the models no saved search covers
   assert.deepEqual(M.uncovered(lead({ models: [...M206, { label: 'دنا', keys: ['دنا'] }] }), new Set(['پژو 206'])).map((x) => x.label), ['دنا']);
   // the class of a car: shared with the panel's «ساخت» filter
   assert.equal(M.classOf({ brand: 'چری تیگو 5', year: 1398 }).chinese, true);
   assert.equal(M.classOf({ brand: 'پژو 206 تیپ ۲', year: 1397 }).origin, 'ایرانی');
+});
+
+test('«بدون چینی»: Chinese makes and Iranian names on a Chinese base', () => {
+  const P = require('../src/parser');
+  const chinese = (name) => M.isChinese(P.modelOf({ brand: name }).key);
+  for (const name of ['کی ام سی j7', 'کی ام سی t8', 'فونیکس آریزو 6 پرو', 'فونیکس fx', 'دیگنیتی پرایم', 'فیدلیتی پرایم', 'هایما s7', 'ام وی ام x22', 'جک s5',
+    'لاماری اکو', 'شوال 6 هیبرید', 'آریو اتوماتیک 1600cc', 'مکث موتور تیارا', 'وی جی وی یو 75', 'ون جک', 'پیکاپ ریچ دوکابین', 'ام جی 6', 'بسترن b30']) {
+    assert.equal(chinese(name), true, name);
+  }
+  for (const name of ['پژو 206', 'دنا', 'شاهین', 'تارا', 'کیا سراتو', 'تویوتا کمری', 'کی جی موبیلیتی رکستون', 'لوکسژن u6', 'ون تویوتا']) {
+    assert.equal(chinese(name), false, name);
+  }
+  // every make of Divar's catalog that the list names is really in the catalog (no typo leaves one out)
+  const catalog = require('../src/car-models').map((x) => P.normalizeText(x).replace(/^(ون|وانت|پیکاپ)\s+/, ''));
+  for (const make of M.CHINESE_MAKES) assert.ok(catalog.some((k) => k === make || k.startsWith(`${make} `)), `${make} is in car-models.js`);
 });
 
 test('working hours, health and reports', () => {

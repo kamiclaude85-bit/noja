@@ -588,6 +588,19 @@ async function main() {
       m = await (await send({ [buyer.id]: { tokens: ['adNew1', 'adNew2'], good: [{ t: 'adNew1', f: Date.now() }, { t: 'adNew2', f: Date.now() }] } })).json();
       assert.equal(m.urgent, 0, 'the same ads do not make it «فوری» again');
       // the real bot round (src/leadbot.js) against this host: reads the leads, sends the matches
+      // what the bot reads: only the fields needed to match — never a name, phone or Instagram
+      assert.equal((await fetch(`${BASE}api/leads/match-feed`, { headers: { cookie } })).status, 403, 'the bot only');
+      const feed = await (await fetch(`${BASE}api/leads/match-feed`, { headers: { 'x-radyab-key': key } })).json();
+      assert.ok(feed.leads.length >= 1);
+      const raw = JSON.stringify(feed);
+      for (const l of (await api('/api/leads')).leads) {
+        for (const v of [l.name, l.phone, l.instagram, l.request].filter((x) => x && String(x).length > 2)) assert.ok(!raw.includes(String(v)), `the feed has no «${v}»`);
+      }
+      for (const l of feed.leads) {
+        assert.deepEqual(Object.keys(l).sort(), ['id', 'type', 'want']);
+        assert.ok(['buyer', 'trade'].includes(l.type), 'only buyers and trades');
+        for (const k of Object.keys(l.want)) assert.ok(['models', 'exclude', 'priceMin', 'priceMax', 'yearMin', 'yearMax', 'kmMax', 'gearbox', 'colors', 'body', 'noBody', 'origin', 'noChinese', 'bodyCond', 'visitCity'].includes(k), k);
+      }
       const { leadMatchTick } = require('../src/leadbot');
       const tick = await leadMatchTick({ cloud, store });
       assert.ok(tick.sent >= 1, JSON.stringify(tick));

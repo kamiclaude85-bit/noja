@@ -12,12 +12,17 @@ const M = require('./leadmatch');
 
 const EVERY = 10 * 60 * 1000;
 
-/** One round: read the leads, match them with the ads read so far, send the matches. */
+/**
+ * One round: read what is needed to match the open buyers (GET /api/leads/match-feed: id, type and the
+ * wanted car — never a name, phone or Instagram; nothing is kept on disk), match them with the ads
+ * read so far, send the matches.
+ */
 async function leadMatchTick({ cloud, store, now = Date.now(), log = () => {} }) {
   if (!cloud || !cloud.enabled) return { skipped: 'no-cloud' };
-  const got = await cloud.leadsGet();
-  if (got.offline) return { skipped: 'offline' };
-  const leads = (got.leads || []).filter((l) => l && l.want && l.type !== 'seller' && l.type !== 'partner');
+  let got;
+  try { got = await cloud.leadCall('GET', 'leads/match-feed'); } catch (e) { return { skipped: 'offline' }; }
+  if (got.status !== 200 || !Array.isArray(got.json.leads)) { log(`lead feed: ${got.status}`); return { error: got.status }; }
+  const leads = got.json.leads.filter((l) => l && l.want && l.type !== 'seller' && l.type !== 'partner');
   if (!leads.length) return { sent: 0 };
   const posts = Object.values(store.db.ads).filter((r) => r.post).map((r) => D.marketPost(r, CRM.ACTIVE_STAGES));
   const bp = store.db.searches.__bama_prices;
