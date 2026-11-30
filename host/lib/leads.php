@@ -467,6 +467,140 @@ function lead_sms_na(array $rec, int $attempt): array {
     return $rec;
 }
 
+// ---------- the ads that fit each buyer (sent by the bot: src/leadbot.js) ----------
+function lead_matches_table(): void {
+    static $done = false;
+    if ($done) return;
+    $sqlite = RADYAB_DB_DRIVER === 'sqlite';
+    $text = $sqlite ? 'TEXT' : 'LONGTEXT';
+    $engine = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+    db()->exec("CREATE TABLE IF NOT EXISTS radyab_lead_matches (id VARCHAR(32) PRIMARY KEY, data $text NOT NULL, at BIGINT NOT NULL DEFAULT 0)$engine");
+    $done = true;
+}
+
+/** id → { tokens, at, since, seen } */
+function lead_matches_all(): array {
+    lead_matches_table();
+    $out = [];
+    foreach (db()->query('SELECT id, data FROM radyab_lead_matches')->fetchAll() as $r) $out[$r['id']] = jdec($r['data']) ?: [];
+    return $out;
+}
+
+/**
+ * The bot's matches: { at, matches: { leadId: { tokens: [...], good: [{ t, f }] } } }.
+ * They live apart from the lead (no new version of the lead every 10 minutes). The first time a
+ * lead is seen only its good ads are noted; later a good ad first seen after that makes the lead
+ * «فوری · N آگهی تازه جور شد» — once per ad.
+ */
+function lead_matches_save(array $b): array {
+    lead_matches_table();
+    $in = is_array($b['matches'] ?? null) ? $b['matches'] : [];
+    $now = now_ms();
+    $all = lead_matches_all();
+    $urgent = 0;
+    $tok = function ($t) { return is_string($t) && preg_match('/^[A-Za-z0-9_-]{4,32}$/', $t); };
+    foreach (array_slice($in, 0, 2000, true) as $id => $m) {
+        $id = (string) $id;
+        if (!preg_match('/^L[a-f0-9]{14}$/', $id) || !is_array($m)) continue;
+        $tokens = array_values(array_filter(array_slice((array) ($m['tokens'] ?? []), 0, 60), $tok));
+        $good = [];
+        foreach (array_slice((array) ($m['good'] ?? []), 0, 60) as $g) if (is_array($g) && $tok($g['t'] ?? null)) $good[] = ['t' => $g['t'], 'f' => (int) ($g['f'] ?? 0)];
+        $prev = $all[$id] ?? null;
+        $data = ['tokens' => $tokens, 'good' => array_column($good, 't'), 'at' => $now];
+        $fresh = [];
+        if ($prev === null) {
+            $data['since'] = $now;
+            $data['seen'] = array_column($good, 't');
+        } else {
+            $data['since'] = (int) ($prev['since'] ?? $now);
+            $seen = (array) ($prev['seen'] ?? []);
+            foreach ($good as $g) if ($g['f'] > $data['since'] && !in_array($g['t'], $seen, true)) $fresh[] = $g['t'];
+            $data['seen'] = array_slice(array_values(array_unique(array_merge($seen, array_column($good, 't')))), -500);
+        }
+        db()->prepare('REPLACE INTO radyab_lead_matches (id, data, at) VALUES (?, ?, ?)')->execute([$id, jenc($data), $now]);
+        if ($fresh) {
+            $l = lead_load($id);
+            if (!$l || in_array($l['stage'] ?? 'new', ['deal', 'sold', 'lost'], true) || in_array($l['type'] ?? 'buyer', ['seller', 'partner'], true)) continue;
+            $why = fa_num(count($fresh)) . ' آگهی تازه جور شد';
+            try {
+                lead_patch($id, ['patch' => ['set' => ['urgent' => true, 'urgentWhy' => $why], 'notes' => [['id' => 'm' . rand_id(5), 'kind' => 'event', 'text' => $why . ' (با قیمت خوب)']]]]);
+                $urgent++;
+            } catch (CrmError $e) { /* the lead is gone */ }
+        }
+    }
+    return ['ok' => true, 'urgent' => $urgent];
+}
+
+// ---------- «۴ ساعت کاری بی‌تماس»: one message to the phone per lead ----------
+const LEAD_WORK_DEFAULT = ['days' => [6, 0, 1, 2, 3, 4], 'from' => 9, 'to' => 20]; // Saturday to Thursday (date('w'): 0 = Sunday)
+const LEAD_ALERT_HOURS = 4;
+
+function lead_work(): array {
+    $w = kv_get('lead_work', []);
+    $out = LEAD_WORK_DEFAULT;
+    if (is_array($w)) {
+        if (isset($w['days']) && is_array($w['days'])) $out['days'] = array_values(array_unique(array_filter(array_map('intval', $w['days']), function ($d) { return $d >= 0 && $d <= 6; })));
+        foreach (['from', 'to'] as $k) if (isset($w[$k]) && is_numeric($w[$k])) $out[$k] = max(0, min(24, (int) $w[$k]));
+    }
+    if ($out['to'] <= $out['from']) $out = LEAD_WORK_DEFAULT;
+    return $out;
+}
+
+/** Working time (ms) between two times, by the work days and hours (the same rule as src/leads.js workMs). */
+function lead_work_ms(int $from, int $to, ?array $w = null): int {
+    $w = $w ?? lead_work();
+    if ($to <= $from) return 0;
+    $tz = new DateTimeZone(date_default_timezone_get());
+    $d = (new DateTime('@' . intdiv($from, 1000)))->setTimezone($tz);
+    $d->setTime(0, 0, 0);
+    $total = 0;
+    for ($i = 0; $i < 120 && $d->getTimestamp() * 1000 < $to; $i++) {
+        if (in_array((int) $d->format('w'), $w['days'], true)) {
+            $a = (clone $d)->setTime($w['from'], 0, 0)->getTimestamp() * 1000;
+            $b = $w['to'] >= 24 ? (clone $d)->modify('+1 day')->getTimestamp() * 1000 : (clone $d)->setTime($w['to'], 0, 0)->getTimestamp() * 1000;
+            $s = max($a, $from);
+            $e = min($b, $to);
+            if ($e > $s) $total += $e - $s;
+        }
+        $d->modify('+1 day');
+    }
+    return $total;
+}
+
+/**
+ * A lead that came in by hand or by machine and has had no call for 4 working hours: one message
+ * to the phone (Bale/Telegram/SMS of «یادآوری روی گوشی»). Leads from an Excel import never (their
+ * file had one summary), nor leads older than 3 days (so the first run does not send a flood).
+ */
+function leads_alert_tick(bool $force = false): int {
+    $last = (int) kv_get('lead_alert_at', 0);
+    $now = now_ms();
+    if (!$force && $now - $last < 60000) return 0;
+    kv_set('lead_alert_at', $now);
+    leads_table();
+    $w = lead_work();
+    $n = 0;
+    foreach (leads_all() as $l) {
+        if (!empty($l['imported']) || !empty($l['alertedAt']) || ($l['type'] ?? '') === 'partner' || in_array($l['stage'] ?? 'new', ['deal', 'sold', 'lost'], true)) continue;
+        $c = (int) ($l['createdAt'] ?? 0);
+        if ($c < $now - 3 * 86400000) continue;
+        $called = false;
+        foreach ($l['notes'] ?? [] as $x) if (($x['kind'] ?? '') === 'call') { $called = true; break; }
+        if ($called || lead_work_ms($c, $now, $w) < LEAD_ALERT_HOURS * 3600000) continue;
+        notify_send('lead4h-' . $l['id'], '⏰ لید «' . (($l['name'] ?? '') ?: ($l['phone'] ?? '')) . '» از «' . ($l['source'] ?? '') . '» ' . fa_num(LEAD_ALERT_HOURS) . ' ساعت کاری است بی‌تماس مانده.'
+            . (!empty($l['phone']) ? "\nشماره: " . fa_digits((string) $l['phone']) : ''));
+        // marked even when no phone channel is set up: turning one on later sends no old alerts
+        for ($i = 0; $i < 3; $i++) {
+            $cur = lead_load($l['id']);
+            if (!$cur) break;
+            $cur['alertedAt'] = $now;
+            if (lead_update($cur, (int) $cur['version'])) break;
+        }
+        $n++;
+    }
+    return $n;
+}
+
 // ---------- routes ----------
 /** The session of the online panel, or the PC panel through its server (bot key). */
 function require_user_or_bot(): void {
@@ -479,12 +613,26 @@ function leads_route(string $path, string $method): void {
     require_user_or_bot();
     leads_table();
     if ($path === '/leads' && $method === 'GET') {
-        json_out(200, ['leads' => leads_all(), 'now' => now_ms(), 'seq' => (int) kv_get('seq', 0), 'sms' => lead_sms_public(), 'owner' => lead_owner()]);
+        leads_alert_tick(true); // the list is read about every 30 s while the page is open
+        $leads = leads_all();
+        $mt = lead_matches_all();
+        foreach ($leads as &$l) if (isset($mt[$l['id']])) $l['matches'] = ['tokens' => $mt[$l['id']]['tokens'] ?? [], 'good' => $mt[$l['id']]['good'] ?? [], 'at' => $mt[$l['id']]['at'] ?? null];
+        unset($l);
+        json_out(200, ['leads' => $leads, 'now' => now_ms(), 'seq' => (int) kv_get('seq', 0), 'sms' => lead_sms_public(), 'owner' => lead_owner(), 'work' => lead_work()]);
+    }
+    // the bot only: the ads that fit each buyer (src/leadbot.js)
+    if ($path === '/leads/matches' && $method === 'POST') {
+        if (empty($_SERVER['HTTP_X_RADYAB_KEY'])) json_out(403, ['error' => 'فقط ربات']);
+        json_out(200, lead_matches_save(body_json(5000000)));
     }
     if ($path === '/leads' && $method === 'POST') json_out(200, ['lead' => lead_create(body_json(200000))]);
     if ($path === '/leads/import' && $method === 'POST') json_out(200, leads_import(body_json(20000000)));
-    if ($path === '/leads/settings' && $method === 'GET') json_out(200, ['sms' => lead_sms_public(), 'keys' => intake_keys_public()]);
-    if ($path === '/leads/settings' && $method === 'POST') json_out(200, ['sms' => lead_sms_update(body_json(20000)), 'keys' => intake_keys_public()]);
+    if ($path === '/leads/settings' && $method === 'GET') json_out(200, ['sms' => lead_sms_public(), 'keys' => intake_keys_public(), 'work' => lead_work()]);
+    if ($path === '/leads/settings' && $method === 'POST') {
+        $b = body_json(20000);
+        if (isset($b['work']) && is_array($b['work'])) { kv_set('lead_work', $b['work']); unset($b['work']); }
+        json_out(200, ['sms' => lead_sms_update($b), 'keys' => intake_keys_public(), 'work' => lead_work()]);
+    }
     if ($path === '/leads/keys' && $method === 'POST') { $b = body_json(5000); json_out(200, intake_key_create((string) ($b['name'] ?? ''))); }
     if (preg_match('#^/leads/keys/([a-f0-9]{8})$#', $path, $m) && $method === 'DELETE') { intake_key_delete($m[1]); json_out(200, ['ok' => true, 'keys' => intake_keys_public()]); }
     if (preg_match('#^/leads/(L[a-f0-9]{14})$#', $path, $m)) {

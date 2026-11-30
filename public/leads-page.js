@@ -14,7 +14,7 @@ const LP = globalThis.NojaLeadParse;
 const LD = {
   data: { leads: [], offline: false }, loaded: false, skew: 0, plans: new Map(),
   tab: 'today', cur: null, q: '', filter: 'open', limit: 80, pick: {}, draft: {}, edit: {}, done: 0,
-  view: null, timer: null, busy: false, parsing: false,
+  view: null, timer: null, busy: false, parsing: false, sel: {}, repDays: 30,
 };
 try { const d = JSON.parse(localStorage.getItem('radyab.leadDraft') || '{}'); if (d && typeof d === 'object') LD.draft = d; } catch (_) { /* none */ }
 const ldKeepDraft = () => { try { localStorage.setItem('radyab.leadDraft', JSON.stringify(Object.fromEntries(Object.entries(LD.draft).filter(([, v]) => String(v || '').trim())))); } catch (_) { /* full */ } };
@@ -104,7 +104,7 @@ async function ldParseNew() {
 async function renderLeads(view, params) {
   LD.view = view;
   const t = params && params.get('tab');
-  if (t && ['today', 'all', 'partners', 'settings'].includes(t)) LD.tab = t;
+  if (t && ['today', 'all', 'partners', 'health', 'report', 'settings'].includes(t)) LD.tab = t;
   if (params && params.get('id')) LD.cur = params.get('id');
   if (!LD.loaded) view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'list' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' }))));
   await ldLoad();
@@ -131,7 +131,7 @@ function ldDraw() {
   const tab = (k, label, n) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(LD.tab === k), onclick: () => { LD.tab = k; ldDraw(); } }, label, n != null ? h('small', { class: 'num' }, fa(n)) : null);
   const ro = ldRO();
   const head = h('div', { class: 'ld-head' },
-    h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, tab('today', 'امروز', due.length), tab('all', 'همهٔ لیدها', LD.data.leads.filter((l) => l.type !== 'partner').length), tab('partners', 'همکارها', partners), tab('settings', 'تنظیمات')),
+    h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, tab('today', 'امروز', due.length), tab('all', 'همهٔ لیدها', LD.data.leads.filter((l) => l.type !== 'partner').length), tab('partners', 'همکارها', partners), tab('health', 'سلامت'), tab('report', 'گزارش'), tab('settings', 'تنظیمات')),
     h('div', { class: 'ld-tools' },
       h('label', { class: 'ld-search' }, icon('search', 'sm'), h('input', { type: 'search', placeholder: 'نام، شماره یا مدل', value: LD.q, 'aria-label': 'جستجوی لید', oninput: (e) => { LD.q = e.target.value; if (LD.tab !== 'all') LD.tab = 'all'; ldDrawBody(); } })),
       ro ? null : h('button', { class: 'btn sm', type: 'button', onclick: ldImportDialog }, icon('upload', 'sm'), 'ورود از اکسل'),
@@ -148,6 +148,8 @@ function ldDrawBody(due, wait) {
   if (!due) ({ due, wait } = L.queue(LD.data.leads, LD.plans, ldNow()));
   if (LD.tab === 'settings') return ldSettings(body);
   if (LD.tab === 'partners') return body.replaceChildren(ldPartners());
+  if (LD.tab === 'health') return body.replaceChildren(ldHealth());
+  if (LD.tab === 'report') return body.replaceChildren(ldReport());
   if (LD.tab === 'all' || LD.q.trim()) return body.replaceChildren(ldAll());
   body.replaceChildren(ldToday(due, wait));
 }
@@ -276,6 +278,7 @@ function ldCard(l) {
     LD.edit[l.id] && !ro ? ldEditForm(l) : null,
     h('div', { class: 'ld-need' }, ldWantBlock(l)),
     l.request ? h('blockquote', { class: 'ld-req' }, l.request) : null,
+    open ? ldMatches(l) : null,
     h('div', { class: 'ld-facts' }, cells.map(([k, v]) => h('div', null, h('span', null, k), h('b', null, v)))),
     l.type !== 'partner' && open ? ldStepper(l, false) : null,
     l.type === 'trade' && open ? ldStepper(l, true) : null,
@@ -424,6 +427,165 @@ async function ldSaveEdit(l, form) {
   if (done) { LD.edit[l.id] = false; ldRefreshCard(l.id); }
 }
 
+// ---------- the ads that fit a buyer (src/leadmatch.js; prices from deals.js) ----------
+let ldCoveredMemo = { v: -1, keys: new Set() };
+/** The models some saved search has read (an ad of it carries the search's key). */
+function ldCovered() {
+  if (ldCoveredMemo.v === App.version) return ldCoveredMemo.keys;
+  // only searches for a model (a name, or a link down to a make/model): a price-range search that
+  // happened to read one ad of a model does not keep that model's ads coming
+  const modelSearch = new Set(App.searches.filter((s) => {
+    const c = s.criteria || {};
+    if (String(c.query || '').trim()) return true;
+    try { return /\/car\/[^/?]+/.test(new URL(c.searchUrl || '').pathname); } catch (_) { return false; }
+  }).map((s) => s.key));
+  const per = new Map(); // search → model → count
+  for (const a of App.ads.values()) {
+    if (!a.post) continue;
+    const k = P.modelOf(a.post).key;
+    for (const s of a.searches || []) {
+      if (!modelSearch.has(s)) continue;
+      if (!per.has(s)) per.set(s, new Map());
+      per.get(s).set(k, (per.get(s).get(k) || 0) + 1);
+    }
+  }
+  const keys = new Set();
+  for (const m of per.values()) {
+    const total = Array.from(m.values()).reduce((a, b) => a + b, 0);
+    for (const [k, n] of m) if (n >= 3 || n / total >= 0.3) keys.add(k);
+  }
+  ldCoveredMemo = { v: App.version, keys };
+  return keys;
+}
+/** A lead's matched ads, kept until the lead or the ads change (the list shows «بودجه ناکافی»). */
+const ldMatchMemo = new Map();
+function ldMatchOf(l) {
+  if (!App.marketPosts || !App.marketPosts.length || !l.want) return null;
+  const key = `${l.version}|${App.version}`;
+  const hit = ldMatchMemo.get(l.id);
+  if (hit && hit.key === key) return hit.m;
+  const m = globalThis.NojaLeadMatch.matchLead(l, App.marketPosts, App.deals, { now: Date.now(), life: App.life, guide: App.guide });
+  ldMatchMemo.set(l.id, { key, m });
+  return m;
+}
+const ldPct = (x) => {
+  if (x.pct == null) return h('span', { class: 'ld-z' }, 'قیمت معمولش معلوم نیست');
+  const p = Math.round(Math.abs(x.pct) * 100);
+  const cls = x.zone === 'suspect' || (x.deal && x.deal.caution) ? 'z-suspect' : `z-${x.zone || 'fair'}`;
+  return h('span', { class: `ld-z ${cls}` }, x.pct < -0.005 ? `${fa(p)}٪ زیر قیمت معمول` : x.pct > 0.005 ? `${fa(p)}٪ بالاتر از قیمت معمول` : 'هم‌قیمت بازار', x.deal && x.deal.caution ? ' · با احتیاط' : '');
+};
+function ldMatches(l) {
+  const M = globalThis.NojaLeadMatch;
+  if (!l.want || l.type === 'seller' || l.type === 'partner') return null;
+  const head = (n, extra) => h('h3', { class: 'd-h ld-mt-h' }, 'آگهی‌های جور', n != null ? h('small', { class: 'muted' }, ` · ${fa(n)} آگهی فعال`) : null, extra || null);
+  if (!App.marketPosts || !App.marketPosts.length) return h('div', { class: 'ld-mt' }, head(), h('div', { class: 'muted' }, 'آگهی‌ها هنوز بار نشده‌اند.'));
+  const m = ldMatchOf(l);
+  if (!m) return h('div', { class: 'ld-mt' }, head(), h('div', { class: 'muted' }, 'برای جور کردن، مدل یا بودجهٔ مشتری لازم است (در «ویرایش»).'));
+  const sel = LD.sel[l.id] || (LD.sel[l.id] = new Set());
+  const unc = M.uncovered(l, ldCovered());
+  const send = h('button', { class: 'btn primary sm', type: 'button', disabled: !m.items.length || ldRO() || null,
+    onclick: () => ldSendDialog(l, m.items.filter((x) => sel.has(x.token)).length ? m.items.filter((x) => sel.has(x.token)) : m.items.slice(0, 3)) },
+  icon('external', 'sm'), sel.size ? `فرستادن برای مشتری (${fa(sel.size)})` : 'فرستادن ۳ پیشنهاد اول');
+  return h('div', { class: 'ld-mt' },
+    head(m.total, m.mode === 'budget' ? h('small', { class: 'muted' }, ' · بی‌مدل: از «خرید با بودجه»') : null),
+    m.insufficient ? h('div', { class: 'ld-inc' }, icon('alert', 'sm'), h('span', null, h('b', null, 'بودجه ناکافی: '),
+      `قیمت معمول ${m.insufficient.label}${m.insufficient.year ? ` مدل ${L.fa(m.insufficient.year)}` : ''} حدود ${formatPrice(m.insufficient.price)} تومان است؛ بودجهٔ مشتری تا ${formatPrice(l.want.priceMax)}.`))
+      : (m.usual && !m.items.length ? h('div', { class: 'muted ld-usual' }, `الان آگهی فعالی در بودجه نیست؛ قیمت معمول ${m.usual.label}: ${formatPrice(m.usual.price)} تومان`) : null),
+    unc.length ? h('div', { class: 'notice soft ld-unc' }, icon('search', 'sm'), h('span', { class: 'grow' }, `«${unc.map((x) => x.label).join('، ')}» در هیچ جستجوی ذخیره‌شده‌ای نیست؛ آگهی‌هایش خوانده نمی‌شوند.`),
+      unc.map((x) => h('button', { class: 'btn sm', type: 'button', onclick: () => ldMakeSearch(l, x) }, 'ساخت جستجو برای این مدل'))) : null,
+    m.items.length ? h('div', { class: 'ld-mrows' }, m.items.map((x) => {
+      const p = x.post;
+      const url = safeDivarUrl(p.url);
+      return h('label', { class: `ld-mrow${x.good ? ' good' : ''}` },
+        h('input', { type: 'checkbox', checked: sel.has(x.token) || null, onchange: (e) => { if (e.target.checked) sel.add(x.token); else sel.delete(x.token); send.replaceChildren(icon('external', 'sm'), sel.size ? `فرستادن برای مشتری (${fa(sel.size)})` : 'فرستادن ۳ پیشنهاد اول'); } }),
+        h('span', { class: 'ld-mrow-m' },
+          url ? h('a', { href: url, target: '_blank', rel: 'noopener', onclick: (e) => e.stopPropagation() }, p.title) : h('b', null, p.title),
+          h('small', { class: 'muted' }, [p.year ? `مدل ${yearFa(p.year)}` : '', p.mileage != null ? `${fa(p.mileage)} کیلومتر` : '', p.color, P.placeOf(p.subtitle), p.seller === 'dealer' ? 'نمایشگاهی' : ''].filter(Boolean).join(' · '))),
+        h('span', { class: 'ld-mrow-s' }, h('b', { class: 'num' }, formatPrice(p.price)), ldPct(x)));
+    })) : (!m.insufficient && !m.usual ? h('div', { class: 'muted' }, 'الان آگهی فعالی با این مشخصات نیست.') : null),
+    m.items.length ? h('div', { class: 'ld-mt-a' }, send, m.total > m.items.length ? h('span', { class: 'muted' }, `${fa(m.items.length)} تا از ${fa(m.total)} آگهی، بهترین‌ها اول`) : null) : null);
+}
+
+/** «فرستادن برای مشتری»: a short text with the specs and links, to copy or send; then «گزینه فرستاده شد». */
+function ldSendDialog(l, items) {
+  const tel = L.phoneKey(l.phone);
+  const text = h('textarea', { rows: 10, value: `سلام${l.name ? ` ${l.name}` : ''}، چند گزینه که با درخواستتان جور است:\n\n${globalThis.NojaLeadMatch.sendText(items)}\n\nکارگزین` });
+  let noted = false;
+  const note = async () => {
+    if (noted) return;
+    noted = true;
+    const titles = items.map((x) => `${x.post.title} (${formatPrice(x.post.price)})${x.post.url ? ` ${globalThis.NojaLeadMatch.readableUrl(x.post.url)}` : ''}`).join('؛ ');
+    const { patch, msg } = L.act(l, 'sent', { text: titles }, ldNow());
+    if (await ldSend(l, patch, msg)) { (LD.sel[l.id] || new Set()).clear(); ldRefreshCard(l.id); }
+  };
+  const scrim = h('div', { class: 'scrim', onclick: closeOverlay });
+  const box = h('div', { class: 'dialog ld-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'فرستادن برای مشتری' },
+    h('h2', null, `فرستادن ${fa(items.length)} گزینه برای ${ldName(l)}`), text,
+    h('p', { class: 'muted ld-help' }, 'با «کپی» یا «پیامک»، در یادداشت‌های لید «گزینه فرستاده شد» با همین آگهی‌ها ثبت می‌شود و لید به همین مرحله می‌رود.'),
+    h('div', { class: 'dialog-actions' },
+      h('button', { class: 'btn ghost', type: 'button', onclick: closeOverlay }, 'بستن'),
+      h('button', { class: 'btn', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(text.value); toast('متن کپی شد'); } catch (_) { text.select(); document.execCommand('copy'); } await note(); closeOverlay(); } }, 'کپی متن'),
+      tel ? h('a', { class: 'btn primary', href: `sms:${tel}?body=${encodeURIComponent(text.value)}`, onclick: async (e) => { e.currentTarget.href = `sms:${tel}?body=${encodeURIComponent(text.value)}`; await note(); setTimeout(closeOverlay, 300); } }, icon('note', 'sm'), 'پیامک') : null));
+  openOverlay([scrim, box], null, { kind: 'dialog' });
+}
+
+/** «ساخت جستجو برای این مدل»: a saved search with the lead's model, years, budget and city. */
+async function ldMakeSearch(l, model) {
+  const w = l.want || {};
+  const cityName = (w.visitCity || l.city || '').split('،')[0].trim();
+  const city = (CITIES.find(([, n]) => n === cityName) || ['tehran'])[0];
+  if (!confirm(`جستجوی «${model.label}» در ${CITY_NAME[city] || city} ساخته و ربات برایش فرستاده شود؟`)) return;
+  try {
+    await startScan({ query: model.label.replace(/\s*\(.*\)$/, ''), city, yearMin: w.yearMin || null, yearMax: w.yearMax || null, priceMax: w.priceMax ? Math.round(w.priceMax * 1.1) : null, maxAds: 150 });
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+// ---------- health ----------
+function ldHealth() {
+  const now = ldNow();
+  const hl = L.health(LD.data.leads, LD.plans, now, LD.data.work || L.WORK_DEFAULT);
+  const card = (t, v, sub, cls) => h('div', { class: `kpi${cls ? ` ${cls}` : ''}` }, h('span', { class: 'kpi-top' }, t), h('span', { class: 'kpi-v num' }, v), sub ? h('span', { class: 'kpi-s' }, sub) : null);
+  const hrs = hl.avgFirstHours == null ? '—' : fa(Math.round(hl.avgFirstHours * 10) / 10).replace('.', '٫');
+  return h('div', null,
+    h('div', { class: 'kpis ld-kpis' },
+      card('لید باز بدون قدم بعدی', fa(hl.noStep), `از ${fa(hl.open)} لید باز · باید صفر باشد`, hl.noStep ? 'ld-bad' : 'ld-ok'),
+      card('لید تازهٔ بی‌تماس', fa(hl.uncalled), 'هنوز هیچ تماسی نگرفته'),
+      card('بیش از ۴ ساعت کاری بی‌تماس', fa(hl.late4h.length), 'برای هر کدام یک پیام به گوشی می‌رود', hl.late4h.length ? 'ld-bad' : ''),
+      card('ثبت تا اولین تماس', hrs, hl.measured ? `میانگین ساعت · ${fa(hl.measured)} لید ۳۰ روز اخیر (بی import)` : 'هنوز تماسی ثبت نشده'),
+      card('عقب‌افتاده بیش از ۷ روز', fa(hl.overdue7), `${fa(hl.recall)} لید در بازگشت ماهانه`)),
+    hl.late4h.length ? h('section', { class: 'card' }, h('h2', { class: 'card-h' }, 'بیش از ۴ ساعت کاری بی‌تماس'),
+      h('div', { class: 'ld-rows' }, hl.late4h.map((l) => h('button', { type: 'button', class: 'ld-row card', onclick: () => ldDrawer(l.id) }, h('span', { class: 'ld-av' }, ldIni(l)),
+        h('span', { class: 'ld-row-m' }, h('b', null, ldName(l)), h('span', { class: 'muted' }, `${l.source || ''} · ثبت ${agoFa(l.createdAt)}`)))))) : null,
+    h('p', { class: 'muted ld-help' }, 'ساعت کاری در «تنظیمات» همین صفحه است. لیدهایی که از اکسل وارد شده‌اند پیام جدا نمی‌گیرند.'));
+}
+
+// ---------- reports ----------
+function ldReport() {
+  const now = ldNow();
+  const per = LD.repDays == null ? 30 : LD.repDays;
+  const since = per ? now - per * L.DAY : 0;
+  const r = L.report(LD.data.leads, since);
+  const pct = (v) => `${fa(Math.round(v * 100))}٪`;
+  const table = (title, rows, col) => h('section', { class: 'card' }, h('h2', { class: 'card-h' }, title),
+    rows.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'ld-table' },
+      h('thead', null, h('tr', null, [col, 'لید', 'تماس‌گرفته', 'معامله', 'منصرف', 'تبدیل'].map((t) => h('th', null, t)))),
+      h('tbody', null, rows.map((x) => h('tr', null, h('td', null, x.key), h('td', { class: 'num' }, fa(x.n)), h('td', { class: 'num' }, fa(x.called)), h('td', { class: 'num' }, fa(x.deal)), h('td', { class: 'num' }, fa(x.lost)), h('td', { class: 'num' }, pct(x.conv)))))))
+      : h('div', { class: 'muted' }, 'در این بازه لیدی نیست.'));
+  const dm = L.demand(LD.data.leads, now, 30);
+  const mx = Math.max(1, ...dm.models.map((x) => x.n), ...dm.bands.map((x) => x.n));
+  const bar = (label, n) => h('div', { class: 'ld-bar' }, h('span', null, label), h('i', null, h('b', { style: `width:${Math.round((n / mx) * 100)}%` })), h('span', { class: 'num' }, fa(n)));
+  return h('div', { class: 'ld-report' },
+    h('div', { class: 'chips' }, [[30, '۳۰ روز اخیر'], [90, '۹۰ روز اخیر'], [0, 'همه']].map(([d, t]) => h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': String(per === d), onclick: () => { LD.repDays = d; ldDrawBody(); } }, t))),
+    table('به تفکیک منبع', r.bySource, 'منبع'),
+    table('به تفکیک نوع لید', r.byType, 'نوع'),
+    h('section', { class: 'card' }, h('h2', { class: 'card-h' }, `تقاضای ۳۰ روز اخیر · ${fa(dm.leads)} خریدار`),
+      h('div', { class: 'ld-demand' },
+        h('div', null, h('h3', { class: 'd-h' }, 'پرتقاضاترین مدل‌ها'), dm.models.length ? dm.models.map((x) => bar(x.label, x.n)) : h('div', { class: 'muted' }, '—'),
+          dm.noModel ? h('div', { class: 'muted ld-help' }, `${fa(dm.noModel)} نفر مدل خاصی نگفته‌اند.`) : null),
+        h('div', null, h('h3', { class: 'd-h' }, 'بازهٔ بودجه'), dm.bands.map((x) => bar(x.label, x.n)),
+          dm.noBudget ? h('div', { class: 'muted ld-help' }, `${fa(dm.noBudget)} نفر بودجه نگفته‌اند.`) : null))));
+}
+
 // ---------- all leads ----------
 function ldAll() {
   const now = ldNow();
@@ -433,6 +595,7 @@ function ldAll() {
     open: ['باز', (l) => L.isOpen(l)], buyer: ['خریدار', (l) => L.isOpen(l) && l.type === 'buyer'], seller: ['فروشنده', (l) => L.isOpen(l) && l.type === 'seller'],
     trade: ['معاوضه', (l) => L.isOpen(l) && l.type === 'trade'], inc: ['نیازسنجی ناقص', (l) => L.isOpen(l) && l.incomplete && l.incomplete.length],
     urgent: ['فوری', (l) => L.isOpen(l) && l.urgent], sms: ['فقط پیامک', (l) => L.isOpen(l) && l.smsOnly],
+    poor: ['بودجه ناکافی', (l) => L.isOpen(l) && !!(ldMatchOf(l) || {}).insufficient],
     deal: ['معامله شد', (l) => ['deal', 'sold'].includes(l.stage)], lost: ['منصرف', (l) => l.stage === 'lost'],
   };
   if (!F[LD.filter]) LD.filter = 'open';
@@ -450,7 +613,7 @@ function ldAll() {
     list.length ? h('div', { class: 'ld-rows' }, list.map((l) => h('button', { type: 'button', class: 'ld-row card', onclick: () => ldDrawer(l.id) },
       h('span', { class: 'ld-av' }, ldIni(l)),
       h('span', { class: 'ld-row-m' }, h('b', null, ldName(l), l.urgent ? h('span', { class: 'ld-dot' }) : null), h('span', { class: 'muted' }, LP.wantLine(l.want) || (l.own && l.own.model ? `ماشین خودش: ${l.own.model}` : '') || (l.request || '').slice(0, 70))),
-      h('span', { class: 'ld-row-s' }, ldChip(L.TYPES[l.type] || 'خریدار', `t-${l.type || 'buyer'}`), stage(l), nxt(l)))))
+      h('span', { class: 'ld-row-s' }, L.isOpen(l) && (ldMatchOf(l) || {}).insufficient ? ldChip('بودجه ناکافی', 'warn') : null, l.matches && l.matches.tokens && l.matches.tokens.length ? ldChip(`${fa(l.matches.tokens.length)} آگهی جور`, 'done') : null, ldChip(L.TYPES[l.type] || 'خریدار', `t-${l.type || 'buyer'}`), stage(l), nxt(l)))))
       : h('div', { class: 'empty' }, icon('user'), h('b', null, 'لیدی اینجا نیست'), LD.data.leads.length ? '' : 'از «ورود از اکسل» یا «لید تازه» شروع کن.'),
     total > list.length ? h('button', { class: 'btn ld-more', type: 'button', onclick: () => { LD.limit += 80; ldDrawBody(); } }, `${fa(total - list.length)} لید دیگر`) : null);
 }
@@ -618,7 +781,21 @@ async function ldSettings(body) {
       h('div', { class: 'field' }, h('span', null, ' '), h('button', { class: 'btn sm', type: 'button', onclick: async () => {
         try { const r = await api('/api/leads/keys', { method: 'POST', body: { name: kname.value } }); const all = await api('/api/leads/settings'); drawKeys(all.keys, r); } catch (e) { toast(e.message, 'err'); }
       } }, icon('plus', 'sm'), 'ساخت کلید'))));
-  body.replaceChildren(h('div', { class: 'ld-settings' }, smsCard, keysCard));
+  const wk = st.work || L.WORK_DEFAULT;
+  const DAYS = [[6, 'شنبه'], [0, 'یکشنبه'], [1, 'دوشنبه'], [2, 'سه‌شنبه'], [3, 'چهارشنبه'], [4, 'پنجشنبه'], [5, 'جمعه']];
+  const dayBoxes = DAYS.map(([d, t]) => h('label', { class: 'check' }, h('input', { type: 'checkbox', 'data-d': d, checked: wk.days.includes(d) || null }), t));
+  const wFrom = h('input', { dir: 'ltr', inputmode: 'numeric', value: wk.from });
+  const wTo = h('input', { dir: 'ltr', inputmode: 'numeric', value: wk.to });
+  const workCard = h('section', { class: 'card' },
+    h('h2', { class: 'card-h' }, 'ساعت کاری'),
+    h('p', { class: 'muted' }, `اگر لیدی که دستی یا خودکار ثبت شده ${fa(L.ALERT_HOURS)} ساعت کاری بی‌تماس بماند، یک پیام به گوشی می‌رود (همان «یادآوری روی گوشی»).`),
+    h('div', { class: 'chips ld-days' }, dayBoxes),
+    h('div', { class: 'ld-eg' }, f('از ساعت', wFrom), f('تا ساعت', wTo)),
+    h('div', { class: 'card-actions' }, h('button', { class: 'btn primary sm', type: 'button', onclick: async () => {
+      const days = dayBoxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => Number(i.dataset.d));
+      try { const r = await api('/api/leads/settings', { method: 'POST', body: { work: { days, from: Number(L.en(wFrom.value)), to: Number(L.en(wTo.value)) } } }); LD.data.work = r.work; toast('ذخیره شد'); } catch (e) { toast(e.message, 'err'); }
+    } }, 'ذخیره')));
+  body.replaceChildren(h('div', { class: 'ld-settings' }, smsCard, keysCard, workCard));
 }
 
 // the menu counter: the leads due today, also when another page is open

@@ -16,5 +16,6 @@ require __DIR__ . '/lib/leads.php';
 
 radyab_config();
 $sent = notify_tick(true);
+leads_alert_tick();
 backup_now(false);
 echo "ok, sent $sent\n";

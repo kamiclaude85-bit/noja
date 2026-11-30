@@ -355,9 +355,9 @@ function createServer({ scanner, store, context, notifier, cloud, story = null, 
       else if (p === '/deals.js') file = path.join(__dirname, 'deals.js');
       else if (p === '/car-models.js') file = path.join(__dirname, 'car-models.js');
       else if (p === '/market.js') file = path.join(__dirname, 'market.js');
-      else if (['/leads.js', '/leadparse.js', '/xlsx.js'].includes(p)) file = path.join(__dirname, p.slice(1));
+      else if (['/leads.js', '/leadparse.js', '/xlsx.js', '/leadmatch.js'].includes(p)) file = path.join(__dirname, p.slice(1));
       else file = path.join(PUBLIC, path.normalize(decodeURIComponent(p)).replace(/^([/\\])+/, ''));
-      if (!file.startsWith(PUBLIC) && !['parser.js', 'deals.js', 'car-models.js', 'market.js', 'leads.js', 'leadparse.js', 'xlsx.js'].map((f) => path.join(__dirname, f)).includes(file)) return send(res, 403, 'forbidden', 'text/plain');
+      if (!file.startsWith(PUBLIC) && !['parser.js', 'deals.js', 'car-models.js', 'market.js', 'leads.js', 'leadparse.js', 'xlsx.js', 'leadmatch.js'].map((f) => path.join(__dirname, f)).includes(file)) return send(res, 403, 'forbidden', 'text/plain');
       fs.readFile(file, (err, buf) => {
         if (err) return send(res, 404, 'not found', 'text/plain');
         send(res, 200, buf, TYPES[path.extname(file)] || 'application/octet-stream');

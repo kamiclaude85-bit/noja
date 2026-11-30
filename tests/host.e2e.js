@@ -563,11 +563,57 @@ async function main() {
       assert.ok(bk.name);
     }
 
+    // ---- «پیگیری لید» phase 2: the bot sends matched ads; a new good ad makes a buyer «فوری»; 4 working hours ----
+    {
+      const L2 = require('../src/leads');
+      const all0 = (await api('/api/leads')).leads;
+      const buyer = all0.find((l) => l.type === 'buyer' && l.want && l.want.priceMax && !l.urgent && l.stage === 'new');
+      await api(`/api/leads/${buyer.id}`, { method: 'POST', body: { patch: { set: { urgent: false }, unset: ['urgentWhy'] } } });
+      const send = (matches) => fetch(`${BASE}api/leads/matches`, { method: 'POST', headers: { 'x-radyab-key': key }, body: JSON.stringify({ at: Date.now(), matches }) });
+      assert.equal((await fetch(`${BASE}api/leads/matches`, { method: 'POST', headers: { cookie }, body: JSON.stringify({ matches: {} }) })).status, 403, 'the bot only');
+      const t0 = Date.now();
+      let m = await (await send({ [buyer.id]: { tokens: ['adOld1', 'adOld2'], good: [{ t: 'adOld1', f: t0 - 86400000 }] } })).json();
+      assert.equal(m.urgent, 0, 'the first round only notes what is there');
+      let b = (await api('/api/leads')).leads.find((l) => l.id === buyer.id);
+      assert.equal(b.urgent, false);
+      assert.deepEqual(b.matches.tokens, ['adOld1', 'adOld2'], 'the matches come with the lead, in their own field');
+      const v = b.version;
+      await new Promise((r) => setTimeout(r, 20));
+      m = await (await send({ [buyer.id]: { tokens: ['adNew1', 'adNew2', 'adOld1'], good: [{ t: 'adOld1', f: t0 - 86400000 }, { t: 'adNew1', f: Date.now() }, { t: 'adNew2', f: Date.now() }] } })).json();
+      assert.equal(m.urgent, 1);
+      b = (await api('/api/leads')).leads.find((l) => l.id === buyer.id);
+      assert.equal(b.urgent, true);
+      assert.equal(b.urgentWhy, '۲ آگهی تازه جور شد');
+      assert.equal(b.version, v + 1, 'one change of the lead, through its version');
+      m = await (await send({ [buyer.id]: { tokens: ['adNew1', 'adNew2'], good: [{ t: 'adNew1', f: Date.now() }, { t: 'adNew2', f: Date.now() }] } })).json();
+      assert.equal(m.urgent, 0, 'the same ads do not make it «فوری» again');
+      // the real bot round (src/leadbot.js) against this host: reads the leads, sends the matches
+      const { leadMatchTick } = require('../src/leadbot');
+      const tick = await leadMatchTick({ cloud, store });
+      assert.ok(tick.sent >= 1, JSON.stringify(tick));
+
+      // «۴ ساعت کاری بی‌تماس»: a lead that came in two days ago and was never called gets one alert;
+      // an imported one (its file had one summary) does not
+      const k2 = (await api('/api/leads/keys', { method: 'POST', body: { name: 'تست' } })).key;
+      const old = Date.now() - 50 * 3600000;
+      const r4 = await (await fetch(`${BASE}api/lead-intake`, { method: 'POST', headers: { 'x-intake-key': k2 }, body: JSON.stringify({ phone: '09990003333', comment: 'دنبال دنا با بودجه ۲ میلیارد', created_at: old }) })).json();
+      await api('/api/leads/import', { method: 'POST', body: { rows: [{ phone: '09990004444', request: 'پراید تا ۵۰۰ میلیون', createdAt: old, noteId: 'x:imp4h', extIds: ['id:imp4h'] }] } });
+      const after = (await api('/api/leads')).leads;
+      const a4 = after.find((l) => l.id === r4.leadId);
+      assert.equal(a4.source, 'تست');
+      assert.equal(a4.createdAt, old);
+      assert.ok(L2.workMs(old, Date.now()) >= 4 * 3600000);
+      assert.ok(a4.alertedAt, 'alerted once');
+      assert.ok(!after.find((l) => L2.phoneKey(l.phone) === '09990004444').alertedAt, 'an imported lead is not alerted');
+      const w = await api('/api/leads/settings', { method: 'POST', body: { work: { days: [6, 0, 1, 2, 3], from: 8, to: 18 } } });
+      assert.deepEqual(w.work, { days: [6, 0, 1, 2, 3], from: 8, to: 18 });
+    }
+
     // ---- sign out ----
     await api('/api/session', { method: 'DELETE' });
     assert.equal((await fetch(`${BASE}api/state`, { headers: { cookie } })).status, 401);
 
-    console.log('host e2e OK — setup, sign-in, upload, two-way follow-up, newer change wins, PHP = JS rules, phone search queue, run commands, daily check setting, messages, backups, delete all searches both ways + restore, last seen + ad life settings, update + rollback, leads: intake keys, merging, writing at once, lead SMS once, import twice');
+    console.log('host e2e OK — setup, sign-in, upload, two-way follow-up, newer change wins, PHP = JS rules, phone search queue, run commands, daily check setting, messages, backups, delete all searches both ways + restore, last seen + ad life settings, update + rollback, leads: intake keys, merging, writing at once, lead SMS once, import twice, matched ads + new-ad urgency, 4 working hours alert');
   } finally {
     server.kill();
   }

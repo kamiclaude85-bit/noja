@@ -114,6 +114,8 @@ async function startApp(opts = {}) {
   Object.defineProperty(notifier, 'forward', { get: () => (cloud.enabled ? (m) => cloud.forward(m) : null) });
   cloud.start();
   if (cloud.enabled) cloud.sync().catch(() => {});
+  // «پیگیری لید»: the ads that fit each open buyer go to the host every 10 minutes (leadbot.js)
+  if (!opts.noLeadMatching) require("./leadbot").startLeadMatching({ cloud, store, log });
   // the daily story: only for the real data folder (not for tests)
   const story = new Story({ root: ROOT, dataDir, log, enabled: dataDir === path.join(ROOT, 'data') });
   story.cloud = cloud; // each day's story also goes to the online panel

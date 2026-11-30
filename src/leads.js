@@ -362,7 +362,83 @@
     return /^09\d{9}$/.test(s) ? s : '';
   }
 
+  // ---------- working hours, health, reports ----------
+  const WORK_DEFAULT = { days: [6, 0, 1, 2, 3, 4], from: 9, to: 20 }; // Saturday to Thursday (getDay: 0 = Sunday)
+  const ALERT_HOURS = 4;
+  /** Working time (ms) between two times (the same rule as host/lib/leads.php lead_work_ms). */
+  function workMs(from, to, w = WORK_DEFAULT) {
+    if (!(to > from)) return 0;
+    const d = new Date(from);
+    d.setHours(0, 0, 0, 0);
+    let total = 0;
+    for (let i = 0; i < 120 && d.getTime() < to; i++) {
+      if (w.days.includes(d.getDay())) {
+        const a = new Date(d); a.setHours(w.from, 0, 0, 0);
+        const b = new Date(d); if (w.to >= 24) { b.setDate(b.getDate() + 1); b.setHours(0, 0, 0, 0); } else b.setHours(w.to, 0, 0, 0);
+        const s = Math.max(a.getTime(), from);
+        const e = Math.min(b.getTime(), to);
+        if (e > s) total += e - s;
+      }
+      d.setDate(d.getDate() + 1);
+    }
+    return total;
+  }
+  const firstCall = (l) => { const c = callsOf(l); return c.length ? c[0] : null; };
+
+  /** The health of the follow-up (the «سلامت» tab). */
+  function health(leads, plans, now = Date.now(), w = WORK_DEFAULT) {
+    const open = leads.filter(isOpen);
+    const T = dayOf(now);
+    const noStep = open.filter((l) => (l.name || l.phone) && !plans.get(l.id)).length;
+    const uncalled = open.filter((l) => !callsOf(l).length);
+    const late4h = uncalled.filter((l) => !l.imported && workMs(Number(l.createdAt) || now, now, w) >= ALERT_HOURS * HOUR);
+    const recent = leads.filter((l) => !l.imported && l.type !== 'partner' && Number(l.createdAt) >= now - 30 * DAY);
+    const firsts = recent.map((l) => { const c = firstCall(l); return c ? (c.t - l.createdAt) / HOUR : null; }).filter((x) => x != null && x >= 0);
+    return {
+      open: open.length, noStep, uncalled: uncalled.length, late4h,
+      avgFirstHours: firsts.length ? firsts.reduce((a, b) => a + b, 0) / firsts.length : null, measured: firsts.length,
+      overdue7: open.filter((l) => { const pl = plans.get(l.id); return pl && L_was(pl) < T - 7; }).length,
+      recall: open.filter((l) => { const pl = plans.get(l.id); return pl && pl.kind === 'recall'; }).length,
+    };
+  }
+  const L_was = (pl) => dayOf(pl.was || pl.at);
+
+  /** By source and by type: count, contacted, deal, lost, conversion — leads registered since `since`. */
+  function report(leads, since = 0) {
+    const rows = (keyOf) => {
+      const m = new Map();
+      for (const l of leads) {
+        if (l.type === 'partner' || (Number(l.createdAt) || 0) < since) continue;
+        const k = keyOf(l) || '—';
+        const r = m.get(k) || { key: k, n: 0, called: 0, deal: 0, lost: 0 };
+        r.n++;
+        if (callsOf(l).length) r.called++;
+        if (['deal', 'sold'].includes(l.stage)) r.deal++;
+        if (l.stage === LOST) r.lost++;
+        m.set(k, r);
+      }
+      return Array.from(m.values()).map((r) => ({ ...r, conv: r.n ? r.deal / r.n : 0 })).sort((a, b) => b.n - a.n);
+    };
+    return { bySource: rows((l) => l.source), byType: rows((l) => TYPES[l.type || 'buyer']) };
+  }
+
+  const BUDGET_BANDS = [[0, 5e8, 'تا ۵۰۰ میلیون'], [5e8, 1e9, '۵۰۰ م تا ۱ میلیارد'], [1e9, 2e9, '۱ تا ۲ میلیارد'], [2e9, 3e9, '۲ تا ۳ میلیارد'],
+    [3e9, 5e9, '۳ تا ۵ میلیارد'], [5e9, 1e10, '۵ تا ۱۰ میلیارد'], [1e10, Infinity, 'بیش از ۱۰ میلیارد']];
+  /** Demand of the last 30 days: the most wanted models and budget bands (buyers and trades). */
+  function demand(leads, now = Date.now(), days = 30) {
+    const recent = leads.filter((l) => l.want && l.type !== 'seller' && l.type !== 'partner' && (Number(l.createdAt) || 0) >= now - days * DAY);
+    const models = new Map();
+    for (const l of recent) for (const m of l.want.models || []) models.set(m.label, (models.get(m.label) || 0) + 1);
+    const bands = BUDGET_BANDS.map(([a, b, label]) => ({ label, n: recent.filter((l) => l.want.priceMax && l.want.priceMax > a && l.want.priceMax <= b).length }));
+    return {
+      leads: recent.length,
+      models: Array.from(models, ([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n).slice(0, 12),
+      bands, noBudget: recent.filter((l) => !l.want.priceMax).length, noModel: recent.filter((l) => !(l.want.models || []).length).length,
+    };
+  }
+
   const api = {
+    WORK_DEFAULT, ALERT_HOURS, workMs, health, report, demand, BUDGET_BANDS,
     TYPES, BUY_STAGES, SELL_STAGES, LOST, CLOSED, CAD, RETRY_HOURS, SMS_AT, MONTHLY, PER_DAY, INTERVAL, RANK, WD, MN, CHIPS, HCHIPS, NA_RE,
     DAY, HOUR, dayOf, dayStart, atHour, jalali, jd, relDay, ago, clock, fa, en,
     parseDays, parseHour, atOf, nextOf, nextAfterNa, naStreak, callsOf, isNa,

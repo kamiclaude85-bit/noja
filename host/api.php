@@ -74,6 +74,7 @@ try {
 
     require_user();
     notify_tick(); // reminders also go out while the panel is open (cron.php does it every minute)
+    leads_alert_tick(); // «۴ ساعت کاری بی‌تماس» (leads.php)
     backup_now(false); // one backup a day
 
     // ---------- state ----------

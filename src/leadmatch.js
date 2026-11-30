@@ -1,0 +1,183 @@
+/*
+ * «پیگیری لید» → ads: the active ads that fit what a buyer wants, best offer first.
+ *
+ * No price logic of its own: an ad's usual price and how good its price is come from deals.js
+ * (computeDeals / priceVerdict), and «active» is deals.js lifeOf — the same answers as
+ * «پیشنهاد ویژه». A buyer with no model goes through «خرید با بودجه» (budgetPicks).
+ *
+ * Used by the panels (the lead's card) and by the bot (src/leadbot.js), which sends the matched
+ * ads to the host so a buyer becomes «فوری» when a new good ad fits.
+ * Works in the browser (globalThis.NojaLeadMatch) and in Node (module.exports).
+ */
+(function (root) {
+  'use strict';
+
+  const P = root.NojaParser || (typeof require === 'function' ? require('./parser') : null);
+  const D = root.NojaDeals || (typeof require === 'function' ? require('./deals') : null);
+
+  // ---------- what kind of car an ad is (moved here from public/core.js carClass) ----------
+  const IRAN_MAKES = ['پژو', 'سمند', 'دنا', 'رانا', 'پراید', 'تیبا', 'ساینا', 'کوییک', 'شاهین', 'سایپا', 'زامیاد', 'تارا', 'آریسان', 'وانت آریسان', 'پیکان', 'ری را', 'ایران خودرو', 'ریسپکت', 'نیسان آبی']
+    .map((x) => P.normalizeText(x));
+  const ASSEMBLED_MAKES = ['فونیکس', 'ام وی ام', 'جک', 'کی ام سی', 'بسترن', 'هایما', 'دیگنیتی', 'فیدلیتی', 'لاماری', 'آریو'].map((x) => P.normalizeText(x));
+  // Chinese makes, for «بدون چینی» (made in China or assembled here from a Chinese car)
+  const CHINESE_MAKES = ['چری', 'فونیکس', 'ام وی ام', 'جک', 'کی ام سی', 'بسترن', 'هایما', 'دیگنیتی', 'فیدلیتی', 'لاماری', 'آریو', 'جیلی', 'چانگان', 'بایک',
+    'برلیانس', 'لیفان', 'هاوال', 'گریت وال', 'بی وای دی', 'دانگ فنگ', 'جی ای سی', 'گک', 'ام جی', 'تیگارد', 'دایون', 'اکستریم', 'ریگان', 'هن تنگ', 'سوئیست',
+    'کاپرا', 'شوال', 'لوکانو', 'نتا', 'زوتی', 'بورگوارد', 'جتور', 'ونوسیا', 'وویا', 'لیپ موتور', 'آواتار', 'ایکس پنگ', 'اوشان', 'بیسو', 'دامای', 'بستیون',
+    'هونگچی', 'رووی', 'اس دبلیو ام', 'فوتون', 'جی ام سی', 'سینوگلد', 'آرتابان', 'مکث موتور', 'تیسان', 'لونا', 'مارس', 'اینرودز', 'کی جی'].map((x) => P.normalizeText(x));
+  const startsWithAny = (k, list) => list.some((b) => k === b || k.startsWith(`${b} `));
+  const memo = new Map();
+  /** { origin: ایرانی | مونتاژ | وارداتی, body: سدان | شاسی‌بلند | هاچبک | وانت | ون, chinese } */
+  function classOf(p) {
+    const m = P.modelOf(p);
+    const ck = `${m.key}|${m.trim}|${p.brand || ''}|${p.year > 1900 ? 'w' : 's'}`;
+    let c = memo.get(ck);
+    if (c) return c;
+    const name = P.normalizeText(`${m.label} ${m.trim} ${p.brand || ''}`);
+    const k = m.key;
+    const origin = /مونتاژ/.test(name) ? 'مونتاژ'
+      : startsWithAny(k, ASSEMBLED_MAKES) ? 'مونتاژ'
+        : p.year > 1900 || /وارداتی/.test(name) ? 'وارداتی'
+          : startsWithAny(k, IRAN_MAKES) ? 'ایرانی' : 'مونتاژ';
+    const body = /وانت|پیکاپ|پادرا|(^| )z ?2[48]( |$)|اکستند|کارون|دو کابین|تک کابین/.test(name) ? 'وانت'
+      : /(^| )ون( |$)/.test(name) ? 'ون'
+        : /(^| )sd( |$)|صندوق/.test(name) ? 'سدان'
+          : /تیگو|(^| )x(22|33|55|60|70|5|7)( |$)|ix ?35|ix ?55|توسان|سانتافه|اسپورتیج|سورنتو|(^| )fx( |$)|جک s5|h30|کراس|cs ?35|cs ?55|راوفور|پاترول|لندکروزر|پرادو|bx ?\d|هاوال|t77|t99|ایگل|(^| )t8( |$)|جک j4|سمند x7|کاپرا|مونجارو|کوراندو|رکستون|تیوولی|پالیسید|کونا|cx ?\d|qx|q5|q7|گرند ویتارا|جیمنی|کیکس|قشقایی|ایکس تریل|مورانو|تاهو|شاسی/.test(name) ? 'شاسی‌بلند'
+            : /(^| )206( |$)|207|i20|i10|تیبا 2|کوییک|پراید 111|پراید 141|هاچبک|ساندرو|ریو|پیکانتو|ام جی 3|315 هاچ|گلف|پولو|یاریس/.test(name) ? 'هاچبک'
+              : 'سدان';
+    c = { origin, body, chinese: startsWithAny(k, CHINESE_MAKES) };
+    if (memo.size > 20000) memo.clear();
+    memo.set(ck, c);
+    return c;
+  }
+
+  const ORIGIN_FA = { iranian: 'ایرانی', assembled: 'مونتاژ', imported: 'وارداتی' };
+  const BODY_FA = { 'سدان': 'سدان', 'شاسی‌بلند': 'شاسی‌بلند', 'نیم‌شاسی': 'شاسی‌بلند', 'هاچ‌بک': 'هاچبک', 'وانت': 'وانت', 'ون': 'ون', 'کوپه': 'سدان' };
+  // «بدنه» of a lead → the worst body level of BODY_LEVELS (parser.js) that is still fine
+  const BODY_MAX = { clean: 1, spot: 2, tworound: 4 };
+  const shamsi = (y) => (y > 1700 ? y - 621 : y);
+  const norm = (s) => P.normalizeText(String(s || '')).replace(/\s+/g, '');
+
+  const keysOf = (list) => new Set((list || []).flatMap((m) => m.keys || []));
+
+  /** Does an ad meet the lead's conditions (all but model and price)? */
+  function fits(p, w) {
+    const ys = p.year ? shamsi(p.year) : null;
+    if (w.yearMin && (ys == null || ys < shamsi(w.yearMin))) return false;
+    if (w.yearMax && (ys == null || ys > shamsi(w.yearMax))) return false;
+    if (w.kmMax && p.mileage != null && p.mileage > w.kmMax) return false;
+    if (w.gearbox) {
+      // the ad's gearbox field, or its title when the field is empty («دنا … اتومات», «۲۰۷ دنده‌ای»)
+      const g = norm(p.gearbox);
+      const t = norm(p.title);
+      const auto = g ? /اتومات|automatic|cvt|dct/.test(g) : /اتومات|اتوماتیک|automatic|cvt/.test(t) ? true : /دنده(ای)?|دستی|manual/.test(t) ? false : null;
+      if (auto != null && (w.gearbox === 'اتوماتیک' ? !auto : auto)) return false;
+    }
+    if (w.colors && w.colors.length && p.color) {
+      const c = norm(p.color);
+      if (!w.colors.some((x) => c.includes(norm(x)))) return false;
+    }
+    const cls = (w.body && w.body.length) || (w.noBody && w.noBody.length) || (w.origin && w.origin.length) || w.noChinese ? classOf(p) : null;
+    if (w.body && w.body.length && !w.body.some((b) => BODY_FA[b] === cls.body)) return false;
+    if (w.noBody && w.noBody.some((b) => BODY_FA[b] === cls.body)) return false;
+    if (w.origin && w.origin.length && !w.origin.some((o) => ORIGIN_FA[o] === cls.origin)) return false;
+    if (w.noChinese && cls.chinese) return false;
+    if (w.exclude && w.exclude.length && keysOf(w.exclude).has(P.modelOf(p).key)) return false;
+    if (w.bodyCond && BODY_MAX[w.bodyCond] != null) {
+      const lv = P.bodyCondition(p).level;
+      if (lv && P.BODY_LEVELS[lv] && P.BODY_LEVELS[lv].rank > BODY_MAX[w.bodyCond]) return false;
+    }
+    return true;
+  }
+
+  /**
+   * The ads for one lead.
+   * posts: market posts (deals.marketPost), deals: computeDeals(posts) Map, opts: { now, life, guide, limit }.
+   * Returns { mode: models | budget, items: [{ token, post, deal, pct, zone, good }], total, good, insufficient, usual } or null.
+   *   pct: price against the usual price (−0.07 = 7% under); good: «عالی» or «خوب» and not «با احتیاط».
+   *   insufficient: no active ad in the budget and no usual price in it either (usual: the model's lowest usual price).
+   */
+  function matchLead(lead, posts, deals, { now = Date.now(), life = null, guide = null, limit = 10 } = {}) {
+    const w = lead && lead.want;
+    if (!w || !lead || lead.type === 'seller' || lead.type === 'partner') return null;
+    const keys = keysOf(w.models);
+    const max = Number(w.priceMax) || null;
+    const min = Number(w.priceMin) || 0;
+    if (!keys.size && !max) return null;
+    const active = posts.filter((p) => p && !p.removed && p.price > 0 && !P.fakePrice(p.price) && D.lifeOf(p, now, life).status === 'active');
+    let cand;
+    let mode;
+    if (keys.size) {
+      mode = 'models';
+      cand = active.filter((p) => keys.has(P.modelOf(p).key) && (!max || p.price <= max) && p.price >= min);
+    } else {
+      // no model: «خرید با بودجه» over the active ads
+      mode = 'budget';
+      cand = D.budgetPicks(active, deals, { min, max, kmMax: w.kmMax || null }).picks.map((x) => x.post);
+    }
+    cand = cand.filter((p) => !D.isInstallment(p) && !D.isBuyAd(p) && fits(p, w));
+    const items = cand.map((p) => {
+      const d = deals.get(p.token) || null;
+      const pct = d && d.expected ? (p.price - d.expected) / d.expected : null;
+      const v = d && d.expected ? D.priceVerdict(p.price, d.expected, d.fairTop) : null;
+      const zone = v ? v.zone : null;
+      return { token: p.token, post: p, deal: d, pct, zone, good: !!(d && !d.caution && (zone === 'great' || zone === 'good')) };
+    });
+    // best offer first: a known price under its usual one, then the rest; «با احتیاط» and unknown last
+    const rank = (x) => (x.deal ? (x.deal.caution || x.zone === 'suspect' ? 1 : 0) : 2);
+    items.sort((a, b) => rank(a) - rank(b) || (a.pct == null ? 1 : b.pct == null ? -1 : a.pct - b.pct) || a.post.price - b.post.price);
+    let insufficient = null;
+    let usual = null;
+    if (mode === 'models' && max) {
+      // the usual price of the model in the years asked for (deals.js «قیمت‌یاب»)
+      const g = (guide || D.priceGuide(posts, { now })).filter((x) => keys.has(x.modelKey) && x.enough && x.market
+        && (!w.yearMin || shamsi(x.year) >= shamsi(w.yearMin)) && (!w.yearMax || shamsi(x.year) <= shamsi(w.yearMax)));
+      if (g.length) {
+        const lo = g.reduce((a, b) => (b.market < a.market ? b : a));
+        usual = { price: lo.market, label: lo.label, year: lo.year };
+        if (!items.length && lo.market > max) insufficient = usual;
+      }
+    }
+    return { mode, items: items.slice(0, limit), total: items.length, good: items.filter((x) => x.good), insufficient, usual };
+  }
+
+  /** The models of a lead that no saved search covers (from the ads each search has read). */
+  function uncovered(lead, coveredKeys) {
+    const w = lead && lead.want;
+    if (!w || !w.models) return [];
+    return w.models.filter((m) => (m.keys || []).length && !(m.keys || []).some((k) => coveredKeys.has(k)));
+  }
+
+  /** A link as people read it (Divar's Persian slugs unescaped: shorter in an SMS too). */
+  const readableUrl = (u) => { try { return decodeURI(u || ''); } catch (_) { return u || ''; } };
+
+  /** A short text for the customer: each ad with its specs, price, how it stands, and its link. */
+  function sendText(items, { fa = (s) => String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]) } = {}) {
+    const price = (v) => (v >= 1e9 ? `${fa(+(v / 1e9).toFixed(3))} میلیارد`.replace('.', '٫') : `${fa(Math.round(v / 1e6))} میلیون`);
+    return items.map((x, i) => {
+      const p = x.post;
+      const bits = [p.year ? `مدل ${fa(p.year)}` : '', p.mileage != null ? `${fa(Math.round(p.mileage / 1000))} هزار کیلومتر` : '', p.color || '', p.gearbox || ''].filter(Boolean).join('، ');
+      const vs = x.pct == null ? '' : x.pct < -0.005 ? ` (${fa(Math.round(-x.pct * 100))}٪ زیر قیمت معمول)` : x.pct > 0.005 ? ` (${fa(Math.round(x.pct * 100))}٪ بالاتر از قیمت معمول)` : ' (هم‌قیمت بازار)';
+      return `${fa(i + 1)}. ${p.title}${bits ? ` — ${bits}` : ''}\nقیمت: ${price(p.price)} تومان${vs}\n${readableUrl(p.url)}`.trim();
+    }).join('\n\n');
+  }
+
+  /**
+   * What the bot sends to the host for each open buyer: { leadId: { tokens, good: [{ t, f }] } }
+   * (f = when the ad was first seen; the host makes the lead «فوری» for a good ad newer than it knew).
+   */
+  function matchesPayload(leads, posts, deals, { now = Date.now(), life = null, guide = null } = {}) {
+    const out = {};
+    const g = guide || D.priceGuide(posts, { now });
+    for (const l of leads) {
+      if (!l || l.deleted || ['deal', 'sold', 'lost'].includes(l.stage || 'new') || !['buyer', 'trade', undefined].includes(l.type)) continue;
+      const m = matchLead(l, posts, deals, { now, life, guide: g, limit: 30 });
+      if (!m) continue;
+      out[l.id] = { tokens: m.items.map((x) => x.token), good: m.good.map((x) => ({ t: x.token, f: x.post.firstSeenAt || 0 })) };
+    }
+    return out;
+  }
+
+  const api = { classOf, fits, matchLead, uncovered, sendText, matchesPayload, readableUrl, CHINESE_MAKES };
+  root.NojaLeadMatch = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

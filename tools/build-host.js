@@ -25,7 +25,7 @@ fs.copyFileSync(path.join(ROOT, 'src', 'deals.js'), path.join(OUT, 'deals.js'));
 fs.copyFileSync(path.join(ROOT, 'src', 'car-models.js'), path.join(OUT, 'car-models.js'));
 fs.copyFileSync(path.join(ROOT, 'src', 'market.js'), path.join(OUT, 'market.js'));
 // «پیگیری لید»: the same rules on both panels
-for (const f of ['leads.js', 'leadparse.js', 'xlsx.js']) fs.copyFileSync(path.join(ROOT, 'src', f), path.join(OUT, f));
+for (const f of ['leads.js', 'leadparse.js', 'xlsx.js', 'leadmatch.js']) fs.copyFileSync(path.join(ROOT, 'src', f), path.join(OUT, f));
 // Server side
 for (const f of ['api.php', 'setup.php', 'cron.php', 'update.php', '.htaccess']) fs.copyFileSync(path.join(ROOT, 'host', f), path.join(OUT, f));
 fs.cpSync(path.join(ROOT, 'host', 'lib'), path.join(OUT, 'lib'), { recursive: true });

@@ -460,35 +460,9 @@ function adFlags(ad) {
 // ---------- where a car is made, and its body («ساخت» / «بدنه» filters) ----------
 // Divar has neither, so they are worked out here: «مونتاژ» or «وارداتی» in the name, a Western
 // model year (Divar writes imported cars that way), Iran's own makes; the body from the model.
-const IRAN_MAKES = ['پژو', 'سمند', 'دنا', 'رانا', 'پراید', 'تیبا', 'ساینا', 'کوییک', 'شاهین', 'سایپا', 'زامیاد', 'تارا', 'آریسان', 'وانت آریسان', 'پیکان', 'ری را', 'ایران خودرو', 'ریسپکت', 'نیسان آبی']
-  .map((x) => P.normalizeText(x));
-// made here though sometimes advertised with a Western year
-const ASSEMBLED_MAKES = ['فونیکس', 'ام وی ام', 'جک', 'کی ام سی', 'بسترن', 'هایما', 'دیگنیتی', 'فیدلیتی', 'لاماری', 'آریو'].map((x) => P.normalizeText(x));
-const startsWithAny = (k, list) => list.some((b) => k === b || k.startsWith(`${b} `));
-const carClassMemo = new Map();
-/** { origin: 'ایرانی' | 'مونتاژ' | 'وارداتی', body: 'سدان' | 'هاچبک' | 'شاسی‌بلند' | 'وانت' | 'ون' } */
-function carClass(p) {
-  const m = P.modelOf(p);
-  const ck = `${m.key}|${m.trim}|${p.brand || ''}|${p.year > 1900 ? 'w' : 's'}`;
-  let c = carClassMemo.get(ck);
-  if (c) return c;
-  const name = P.normalizeText(`${m.label} ${m.trim} ${p.brand || ''}`);
-  const k = m.key;
-  const origin = /مونتاژ/.test(name) ? 'مونتاژ'
-    : startsWithAny(k, ASSEMBLED_MAKES) ? 'مونتاژ'
-      : p.year > 1900 || /وارداتی/.test(name) ? 'وارداتی'
-        : startsWithAny(k, IRAN_MAKES) ? 'ایرانی' : 'مونتاژ';
-  const body = /وانت|پیکاپ|پادرا|(^| )z ?2[48]( |$)|اکستند|کارون|دو کابین|تک کابین/.test(name) ? 'وانت'
-    : /(^| )ون( |$)/.test(name) ? 'ون'
-      : /(^| )sd( |$)|صندوق/.test(name) ? 'سدان'
-        : /تیگو|(^| )x(22|33|55|60|70|5|7)( |$)|ix ?35|ix ?55|توسان|سانتافه|اسپورتیج|سورنتو|(^| )fx( |$)|جک s5|h30|کراس|cs ?35|cs ?55|راوفور|پاترول|لندکروزر|پرادو|bx ?\d|هاوال|t77|t99|ایگل|(^| )t8( |$)|جک j4|سمند x7|کاپرا|مونجارو|کوراندو|رکستون|تیوولی|پالیسید|کونا|cx ?\d|qx|q5|q7|گرند ویتارا|جیمنی|کیکس|قشقایی|ایکس تریل|مورانو|تاهو|شاسی/.test(name) ? 'شاسی‌بلند'
-          : /(^| )206( |$)|207|i20|i10|تیبا 2|کوییک|پراید 111|پراید 141|هاچبک|ساندرو|ریو|پیکانتو|ام جی 3|315 هاچ|گلف|پولو|یاریس/.test(name) ? 'هاچبک'
-            : 'سدان';
-  c = { origin, body };
-  if (carClassMemo.size > 20000) carClassMemo.clear();
-  carClassMemo.set(ck, c);
-  return c;
-}
+// The rules live in src/leadmatch.js (classOf), shared with «پیگیری لید» and the bot.
+/** { origin: 'ایرانی' | 'مونتاژ' | 'وارداتی', body: 'سدان' | 'هاچبک' | 'شاسی‌بلند' | 'وانت' | 'ون', chinese } */
+function carClass(p) { return globalThis.NojaLeadMatch.classOf(p); }
 
 /** Post enriched with its follow-up data, for lists. */
 function enrich(post) {
