@@ -562,7 +562,11 @@ async function ldMakeSearch(l, model) {
   const city = (CITIES.find(([, n]) => n === cityName) || ['tehran'])[0];
   if (!confirm(`جستجوی «${label}» در ${CITY_NAME[city] || city} ساخته و ربات برایش فرستاده شود؟`)) return;
   try {
-    await startScan({ query: model ? model.label.replace(/\s*\(.*\)$/, '') : '', city, yearMin: w.yearMin || null, yearMax: w.yearMax || null, priceMin: model ? null : w.priceMin || null, priceMax: w.priceMax ? Math.round(w.priceMax * (model ? 1.1 : 1)) : null, maxAds: 150 });
+    // the exact address Divar takes for the model (its catalog), when the catalog has it; else the name as text
+    const item = model ? catalogItems().find((x) => !x.brand && P.normalizeText(x.fa) === P.normalizeText(model.label)) : null;
+    const top = w.priceMax ? Math.round(w.priceMax * (model ? 1.1 : 1)) : '';
+    const searchUrl = item ? divarBudgetUrl(item.path, { city, max: top, yearMin: w.yearMin || '', yearMax: w.yearMax || '' }) : '';
+    await startScan({ searchUrl: searchUrl || undefined, query: model ? model.label.replace(/\s*\(.*\)$/, '') : '', city, yearMin: w.yearMin || null, yearMax: w.yearMax || null, priceMin: model ? null : w.priceMin || null, priceMax: w.priceMax ? Math.round(w.priceMax * (model ? 1.1 : 1)) : null, maxAds: 150 });
   } catch (e) { toast(e.message, 'err'); }
 }
 

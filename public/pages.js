@@ -305,7 +305,7 @@ function searchSelect(searchKey, onPick, withCount) {
     list.map((c) => h('option', { value: c.key, selected: c === cur }, withCount ? `${c.label} (${fa(c.n)})` : c.label)));
 }
 
-/** The brand of a model key («پژو 206» → «پژو»), from Divar's list of makes (divar-models.json). */
+/** The brand of a model key («پژو 206» → «پژو»), from Divar's list of makes (divar-cars.json). */
 function brandOfModel(key) {
   if (!CATALOG.brands) return String(key || '').split(' ')[0] || 'سایر';
   if (!CATALOG.brandIndex) {
@@ -333,8 +333,8 @@ function trimWordsOf(s) {
   return t.split(' ').filter(Boolean);
 }
 /**
- * A model's trim group, as Divar groups it (divar-trims.json: Divar's own trim list of each model,
- * read from its car pages): «پانوراما دنده‌ای», «اتوماتیک TU5P», «تیپ ۵»… An ad is put under the
+ * A model's trim group, as Divar groups it (divar-cars.json trims: Divar's own trim list of each model,
+ * read from its filter): «پانوراما دنده‌ای», «اتوماتیک TU5P», «تیپ ۵»… An ad is put under the
  * longest Divar trim whose words it all has, whatever site and spelling it came from. «SD» and
  * «کروک» are groups of their own; a model Divar has no list for: «تیپ N», else the first two words.
  */

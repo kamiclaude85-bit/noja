@@ -6,15 +6,14 @@
    its own model and year.
    ========================================================= */
 
-/** Divar's makes and models (built once from Divar's car pages: divar-models.json). */
+/** Divar's makes, models and trims, as Divar's own filter lists them (divar-cars.json, built by tools/divar-cars.js). */
 const CATALOG = { brands: null, loading: null, items: null, models: null };
 function loadCatalog() {
   if (CATALOG.brands) return Promise.resolve(CATALOG.brands);
   if (!CATALOG.loading) {
-    // Divar's trims of each model (divar-trims.json) come with it, for the car picker's trim step
-    const trims = fetch('divar-trims.json').then((r) => r.json()).then((j) => { CATALOG.trims = j.models || {}; }).catch(() => { CATALOG.trims = {}; });
-    CATALOG.loading = Promise.all([fetch('divar-models.json').then((r) => r.json()), trims]).then(([j]) => { CATALOG.brands = j.brands || []; return CATALOG.brands; })
-      .catch(() => { CATALOG.brands = []; return CATALOG.brands; });
+    // the trims of each model (j.trims) come with it, for the car picker's trim step
+    CATALOG.loading = fetch('divar-cars.json').then((r) => r.json()).then((j) => { CATALOG.trims = j.trims || {}; CATALOG.brands = j.brands || []; return CATALOG.brands; })
+      .catch(() => { CATALOG.trims = {}; CATALOG.brands = []; return CATALOG.brands; });
   }
   return CATALOG.loading;
 }

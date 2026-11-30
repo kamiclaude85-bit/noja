@@ -21,7 +21,7 @@ const API = 'https://commons.wikimedia.org/w/api.php';
 
 /** The catalog's English address of a model: "hyundai sonata yf", or null. */
 function englishName(modelKey) {
-  const cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'public', 'divar-models.json'), 'utf8'));
+  const cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'public', 'divar-cars.json'), 'utf8'));
   let best = null;
   for (const b of cat.brands || []) {
     for (const m of [{ slug: '', fa: b.fa }, ...(b.models || [])]) {

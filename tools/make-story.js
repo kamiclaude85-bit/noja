@@ -41,7 +41,7 @@ function makerOf(modelKey) {
   const first = modelKey.split(' ')[0];
   if (IKCO.test(first)) return 'ایران‌خودرو';
   if (SAIPA.test(first)) return first === 'زامیاد' ? 'زامیاد' : 'سایپا';
-  if (!CATALOG) { try { CATALOG = JSON.parse(fs.readFileSync(path.join(ROOT, 'public', 'divar-models.json'), 'utf8')); } catch (_) { CATALOG = { brands: [] }; } }
+  if (!CATALOG) { try { CATALOG = JSON.parse(fs.readFileSync(path.join(ROOT, 'public', 'divar-cars.json'), 'utf8')); } catch (_) { CATALOG = { brands: [] }; } }
   for (const b of CATALOG.brands || []) {
     for (const m of b.models || []) {
       const k = P.normalizeText(m.fa);
