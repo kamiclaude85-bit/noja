@@ -2014,7 +2014,10 @@ function renderDeals(view, params) {
   const period = reviewPeriod();
   const sKeys = searchKeysOf(searchKey);
   // only ads seen in the last days (an ad not seen for a while may be sold: it is never an offer)
-  const base = (a) => (!sKeys || a.searches.some((k) => sKeys.has(k))) && inCity(a, city) && inPeriod(a, period) && !a.removed && stageOf(a) !== 'rejected' && lifeOfAd(a).status === 'active';
+  // An accident / front-chassis hit (the same detection as the ad's warning label) or a price far too
+  // cheap to be true («مشکوک») is never on this page, whatever tab; it stays in the ads list with its warning.
+  const risky = (a) => { const d = App.deals.get(a.token); return !!d && ((d.body && d.body.level === 'accident') || d.discount > NojaDeals.TOO_CHEAP); };
+  const base = (a) => (!sKeys || a.searches.some((k) => sKeys.has(k))) && inCity(a, city) && inPeriod(a, period) && !a.removed && stageOf(a) !== 'rejected' && lifeOfAd(a).status === 'active' && !risky(a);
   // «ارزان‌شده»: the seller lowered the price in the last 7 days (judged on the price bar).
   // «همراه مکانیک» / «خودرو۴۵»: their cars under the usual price; «نمایشگاهی»: the other dealers
   const isPick = (a, t) => {
