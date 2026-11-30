@@ -24,7 +24,7 @@ function followUpSearches(store, run) {
   for (const m of missing) {
     if (!m.year || !m.label || m.label === 'نامشخص') continue;
     // Divar's year filter is in Persian years; foreign cars are listed by Western year.
-    const years = m.year > 1900 ? [m.year - 622, m.year - 621] : [m.year, m.year];
+    const years = [m.year, m.year]; // Divar filters exactly the year given, Shamsi or Gregorian: no conversion
     out.push({
       query: m.label, yearMin: years[0], yearMax: years[1], city: c.city, maxAds: 40,
       maxAgeDays: c.maxAgeDays, speed: c.speed, dailyLimit: c.dailyLimit, batch: c.batch,

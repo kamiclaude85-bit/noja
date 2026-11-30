@@ -356,7 +356,7 @@ function renderBudget(view, params) {
   const gatherMissing = async () => {
     const batch = Math.random().toString(36).slice(2, 10);
     const list = r.missing.filter((m) => m.year && m.label !== 'نامشخص').slice(0, 6).map((m) => {
-      const ys = m.year > 1900 ? [m.year - 622, m.year - 621] : [m.year, m.year];
+      const ys = [m.year, m.year]; // Divar filters exactly the year given: no conversion
       return { query: m.label, yearMin: ys[0], yearMax: ys[1], city: budgetCity(), maxAgeDays: reviewPeriod(), maxAds: 40, speed: 'slow', batch };
     });
     try { await api('/api/scan-batch', { method: 'POST', body: { items: list } }); toast(`${fa(list.length)} جستجوی هم‌مدل در نوبت ربات گذاشته شد.`); await App.refreshState(); location.hash = '#/runs'; } catch (e) { toast(e.message, 'err'); }
