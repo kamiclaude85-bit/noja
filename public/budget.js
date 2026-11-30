@@ -18,16 +18,38 @@ function loadCatalog() {
   return CATALOG.loading;
 }
 
-/** Everything you can pick: a whole make («رانا») or one model («پژو 206»). */
+/**
+ * Everything you can pick, all from Divar's own list (divar-cars.json): a whole make («رانا»), one
+ * model («پژو 206») or one trim («بنز کلاس E E350»). `n` is the name folded for matching what is typed.
+ */
 function catalogItems() {
   if (CATALOG.items) return CATALOG.items;
   const out = [];
+  const seen = new Set();
+  const add = (i) => { if (!i.path || seen.has(i.path)) return; seen.add(i.path); out.push({ ...i, key: i.path, n: foldName(i.fa) }); };
+  const trims = (list) => { for (const t of list || []) { add({ fa: t.fa, path: t.path, kind: 'trim' }); trims(t.trims); } };
   for (const b of CATALOG.brands || []) {
-    out.push({ key: b.slug, fa: b.fa, path: b.slug, origin: b.origin || '', brand: true });
-    for (const m of b.models || []) out.push({ key: `${b.slug}/${m.slug}`, fa: m.fa, path: `${b.slug}/${m.slug}`, origin: b.origin || '' });
+    add({ fa: b.fa, path: b.slug, origin: b.origin || '', brand: true, kind: 'brand' });
+    for (const m of b.models || []) { add({ fa: m.fa, path: `${b.slug}/${m.slug}`, kind: 'model' }); trims(m.trims); }
   }
   if (CATALOG.brands) CATALOG.items = out;
   return out;
+}
+
+// Persian spellings of the Latin letters («اس دی» = SD, «ای» = E): car names mix both
+const LETTER_FA = { ای: 'e', بی: 'b', سی: 'c', دی: 'd', اف: 'f', جی: 'g', اچ: 'h', آی: 'i', کی: 'k', ال: 'l', ام: 'm', ان: 'n', اس: 's', تی: 't', یو: 'u', وی: 'v', ایکس: 'x', وای: 'y', زد: 'z', پی: 'p', آر: 'r' };
+/** A name folded for matching: no case, no spaces or marks, one spelling for digits. */
+function foldName(t) { return P.normalizeText(String(t || '')).replace(/[\s\-_.()/،,+]+/g, ''); }
+/**
+ * What was typed, as the spellings it may mean: as typed, and with Persian letter names turned into
+ * letters («206 اس دی» → «206sd»), spaces and marks left out.
+ */
+function foldQueries(text) {
+  const q = P.normalizeText(String(text || '')).trim();
+  const out = new Set([q.replace(/[\s\-_.()/،,+]+/g, '')]);
+  const words = q.split(/[\s\-_.()/،,+]+/).filter(Boolean);
+  if (words.some((w) => LETTER_FA[w])) out.add(words.map((w) => LETTER_FA[w] || w).join(''));
+  return [...out].filter(Boolean);
 }
 
 /**
@@ -119,7 +141,14 @@ function renderBudget(view, params) {
   // ---- 1. which cars ----
   // A pick is one of Divar's makes or models, or just the words typed («پاترول»: every ad that says so).
   const pickOf = (k) => byKey.get(k) || (/^t:./.test(k) ? { key: k, fa: k.slice(2), text: true } : null);
-  const matching = (q) => items.filter((i) => P.normalizeText(i.fa).includes(q) || i.key.includes(q)).sort((a, b) => Number(!!b.brand) - Number(!!a.brand) || a.fa.length - b.fa.length);
+  // A typed text (any case, spacing, Persian or Latin letters) → every make, model and trim of Divar's list whose name has it.
+  const matching = (text) => {
+    const qs = foldQueries(text);
+    if (!qs.length) return [];
+    const rank = { brand: 0, model: 1, trim: 2 };
+    return items.filter((i) => qs.some((q) => i.n.includes(q) || i.key.toLowerCase().includes(q)))
+      .sort((a, b) => Number(qs.includes(b.n)) - Number(qs.includes(a.n)) || rank[a.kind] - rank[b.kind] || a.fa.length - b.fa.length);
+  };
   let picks = (s.picks || []).filter(pickOf);
   const chips = h('div', { class: 'pick-chips' });
   const sugg = h('div', { class: 'pick-sugg', role: 'listbox' });
@@ -138,15 +167,15 @@ function renderBudget(view, params) {
     const text = search.value.replace(/\s+/g, ' ').trim();
     const q = P.normalizeText(text);
     if (!q) return;
-    const list = matching(q);
-    const one = list.find((i) => P.normalizeText(i.fa) === q) || (list.length === 1 ? list[0] : null);
+    const list = matching(text);
+    const one = list.find((i) => foldQueries(text).includes(i.n)) || (list.length === 1 ? list[0] : null);
     addPick(one ? one.key : `t:${text}`);
   };
   const drawSugg = () => {
     const q = P.normalizeText(search.value);
     let list;
     if (q) {
-      list = matching(q).slice(0, 8);
+      list = matching(search.value).slice(0, 30); // all that match, not only the first
     } else {
       // Nothing typed: a few popular ones to start from — not once a car has been chosen.
       list = picks.length ? [] : POPULAR.slice(0, 8).map((k) => byKey.get(k)).filter(Boolean);
@@ -268,9 +297,9 @@ function renderBudget(view, params) {
   // Where on Divar a pick is searched: its own page; typed words → the models they name, else Divar's text search.
   const divarTargets = (i) => {
     if (!i.text) return [{ path: i.path, name: i.fa }];
-    const list = matching(P.normalizeText(i.fa));
+    const list = matching(i.fa);
     const models = list.filter((x) => !x.brand);
-    const found = (models.length ? models : list).slice(0, 4).map((x) => ({ path: x.path, name: x.fa }));
+    const found = (models.length ? models : list).slice(0, 12).map((x) => ({ path: x.path, name: x.fa }));
     return found.length ? found : [{ path: '', q: i.fa, name: i.fa }];
   };
   const searchDivar = async (L, btn) => {
