@@ -23,10 +23,8 @@ test('finds the ad clearly under the usual price for the same model and year', (
   assert.equal(d.get('deal').level, 'hot');
   assert.ok(d.get('deal').reasons[0].includes('زیر قیمت معمول'));
   assert.equal(d.get('a').deal, false);
-  // three model years away: only an approximate judgement (same trim, prices moved to its year), never an offer
-  assert.equal(d.get('other-year').approx, 'years');
-  assert.equal(d.get('other-year').deal, false);
-  assert.equal(d.get('other-year').level, null);
+  // three model years away: no comparison at all (only the same trim within ±2 years counts)
+  assert.equal(d.get('other-year'), undefined);
 });
 
 test('mileage is taken into account', () => {
@@ -108,12 +106,16 @@ test('too few of the same year: approximate from nearby years, never a special o
     car('older', 420, 100000, { year: 1396 })];
   const d = computeDeals(posts);
   const o = d.get('older');
-  assert.equal(o.approx, 'years');
+  assert.equal(o.span, 1, 'the same trim, one year apart: a valid comparison');
   assert.ok(Math.abs(o.expected - 501e6 / 1.05) < 6e6, 'moved one year back, about 5% (no step measured for this model)');
-  assert.equal(o.deal, false);
-  assert.equal(o.sure, false);
-  assert.match(o.reasons[0], /تقریبی/);
+  assert.equal(o.deal, true, '5 or more of the same trim within ±1 year is a valid group');
+  assert.match(o.reasons[0], /سال ±۱/);
   assert.equal(d.get('a').approx, null, 'the same year is still compared exactly');
+  // fewer than 5 within ±2 years: the usual price is uncertain: no percent, never an offer
+  const few = computeDeals([car('a', 500, 100000), car('b', 505, 100000), car('c', 495, 100000), car('older', 420, 100000, { year: 1396 })]).get('older');
+  assert.equal(few.uncertain, true);
+  assert.equal(few.deal, false);
+  assert.equal(few.discount, 0);
 });
 
 test('needs enough similar ads', () => {
@@ -327,7 +329,7 @@ test('audit fixes: one zero-km ad does not swing the mileage effect; the year st
   const older = [3240, 3250, 3260, 3270].map((p, i) => mk(`o${i}`, p, 30000, 1402));
   const lone = mk('lone', 3000, 30000, 1401);
   const d2 = D.computeDeals([...used, ...older, lone]);
-  assert.equal(d2.get('lone').approx, 'years');
+  assert.equal(d2.get('lone').span, 2);
   // «معقول» reaches at least 4% over the usual price, more when the market itself is wider (max 8%)
   assert.ok(d.fairTop >= 1.04 && d.fairTop <= 1.08);
   assert.equal(D.priceVerdict(3.762e9, 3.6e9).zone, 'high'); // 4.5% over

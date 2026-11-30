@@ -272,6 +272,7 @@ function delta(p) {
   // Only the usual price of the same model + trim + year (mileage and body counted in). The median
   // of the visible list mixes models and depends on this device's filters, so it is not shown.
   if (!p._deal || !p._deal.expected || !p.price) return null;
+  if (p._deal.uncertain) return { cls: 'fair', text: 'قیمت معمول نامطمئن' }; // too few comparable ads: no percent
   const r = p.price / p._deal.expected;
   const ap = p._deal.approx ? 'حدود ' : ''; // compared with nearby years / other trims
   // the same edges as the price bar: «عالی» and «خوب» are under the usual price, «معقول» around it
@@ -755,6 +756,7 @@ const ZONE_TEXT = { suspect: 'مشکوک — خیلی ارزان', great: 'قی�
  */
 function priceBar(p) {
   const d = p._deal;
+  if (d && d.uncertain) return h('div', { class: 'pbar-note' }, 'قیمت معمول نامطمئن است: ', (d.reasons || [])[0] || 'نمونهٔ هم‌مدل و هم‌تیپ کم است', '. درصد ارزانی یا گرانی نشان داده نمی‌شود.');
   const v = d && NojaDeals.priceVerdict(p.price, d.expected, d.fairTop);
   const divar = (p.fields || {})['ارزیابی قیمت'];
   const divarLine = divar ? h('div', { class: 'pbar-divar' }, 'ارزیابی سایت: ', h('b', null, divar)) : null;

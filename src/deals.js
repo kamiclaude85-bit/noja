@@ -466,8 +466,10 @@
   }
 
   /** Ads whose price can be part of a market: real cash price of a car you can see, recent enough. */
+  // A zero-km / new car (500 km or less, or «صفر» in its title) is priced apart: never in a used car's market.
+  const isZeroKm = (p) => (p.mileage != null && p.mileage <= 500) || /صفر/.test(String(p.title || ''));
   function marketable(p, now) {
-    return realPrice(p) && p.year && !isInstallment(p) && !isHavaleh(p) && !isBuyAd(p) && condOf(p).level !== 'accident'
+    return realPrice(p) && p.year && !isZeroKm(p) && !isInstallment(p) && !isHavaleh(p) && !isBuyAd(p) && condOf(p).level !== 'accident'
       && (!refOf(p) || now - refOf(p) <= WIDE_DAYS * DAY);
   }
 
@@ -651,7 +653,8 @@
     const reasons = [];
     const warnings = [];
     let score = discount;
-    const basis = g.approx === 'years' ? `${fa(g.n)} آگهی همین مدل و تیپ از سال‌های نزدیک، تقریبی`
+    const basis = g.span != null && !g.uncertain ? (g.span ? `${fa(g.n)} آگهی همین مدل و تیپ، سال ±${fa(g.span)}` : `${fa(g.n)} آگهی هم‌مدل، هم‌تیپ و هم‌سال`)
+      : g.approx === 'years' ? `${fa(g.n)} آگهی همین مدل و تیپ از سال‌های نزدیک، تقریبی`
       : g.approx === 'trims' ? `${fa(g.n)} آگهی همین مدل با تیپ‌های دیگر، تقریبی`
         : g.approx === 'few' ? `فقط ${fa(g.n)} آگهی هم‌مدل و هم‌سال، تقریبی` : `${fa(g.n)} آگهی هم‌مدل و هم‌سال`;
     const timeBasis = g.wide ? `، ${fa(WIDE_DAYS)} روز اخیر، تقریبی` : '';
@@ -722,8 +725,8 @@
     else if (caution) level = 'caution';
     else if (cheap && dealer) level = 'dealer';
     else if (cheap) level = score >= HOT_MIN ? 'hot' : score >= SPECIAL_MIN ? 'good' : 'buy';
-    return {
-      model: g.key, peers: g.n, sure: g.sure && !g.approx, approx: g.approx || null, timeApprox: !!g.wide, timeNote: g.timeNote || null, installment, expected: Math.round(expected), discount, score,
+    const res = {
+      model: g.key, peers: g.n, span: g.span != null ? g.span : null, sure: g.sure && !g.approx, approx: g.approx || null, timeApprox: !!g.wide, timeNote: g.timeNote || null, installment, expected: Math.round(expected), discount, score,
       // what it was compared with: the asking prices (as if clean) and the usual mileage
       range: [Math.round(g.min), Math.round(g.max)], medKm: g.medKm, newCar: nc, capped: !!capped,
       // how spread the comparable prices are (middle half), and where «معقول» ends for this market:
@@ -733,6 +736,14 @@
       level, deal: level === 'hot' || level === 'good', goodBuy: level === 'buy', caution: level === 'caution', dealer,
       body: c, reasons, warnings, options: opt.notes.length ? { factor: opt.factor, notes: opt.notes } : null,
     };
+    if (g.uncertain) {
+      // fewer than 5 ads of the same model, trim and year (±2): a price is shown, but no percent, no offer
+      res.uncertain = true;
+      res.level = null; res.deal = false; res.goodBuy = false; res.caution = false;
+      res.discount = 0; res.score = 0;
+      res.reasons = [`قیمت معمول نامطمئن است: فقط ${fa(g.n)} آگهی هم‌مدل و هم‌تیپ از سال‌های نزدیک (±۲) هست`];
+    }
+    return res;
   }
 
   /**
@@ -841,6 +852,10 @@
    *   ≥5 of the same trim, ±2 years · ≥5 of the model, ±1 year · then the same with ≥3 → approx
    * Prices of other years are moved to this ad's year.
    */
+  // Mileage in the same range: within 50,000 km, or 75% of the larger of the two if that is more
+  // (30,000 and 100,000 km are alike, 20,000 and 200,000 are not). An ad with no mileage written is kept.
+  const comparableKm = (p, q) => p.mileage == null || q.mileage == null || Math.abs(p.mileage - q.mileage) <= Math.max(50000, 0.75 * Math.max(p.mileage, q.mileage));
+
   function marketFor(p, exactList, modelList) {
     const y = P.shamsiYear(p.year);
     const trim = trimOf(p);
@@ -851,21 +866,18 @@
       if (bodyCache) bodyCache.set(c, condOf(q));
       return c;
     });
-    const exact = guideFor((exactList || []).filter((q) => q.token !== p.token));
-    if (exact.enough && exact.n >= DEAL_PEERS) return exact;
-    const sameTrim = others.filter((q) => trimOf(q) === trim);
-    const years = guideFor(moved(sameTrim.filter((q) => Math.abs(P.shamsiYear(q.year) - y) <= 2)));
-    if (years.enough && years.n >= DEAL_PEERS) return { ...years, approx: 'years' };
-    // other trims only of the same kind: a manual car is never priced against automatics, nor a
-    // plain engine against turbos (they cost hundreds of millions more)
-    const trims = guideFor(moved(others.filter((q) => sameKind(q, p) && Math.abs(P.shamsiYear(q.year) - y) <= 1)));
-    if (trims.enough && trims.n >= DEAL_PEERS) return { ...trims, approx: 'trims' };
-    if (exact.enough) return { ...exact, approx: 'few' };
-    if (years.enough) return { ...years, approx: 'years' };
-    // the same trim further off (±3 years) before other trims
-    const far = guideFor(moved(sameTrim.filter((q) => Math.abs(P.shamsiYear(q.year) - y) <= 3)));
-    if (far.enough) return { ...far, approx: 'years' };
-    if (trims.enough) return { ...trims, approx: 'trims' };
+    // Only the same make + model + trim (Divar's fields), in the same mileage range; the same year first,
+    // then ±1 year, then once ±2; prices of other years are moved to this ad's year.
+    const exact = guideFor((exactList || []).filter((q) => q.token !== p.token && comparableKm(p, q)));
+    if (exact.enough && exact.n >= DEAL_PEERS) return { ...exact, span: 0 };
+    const pool = others.filter((q) => trimOf(q) === trim && comparableKm(p, q));
+    const within = (d) => guideFor(moved(pool.filter((q) => Math.abs(P.shamsiYear(q.year) - y) <= d)));
+    const one = within(1);
+    if (one.enough && one.n >= DEAL_PEERS) return { ...one, span: 1 };
+    const two = within(2);
+    if (two.enough && two.n >= DEAL_PEERS) return { ...two, span: 2 };
+    // still too few: the usual price is shown as uncertain (no percent, never a special offer)
+    if (two.enough) return { ...two, span: 2, uncertain: true, approx: 'few' };
     return null;
   }
 
