@@ -1012,6 +1012,41 @@
     for (const [k, v] of by) if (v.length >= 3) out.set(k, { n: v.length, median: Math.round(median(v)) });
     return out;
   }
+  // ---------------------------------------------------------------------------
+  // The mileage label («کم‌کار / کارکرد معقول / پرکار»): against the median mileage of the active ads of
+  // the same make + model + trim, ±1 year (5 or more); else against the car's age × 18,000 km a year.
+  // «معقول» is 70% to 130% of that. Archived, zero-km and doubtful mileages never count in the median.
+  // ---------------------------------------------------------------------------
+  const USAGE_PER_YEAR = 18000;
+  const USAGE_LOW = 0.7;
+  const USAGE_HIGH = 1.3;
+  const USAGE_PEERS = 5;
+  /** The mileages of the live ads, by model + trim: { by: Map(key → [{ y (Persian year), km, token }]) }. */
+  function usageIndex(posts, { now = Date.now(), life = null } = {}) {
+    const by = new Map();
+    for (const q of liveOnly(posts, now, life)) {
+      if (!q || q.removed || !q.year || q.mileage == null || q.mileage < 1000 || isZeroKm(q)) continue;
+      // doubtful: more than 60,000 km a year is a typing slip, not a car
+      if (q.mileage / P.carAge(q, now) > 60000) continue;
+      const k = `${P.modelOf(q).key}|${trimOf(q)}`;
+      if (!by.has(k)) by.set(k, []);
+      by.get(k).push({ y: P.shamsiYear(q.year), km: q.mileage, token: q.token });
+    }
+    return { by };
+  }
+  /** { level: low | normal | high, label, perYear, base, basis: 'market' | 'age', n } for one ad, or null with no usable mileage. */
+  function usageOf(index, p, now = Date.now()) {
+    if (!p || p.mileage == null || p.mileage < 1000 || !p.year) return null;
+    const age = P.carAge(p, now);
+    const y = P.shamsiYear(p.year);
+    const peers = ((index && index.by.get(`${P.modelOf(p).key}|${trimOf(p)}`)) || []).filter((x) => x.token !== p.token && Math.abs(x.y - y) <= 1);
+    const market = peers.length >= USAGE_PEERS;
+    const base = market ? median(peers.map((x) => x.km)) : age * USAGE_PER_YEAR;
+    const r = p.mileage / base;
+    const level = r < USAGE_LOW ? 'low' : r <= USAGE_HIGH ? 'normal' : 'high';
+    return { level, label: level === 'low' ? 'کم‌کار' : level === 'normal' ? 'کارکرد معقول' : 'پرکار', perYear: Math.round(p.mileage / age), base: Math.round(base), basis: market ? 'market' : 'age', n: peers.length };
+  }
+
   /** The price index of every model: { series(scope), models(), factor(post) } (see buildIndex). */
   function priceIndex(posts, { now = Date.now(), life = null } = {}) {
     posts = liveOnly(posts, now, life);
@@ -1019,7 +1054,7 @@
     return buildIndex(posts, now);
   }
 
-  const api = { lifeOf, cleanLife, LIFE_DEFAULT, marketPost, seenAtOf, priceIndex, marketDays, WINDOW_DAYS, WIDE_DAYS, computeDeals, crossDuplicates, optionPremiums: () => optionPremiums, optionAdjust, OPTION_FA, trimKey, trimOf, kindOf, newCarFor, newCarCeiling, priceVerdict, ZONES, isInstallment, marketable: (p, now = Date.now()) => marketable(p, now), modelName, priceGuide, myCarPrice, budgetPicks, isHavaleh, isBuyAd, tipConflict, BODY_FACTORS, DEAL_MIN, SPECIAL_MIN, HOT_MIN, TOO_CHEAP, MARKET_DAYS };
+  const api = { usageIndex, usageOf, lifeOf, cleanLife, LIFE_DEFAULT, marketPost, seenAtOf, priceIndex, marketDays, WINDOW_DAYS, WIDE_DAYS, computeDeals, crossDuplicates, optionPremiums: () => optionPremiums, optionAdjust, OPTION_FA, trimKey, trimOf, kindOf, newCarFor, newCarCeiling, priceVerdict, ZONES, isInstallment, marketable: (p, now = Date.now()) => marketable(p, now), modelName, priceGuide, myCarPrice, budgetPicks, isHavaleh, isBuyAd, tipConflict, BODY_FACTORS, DEAL_MIN, SPECIAL_MIN, HOT_MIN, TOO_CHEAP, MARKET_DAYS };
   root.NojaDeals = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

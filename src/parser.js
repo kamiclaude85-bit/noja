@@ -904,12 +904,16 @@
    * Returns { perYear, level: low|normal|high|veryHigh, label } or null (unknown, or 0 km).
    */
   const USAGE_LEVELS = [[8000, 'low', 'کم‌کار'], [20000, 'normal', 'کارکرد معقول'], [30000, 'high', 'پرکار'], [Infinity, 'veryHigh', 'خیلی پرکار']];
-  function usageRate(post, now = Date.now()) {
-    if (!post || post.mileage == null || post.mileage < 1000 || !post.year) return null;
+  /** The age of a car in years (half a year at least, +0.5 for the part of its year gone), from its Persian or Western model year. */
+  function carAge(post, now = Date.now()) {
     const d = new Date(now);
     // the Persian year starts around 21 March
     const curYear = d.getFullYear() - (d.getMonth() > 2 || (d.getMonth() === 2 && d.getDate() >= 21) ? 621 : 622);
-    const age = Math.max(0.5, curYear - shamsiYear(post.year) + 0.5);
+    return Math.max(0.5, curYear - shamsiYear(post.year) + 0.5);
+  }
+  function usageRate(post, now = Date.now()) {
+    if (!post || post.mileage == null || post.mileage < 1000 || !post.year) return null;
+    const age = carAge(post, now);
     const perYear = post.mileage / age;
     const [, level, label] = USAGE_LEVELS.find(([max]) => perYear < max);
     return { perYear: Math.round(perYear), level, label };
@@ -1093,6 +1097,7 @@
     BODY_LEVELS,
     shamsiYear,
     usageRate,
+    carAge,
     yearInRange,
     fakePrice,
     doorsOf,

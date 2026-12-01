@@ -66,7 +66,7 @@ function refreshBrowser(force) {
 
 // ---------- filtering ----------
 // yearly mileage low or reasonable (a zero-km car counts; unknown mileage does not)
-const usageOk = (p) => { if (p.mileage == null) return false; const u = P.usageRate(p); return !u || u.level === 'low' || u.level === 'normal'; };
+const usageOk = (p) => { if (p.mileage == null) return false; const u = usageFor(p); return !u || u.level === 'low' || u.level === 'normal'; };
 const numIn = (v) => { const n = P.parseNumber(v); return n == null ? null : n; };
 
 function passes(p, f, skip) {

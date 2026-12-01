@@ -394,6 +394,7 @@ App.refreshAds = async (force) => {
     // with Bama's new-car prices of the day: a used car's usual price is never above them
     App.deals = globalThis.NojaDeals.computeDeals(App.marketPosts, { newPrices: App.bamaPrices && App.bamaPrices.items, life: App.life });
     App.dups = globalThis.NojaDeals.crossDuplicates(App.marketPosts);
+    App.usage = globalThis.NojaDeals.usageIndex(App.marketPosts, { life: App.life }); // the mileage label's basis
     App.computeGuide();
     App.emit('ads');
     return true;
@@ -521,11 +522,14 @@ function sourceChip(p) {
 /**
  * «کم‌کار / کارکرد معقول / پرکار» chip from the yearly mileage; on the ad page with the number.
  */
+/** The mileage label of an ad: against its own make + model + trim, ±1 year (deals.js usageOf). */
+function usageFor(p) { return App.usage ? globalThis.NojaDeals.usageOf(App.usage, p) : P.usageRate(p); }
 function usageChip(p, long) {
-  const u = P.usageRate(p);
+  const u = usageFor(p);
   if (!u) return null;
   const per = `حدود ${fa(Math.round(u.perYear / 1000))} هزار کیلومتر در سال`;
-  return h('span', { class: `use-tag u-${u.level}`, title: `${per} (معمول در ایران: ۱۵ تا ۲۰ هزار)` }, long ? `${u.label} — ${per}` : u.label);
+  const basis = u.basis === 'market' ? `معقول: ۷۰٪ تا ۱۳۰٪ میانهٔ ${fa(u.n)} آگهی هم‌مدل (${fa(Math.round(u.base / 1000))} هزار)` : `معقول: ۷۰٪ تا ۱۳۰٪ سن × ۱۸ هزار (${fa(Math.round(u.base / 1000))} هزار)`;
+  return h('span', { class: `use-tag u-${u.level}`, title: `${per}\n${basis}` }, long ? `${u.label} — ${per}` : u.label);
 }
 
 function dealBadge(deal, long) {
