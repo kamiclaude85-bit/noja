@@ -204,7 +204,9 @@ function renderFilters(force) {
     h('div', { class: 'fgroup' }, h('span', { class: 'label' }, 'قیمت (میلیون تومان)'),
       h('div', { class: 'range' }, rangeInput('priceMin', 'از'), rangeInput('priceMax', 'تا'))),
     h('div', { class: 'fgroup' }, h('span', { class: 'label' }, 'سال مدل'),
-      h('div', { class: 'range' }, rangeInput('yearMin', 'از'), rangeInput('yearMax', 'تا'))),
+      h('div', { class: 'range' }, rangeInput('yearMin', 'از'), rangeInput('yearMax', 'تا')),
+      // a Western year takes only Western-year ads; both bounds in one calendar (parser.js yearBounds)
+      (() => { const w = P.yearWarning(numIn(f.yearMin) != null ? P.normalizeYear(numIn(f.yearMin)) : null, numIn(f.yearMax) != null ? P.normalizeYear(numIn(f.yearMax)) : null); return w ? h('small', { class: 'muted' }, w) : null; })()),
     h('div', { class: 'fgroup' }, h('span', { class: 'label' }, 'حداکثر کارکرد (کیلومتر)'), rangeInput('kmMax', 'مثلاً ۱۵۰۰۰۰')),
     chipGroup('_origin', 'ساخت'),
     chipGroup('_body', 'بدنه'),

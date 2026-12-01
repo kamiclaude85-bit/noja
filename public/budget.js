@@ -132,7 +132,8 @@ function renderBudget(view, params) {
   // Prices are typed in millions; a big number is taken as toman.
   const toToman = (v) => { const n = P.parseNumber(v); return n == null ? 0 : (n < 100000 ? n * 1e6 : n); };
   // Years as Divar filters them: Persian («۹۸» → 1398; a Western year → its Persian one).
-  const toYear = (v) => { const n = P.normalizeYear(v); return n ? P.shamsiYear(n) : null; };
+  // Divar filters exactly the year given (Persian or Western): no conversion
+  const toYear = (v) => P.normalizeYear(v) || null;
   const shown = params.get('go') === '1';
   const caution = params.get('view') === 'caution';
   const items = catalogItems();
@@ -279,14 +280,15 @@ function renderBudget(view, params) {
   // ---- the limits, as numbers ----
   const limits = () => {
     const min = toToman(s.from); const max = toToman(s.to);
-    const yMin = toYear(s.yearMin); const yMax = toYear(s.yearMax);
-    return { min, max, yMin, yMax, kmMax: P.parseNumber(s.kmMax) || null };
+    const yb = P.yearBounds(toYear(s.yearMin), toYear(s.yearMax));
+    return { min, max, yMin: yb.min, yMax: yb.max, kmMax: P.parseNumber(s.kmMax) || null, warning: P.yearWarning(toYear(s.yearMin), toYear(s.yearMax)) };
   };
   const check = () => {
     takeTyped();
     keep();
     err.textContent = '';
     const L = limits();
+    if (L.warning) toast(L.warning); // «از» and «تا» in two calendars: read as Western
     if (L.min && L.max && L.min > L.max) { err.textContent = 'بودجهٔ «از» بیشتر از «تا» است.'; return null; }
     if (L.yMin && L.yMax && L.yMin > L.yMax) { err.textContent = 'سال «از» بیشتر از «تا» است.'; return null; }
     return L;

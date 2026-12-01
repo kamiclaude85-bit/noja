@@ -919,10 +919,35 @@
     return { perYear: Math.round(perYear), level, label };
   }
 
-  /** Is the model year inside the range? Either side may be a Persian or a Western year. */
+  /**
+   * The bounds of a year search, read one way: { min, max, western, mixed }.
+   * A bound above 1700 is a Western year. If either bound is Western the search is a Western-year one
+   * (the other bound, if it is a Persian year, is read as Western: +621) and `mixed` says so.
+   */
+  function yearBounds(min, max) {
+    const west = (v) => v != null && v > 1700;
+    const western = west(min) || west(max);
+    const mixed = western && min != null && max != null && west(min) !== west(max);
+    const lift = (v) => (v == null ? null : western && !west(v) ? v + 621 : v);
+    return { min: lift(min), max: lift(max), western, mixed };
+  }
+  /** The warning for a search whose two year bounds are not in the same calendar, or ''. */
+  function yearWarning(min, max) {
+    return yearBounds(min, max).mixed ? 'سال «از» و «تا» یکی میلادی و یکی شمسی است؛ جستجو میلادی حساب شد (سال شمسی + ۶۲۱).' : '';
+  }
+
+  /**
+   * Is the model year inside the range? A Western-year search (a bound above 1700) takes only ads whose
+   * year is Western too; a Persian-year search takes both (a Western year is converted).
+   */
   function yearInRange(year, min, max) {
+    if (year == null) return true;
+    const b = yearBounds(min, max);
+    if (b.western) {
+      if (year < 1700) return false;
+      return !(b.min != null && year < b.min) && !(b.max != null && year > b.max);
+    }
     const y = shamsiYear(year);
-    if (y == null) return true;
     if (min != null && y < shamsiYear(min)) return false;
     if (max != null && y > shamsiYear(max)) return false;
     return true;
@@ -1099,6 +1124,8 @@
     usageRate,
     carAge,
     yearInRange,
+    yearBounds,
+    yearWarning,
     fakePrice,
     doorsOf,
     searchRule,

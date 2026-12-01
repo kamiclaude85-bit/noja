@@ -205,7 +205,8 @@ test('model year: a Western year («۲۰۰۱») and a Persian one («۱۳۸۰»)
   assert.ok(P.yearInRange(1997, 1376, 1380));
   assert.ok(!P.yearInRange(2002, 1376, 1380));
   assert.ok(!P.yearInRange(1996, 1376, 1380));
-  assert.ok(P.yearInRange(1379, 1997, 2001), 'a range typed in Western years');
+  assert.ok(P.yearInRange(1999, 1997, 2001), 'a range typed in Western years takes Western-year ads');
+  assert.ok(!P.yearInRange(1379, 1997, 2001), '…and not Persian-year ads');
   assert.ok(P.yearInRange(null, 1376, 1380), 'unknown year is kept');
   const c = { query: 'پاترول 2 در', yearMin: 76, yearMax: 80 };
   assert.ok(P.matchesCriteria({ year: 2000, price: 2e9, brand: 'نیسان پاترول 2 در 4 سیلندر', title: 'پاترول مدل ۷۹' }, c));
@@ -339,4 +340,27 @@ test('mileage written in thousands on an older car («کارکرد ۲۵۰»), no
   assert.strictEqual(P.fixMileage({ mileage: 120000, year: 1390 }, now).mileage, 120000);
   const twice = P.fixMileage(P.fixMileage({ mileage: 44, year: 1402 }, now), now);
   assert.strictEqual(twice.mileage, 44000);
+});
+
+test('a Western-year search takes only Western-year ads; a Persian-year search takes both', () => {
+  const ok = (year, c) => P.matchesCriteria({ title: 'x', brand: 'پژو 206', year }, c, null);
+  // 2015 does not bring a 1394 ad (the same car in the other calendar)
+  assert.equal(ok(1394, { yearMin: 2015, yearMax: 2015 }), false);
+  assert.equal(ok(2015, { yearMin: 2015, yearMax: 2015 }), true);
+  assert.equal(P.yearInRange(1394, 2015, 2015), false);
+  // 2015 to 2017: only Western years
+  assert.deepEqual([1395, 1396, 2014, 2015, 2016, 2017, 2018].map((y) => P.yearInRange(y, 2015, 2017)), [false, false, false, true, true, true, false]);
+  // 1394 to 1396: as before, both calendars (a Western year is converted)
+  assert.deepEqual([1393, 1394, 1395, 1396, 1397, 2015, 2016, 2017, 2018].map((y) => P.yearInRange(y, 1394, 1396)), [false, true, true, true, false, true, true, true, false]);
+  // two calendars in one search: read as a Western-year one, with a warning
+  assert.equal(P.yearInRange(1395, 2015, 1396), false);
+  assert.equal(P.yearInRange(2017, 2015, 1396), true, '1396 + 621 = 2017');
+  assert.equal(P.yearInRange(2018, 2015, 1396), false);
+  assert.match(P.yearWarning(2015, 1396), /میلادی و یکی شمسی/);
+  assert.equal(P.yearWarning(2015, 2017), '');
+  assert.equal(P.yearWarning(1394, 1396), '');
+  // the address sent to Divar keeps the years as given
+  assert.match(P.buildSearchUrl({ city: 'tehran', yearMin: 2015, yearMax: 2017 }), /production-year=2015-2017/);
+  // a search by its Divar link: the same rule from the link's years
+  assert.equal(P.outOfLimits({ year: 1394, price: 5e8 }, P.limitsOf({ searchUrl: 'https://divar.ir/s/tehran/car?production-year=2015-2017' })), true);
 });
