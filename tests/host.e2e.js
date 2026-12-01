@@ -216,11 +216,20 @@ async function main() {
     fs.writeFileSync(path.join(sday, 'frame-1.png'), Buffer.from('png1'));
     const story = new Story({ root: storyRoot, dataDir });
     story.cloud = cloud;
-    assert.equal(await story.upload(), 2, 'video and frame sent');
+    fs.writeFileSync(path.join(sday, 'meta.json'), JSON.stringify({ dataAt: 1, stale: false, cars: [], noPhoto: [{ name: 'دنا', label: 'دنا', file: 'دنا.jpg', n: 9 }] }));
+    assert.equal(await story.upload(), 3, 'video, frame and notes sent');
     assert.equal(await story.upload(), 0, 'not sent twice');
     const si = await api('/api/story');
     assert.equal(si.host, true);
-    assert.deepEqual(si.days[0], { day: '2026-11-20', video: true, frames: ['frame-1.png'] });
+    assert.equal(si.days[0].day, '2026-11-20');
+    assert.deepEqual(si.days[0].frames, ['frame-1.png']);
+    assert.equal(si.days[0].video, true);
+    assert.equal(si.days[0].meta.noPhoto[0].file, 'دنا.jpg', 'the notes (cars with no photo) reach the online panel');
+    // the story tool on a PC with no fresh data reads the ads from here with the bot's key
+    const botAds = await fetch(`${BASE}api/bot/ads`, { headers: { 'x-radyab-key': key } });
+    assert.equal(botAds.status, 200);
+    assert.ok(Array.isArray((await botAds.json()).ads), 'the ads, as the panel has them');
+    assert.equal((await fetch(`${BASE}api/bot/ads`)).status, 403, 'only with the bot key');
     const part = await fetch(`${BASE}api/story/2026-11-20/story.mp4`, { headers: { cookie, range: 'bytes=100-199' } });
     assert.equal(part.status, 206, 'the video answers byte ranges (phones)');
     assert.equal((await part.arrayBuffer()).byteLength, 100);

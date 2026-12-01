@@ -376,7 +376,7 @@ function story_dir(): string {
 
 /** Only «YYYY-MM-DD» days and «story.mp4» / «frame-N.png» files: nothing outside the folder. */
 function story_valid(string $day, string $name): bool {
-    return (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) && (bool) preg_match('/^(story\.mp4|frame-\d{1,2}\.png)$/', $name);
+    return (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) && (bool) preg_match('/^(story\.mp4|meta\.json|frame-\d{1,2}\.png)$/', $name);
 }
 
 /** Keeps the newest $keep days. */
@@ -399,7 +399,8 @@ function story_info(): array {
         $files = scandir(story_dir() . '/' . $d) ?: [];
         $frames = array_values(array_filter($files, fn ($f) => (bool) preg_match('/^frame-\d+\.png$/', $f)));
         usort($frames, fn ($a, $b) => (int) preg_replace('/\D/', '', $a) <=> (int) preg_replace('/\D/', '', $b));
-        $out[] = ['day' => $d, 'video' => in_array('story.mp4', $files, true), 'frames' => $frames];
+        $meta = in_array('meta.json', $files, true) ? json_decode((string) @file_get_contents(story_dir() . '/' . $d . '/meta.json'), true) : null;
+        $out[] = ['day' => $d, 'video' => in_array('story.mp4', $files, true), 'meta' => is_array($meta) ? $meta : null, 'frames' => $frames];
     }
     return ['enabled' => true, 'host' => true, 'busy' => false, 'lastError' => '', 'today' => date('Y-m-d'), 'days' => $out];
 }

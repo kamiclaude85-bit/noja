@@ -13,7 +13,8 @@ const { execFile } = require('node:child_process');
 const DEFAULT_HOUR = 11;
 const localDay = (t = Date.now()) => new Date(t).toLocaleDateString('en-CA');
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-const FILE_RE = /^(story\.mp4|frame-\d{1,2}\.png)$/;
+const FILE_RE = /^(story\.mp4|meta\.json|frame-\d{1,2}\.png)$/;
+const STALE_RETRY = 30 * 60 * 1000; // after «stale data», look again only this often
 
 class Story {
   constructor({ root, dataDir, log = () => {}, enabled = true }) {
@@ -45,6 +46,7 @@ class Story {
     const day = localDay();
     const out = path.join(this.dir, day, 'story.mp4');
     if (!force && fs.existsSync(out)) return Promise.resolve(false);
+    if (!force && this.staleAt && Date.now() - this.staleAt < STALE_RETRY) return Promise.resolve(false);
     this.busy = true;
     this.lastError = '';
     return new Promise((resolve) => {
@@ -52,7 +54,9 @@ class Story {
         this.busy = false;
         if (err) { this.lastError = String(err.message || err).split('\n')[0]; this.log(err); resolve(false); return; }
         this.log(`story: ${String(stdout).trim().split('\n').pop()}`);
-        resolve(true);
+        const m = this.meta(day);
+        this.staleAt = m && m.stale ? Date.now() : 0; // old data: no story, try again later
+        resolve(!(m && m.stale));
       });
     });
   }
@@ -88,7 +92,7 @@ class Story {
       const sent = this.sent;
       for (const d of this.info(7).days) {
         const dir = path.join(this.dir, d.day);
-        const files = [...d.frames, ...(d.video ? ['story.mp4'] : [])];
+        const files = [...d.frames, ...(d.video ? ['story.mp4'] : []), ...(d.meta ? ['meta.json'] : [])];
         if (!d.video) continue; // still being built
         // built again since it was sent: its video is newer
         const stamp = Math.round(fs.statSync(path.join(dir, 'story.mp4')).mtimeMs);
@@ -107,6 +111,11 @@ class Story {
     return n;
   }
 
+  /** The day's notes (meta.json: data date, cars, cars with no photo), or null. */
+  meta(day) {
+    try { return JSON.parse(fs.readFileSync(path.join(this.dir, day, 'meta.json'), 'utf8')); } catch (_) { return null; }
+  }
+
   /** The recent days: [{ day, video, frames: ['frame-1.png', …] }], newest first. */
   info(limit = 7) {
     let days = [];
@@ -123,6 +132,7 @@ class Story {
         return {
           day,
           video: files.includes('story.mp4'),
+          meta: files.includes('meta.json') ? this.meta(day) : null,
           frames: files.filter((f) => /^frame-\d+\.png$/.test(f)).sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0])),
         };
       }),

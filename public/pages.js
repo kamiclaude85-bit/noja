@@ -1862,6 +1862,7 @@ async function drawStory(box) {
         s.host ? null : h('label', { class: 'field-inline' }, 'هر روز از', hour),
         s.lastError ? h('div', { class: 'crm-alert' }, icon('alert'), `ساخت آخرین استوری ناموفق بود: ${s.lastError}`) : null),
       latest ? h('section', { class: 'card story-day' },
+        storyNotes(latest, s),
         h('div', { class: 'card-h' }, h('h2', null, latest.day === s.today ? 'امروز' : dayFa(latest.day)),
           latest.video ? h('a', { class: 'btn primary sm', href: fileUrl(latest.day, 'story.mp4', true) }, icon('download', 'sm'), 'دانلود ویدیو') : null),
         h('div', { class: 'story-media' },
@@ -1875,6 +1876,20 @@ async function drawStory(box) {
     if (s.busy) timer = setTimeout(async () => { if (!box.isConnected) return; s = await api('/api/story').catch(() => s); draw(); }, 8000);
   };
   draw();
+}
+
+/** The notes of a story day (meta.json): the data's date, a «stale data» warning, the cars, and the cars with no photo. */
+function storyNotes(day, s) {
+  const m = day.meta;
+  if (!m) return null;
+  const at = m.dataAt ? new Date(m.dataAt).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short' }) : 'نامشخص';
+  const src = m.source === 'online' ? 'پنل آنلاین' : 'این کامپیوتر';
+  return h('div', { class: 'story-notes' },
+    m.stale ? h('div', { class: 'crm-alert' }, icon('alert'), `داده کهنه است: آخرین آگهی خوانده‌شده ${at} است (بیش از ۲ روز پیش)؛ تا ربات داده تازه نیاورد، استوری ساخته نمی‌شود.`) : null,
+    h('small', { class: 'muted' }, `داده تا: ${at} — از ${src}`),
+    (m.cars || []).length ? h('div', { class: 'story-cars' }, m.cars.map((c) => h('span', { class: 'chip' }, c.name, c.kind === 'fresh' ? ' · تازه' : '', c.approx ? ' · تقریبی' : '', c.hasPhoto ? '' : ' · بی‌عکس'))) : null,
+    (m.noPhoto || []).length ? h('details', null, h('summary', null, `بی‌عکس‌ها (${fa(m.noPhoto.length)}) — عکس را در پوشهٔ media/cars با نام مدل بگذارید`),
+      h('ul', { class: 'items' }, m.noPhoto.map((x) => h('li', { class: 'item' }, h('div', { class: 'item-main' }, h('b', null, x.name), h('small', null, `${x.file} · ${fa(x.n)} آگهی`)))))) : null);
 }
 
 /** «استوری روزانه»: a page of its own in the menu. PC panel only. */

@@ -24,6 +24,13 @@ try {
         require_bot();
         json_out(200, bot_sync(body_json()));
     }
+    // The ads as the panel has them, for a tool on a PC where the bot is not running (the daily story,
+    // tools/make-story.js, when its own data is old): the bot's key, the same list the panel reads.
+    if ($path === '/bot/ads' && $method === 'GET') {
+        require_bot();
+        if (function_exists('ob_gzhandler') && !ini_get('zlib.output_compression')) ob_start('ob_gzhandler');
+        json_out(200, export_ads());
+    }
     // Remote update of the bot: the newest bot package (put here at «ثبت و نصب», see /bot-release
     // below), asked for by the bot with its key; it installs it itself when it is free.
     if ($path === '/bot/release' && $method === 'GET') { require_bot(); json_out(200, bot_release_info() ?: ['version' => null]); }
