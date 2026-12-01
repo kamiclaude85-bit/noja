@@ -24,7 +24,7 @@ function alerts() {
 }
 
 // ---- live bar: what the bot is searching right now (Divar and Bama can run together) ----
-const LIVE = { runs: new Map(), busy: false };
+const LIVE = { runs: new Map(), busy: false, open: prefs.get('radyab.liveOpen', false) === true }; // closed unless opened before
 /** Ids of the runs in progress now. */
 function liveIds() {
   const all = App.state.busyAll && App.state.busyAll.length ? App.state.busyAll : App.state.busy ? [App.state.busy] : [];
@@ -65,13 +65,23 @@ async function updateLiveBar() {
       reading ? h('div', { class: 'live-progress', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(total), 'aria-valuenow': String(done) },
         h('span', { style: 'width:' + Math.min(100, Math.round((done / total) * 100)) + '%' })) : null);
   });
-  bar.replaceChildren(
-    h('span', { class: 'live-pulse', 'aria-hidden': 'true' }),
-    h('div', { class: 'live-text' },
-      h('div', { class: 'live-title' }, ids.length > 1 ? `ربات همزمان در حال جستجو در ${[...new Set(ids.map((id) => { const r = liveRun(id); return SITE_FA[(r && r.criteria && r.criteria.source) || 'divar'] || SITE_FA.divar; }))].join(' و ')}` : 'ربات در حال جستجو',
-        queued ? h('small', null, ' · ' + fa(queued) + ' جستجوی دیگر در نوبت') : null),
-      rows),
-    h('a', { class: 'btn sm', href: ids.length > 1 ? '#/runs' : '#/run/' + encodeURIComponent(ids[0]) }, 'جزئیات'));
+  // one short line by default; a click opens the details of every site (kept in this browser).
+  // A captcha / sign-in the bot waits for is never hidden: the bar opens by itself with a red message.
+  const sites = new Set(ids.map((id) => { const r = liveRun(id); return (r && r.criteria && r.criteria.source) || 'divar'; }));
+  const needs = ids.map(liveRun).find((r) => r && (r.status === 'blocked' || r.status === 'waiting-login'));
+  const open = !!needs || LIVE.open;
+  const summary = `ربات در حال جستجو · ${fa(sites.size)} سایت${queued ? ` · ${fa(queued)} جستجو در نوبت` : ''}`;
+  const alertText = needs ? (needs.status === 'blocked' ? 'ربات منتظر شماست — سایت سؤال امنیتی (کپچا) پرسیده' : 'ربات منتظر شماست — ورود به سایت لازم است') : '';
+  bar.classList.toggle('open', open);
+  bar.classList.toggle('needs', !!needs);
+  bar.replaceChildren(...[
+    h('button', { class: 'live-head', type: 'button', 'aria-expanded': String(open), disabled: !!needs, onclick: () => { LIVE.open = !LIVE.open; prefs.set('radyab.liveOpen', LIVE.open); updateLiveBar(); } },
+      h('span', { class: 'live-pulse', 'aria-hidden': 'true' }),
+      h('span', { class: 'live-sum' }, needs ? alertText : summary),
+      h('span', { class: 'live-chev', 'aria-hidden': 'true' }, '‹')),
+    open ? h('div', { class: 'live-body' },
+      h('div', { class: 'live-text' }, rows),
+      h('a', { class: 'btn sm', href: ids.length > 1 ? '#/runs' : '#/run/' + encodeURIComponent(ids[0]) }, 'جزئیات')) : null].filter(Boolean));
   bar.hidden = false;
 }
 

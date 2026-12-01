@@ -993,8 +993,18 @@ tr.sold { opacity: .55; }
 .d-price .src-tag { margin-inline-start: 0; font-size: 12.5px; padding: 3px 10px; }
 .seg.sites { margin-bottom: 4px; }
 /* live bar: what the bot is doing now */
-.live-bar { position: sticky; top: 64px; z-index: 20; display: flex; align-items: center; gap: 12px; margin: 0; padding: 10px 16px;
+/* not sticky: it goes with the page. Closed it is one row: a dot, one line, an arrow. */
+.live-bar { display: flex; flex-direction: column; margin: 0; padding: 0 16px;
   background: var(--primary-soft); border-bottom: 1px solid color-mix(in srgb, var(--primary) 25%, transparent); }
+.live-head { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 13.5px; cursor: pointer; text-align: start; }
+.live-head:disabled { cursor: default; opacity: 1; }
+.live-sum { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.live-chev { flex: none; color: var(--text-2); font-size: 18px; line-height: 1; transition: transform .2s; transform: rotate(-90deg); }
+.live-bar.open .live-chev { transform: rotate(90deg); }
+.live-bar.needs { background: var(--bad-soft); border-bottom-color: var(--bad); }
+.live-bar.needs .live-sum { color: var(--bad); font-weight: 700; white-space: normal; }
+.live-bar.needs .live-pulse { background: var(--bad); }
+.live-body { display: flex; align-items: center; gap: 12px; padding: 4px 0 10px; }
 .live-bar[hidden] { display: none; }
 .live-pulse { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 0 color-mix(in srgb, var(--good) 60%, transparent); animation: livePulse 1.6s infinite; }
 @keyframes livePulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--good) 55%, transparent); } 70% { box-shadow: 0 0 0 9px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
