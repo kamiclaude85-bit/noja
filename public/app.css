@@ -905,6 +905,8 @@ tr.sold { opacity: .55; }
 .zone-note.z-suspect { color: var(--bad); }
 .pbar-advice i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-inline-end: 6px; vertical-align: middle; }
 .pbar-advice .great i { background: #1f7a4d; } .pbar-advice .good i { background: #5fb98a; } .pbar-advice .fair i { background: #f0c9a4; } .pbar-advice .high i { background: #d23c3c; }
+.delta.none { color: var(--text-3, var(--text-2)); background: transparent; font-weight: 400; }
+.pbar-approx { margin-top: 4px; opacity: .8; font-size: 12px; }
 .pbar-note { display: block; color: var(--text-3, var(--text-2)); font-size: 12px; }
 .pbar-divar { margin-top: 6px; font-size: 12.5px; color: var(--text-2); }
 @media (max-width: 420px) { .pbar-advice { grid-template-columns: 1fr; } }

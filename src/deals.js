@@ -27,7 +27,7 @@
   // price index of their model (an ad seen today at its price is not moved at all).
   const WINDOW_DAYS = 14;
   const WIDE_DAYS = 30;
-  const WIDE_MIN = 8;
+  const WIDE_MIN = 6; // 5 other ads and the ad itself: fewer in the last 14 days, the group looks back up to 30
   const HALF_LIFE = 7;
   const MARKET_DAYS = WIDE_DAYS;
   const DEAL_MIN = 0.05; // at least 5% under the usual price (after extras / problems)
@@ -38,8 +38,8 @@
   const TOO_CHEAP = 0.3; // more than 30% under: suspicious
   const ABSURD = 0.5; // more than half under: the price is not the car's price
   const STRICT_MIN = 0.15; // from 15% under, an ad must say enough about itself to be a special offer
-  const GUIDE_MIN = 3; // fewer comparable ads: no numbers
-  const GUIDE_SURE = 5; // fewer: «کم‌اطمینان»
+  const GUIDE_MIN = 5; // fewer ads of the same model, trim and year: no verdict and no price guide (only an approximate guide, info)
+  const GUIDE_SURE = 5;
   // «وام» as a word of its own: «میخوام» («I want») is not a loan
   const INSTALLMENT_RE = /پیش\s?پرداخت|اقساط|قسطی|(?<![؀-ۿ])وام(?![؀-ۿ])|لیزینگ|بیعانه|ضامن|شرایطی|چک\s?(صیادی|ماهانه)/;
   const HAVALEH_RE = /حواله/;
@@ -213,7 +213,7 @@
   }
   function groupKey(p) {
     const m = P.modelOf(p);
-    return `${m.key}|${trimOf(p)}|${p.year}`;
+    return `${m.key}|${trimOf(p)}|${P.shamsiYear(p.year)}`; // 1397 and 2018 are one model year
   }
 
   function median(a) {
@@ -607,8 +607,8 @@
       }
       const m = P.modelOf(p);
       // allTrims: one market per model and year, every trim together («همهٔ تیپ‌ها»)
-      const key = allTrims ? `${m.key}||${p.year}` : groupKey(p);
-      if (!groups.has(key)) groups.set(key, { key, modelKey: m.key, label: m.label, trim: allTrims ? '' : m.trim, year: p.year, list: [] });
+      const key = allTrims ? `${m.key}||${P.shamsiYear(p.year)}` : groupKey(p);
+      if (!groups.has(key)) groups.set(key, { key, modelKey: m.key, label: m.label, trim: allTrims ? '' : m.trim, year: P.shamsiYear(p.year), list: [] });
       // an ad that says when it was seen: its price moved to today's level, and its weight by age
       let q = p;
       const ref = refOf(p);
@@ -653,11 +653,8 @@
     const reasons = [];
     const warnings = [];
     let score = discount;
-    const basis = g.span != null && !g.uncertain ? (g.span ? `${fa(g.n)} آگهی همین مدل و تیپ، سال ±${fa(g.span)}` : `${fa(g.n)} آگهی هم‌مدل، هم‌تیپ و هم‌سال`)
-      : g.approx === 'years' ? `${fa(g.n)} آگهی همین مدل و تیپ از سال‌های نزدیک، تقریبی`
-      : g.approx === 'trims' ? `${fa(g.n)} آگهی همین مدل با تیپ‌های دیگر، تقریبی`
-        : g.approx === 'few' ? `فقط ${fa(g.n)} آگهی هم‌مدل و هم‌سال، تقریبی` : `${fa(g.n)} آگهی هم‌مدل و هم‌سال`;
-    const timeBasis = g.wide ? `، ${fa(WIDE_DAYS)} روز اخیر، تقریبی` : '';
+    const basis = `${fa(g.n)} آگهی هم‌مدل، هم‌تیپ و هم‌سال`;
+    const timeBasis = g.wide ? `، ${fa(WIDE_DAYS)} روز اخیر — بازهٔ زمانی تقریبی` : '';
     if (g.timeNote) reasons.push(`قیمت‌های ${fa(g.timeNote.days)} روز پیش ${fa(Math.abs(g.timeNote.pct))}٪ ${g.timeNote.pct > 0 ? 'بالاتر' : 'پایین‌تر'} حساب شده‌اند (قیمت بازار این مدل تغییر کرده)`);
     if (capped) reasons.push(`قیمت معمول به قیمت صفر محدود شد: صفر ${nc.year} امروز ${priceFa(nc.max)}، منهای حدود ۴٪ برای هر سال`);
     if (discount > 0.005) reasons.push(`${fa(Math.round(discount * 100))}٪ زیر قیمت معمول (${priceFa(Math.round(expected))}، از روی ${basis}${timeBasis})`);
@@ -715,18 +712,15 @@
     }
     const cheap = score >= DEAL_MIN;
     const caution = (installment || tooCheap || accident || doubts.length) && discount > DEAL_MIN;
-    // An approximate comparison is good enough to judge a price (the bar), not to put an ad in
-    // the special-offer or dealer lists; nor is an ad that buys cars or whose trim is unsure.
-    // Far too cheap is suspicious even against an approximate price: «با احتیاط» (Nov 2026: such
-    // ads were in no list at all, and their price bar said «عالی»).
+    // (a verdict only comes from 5 or more ads of the same model, trim and year: see marketFor)
+    // An ad that buys cars or whose trim is unsure is in no list.
     let level = null;
     if (buyAd || tip) level = null;
-    else if (g.approx) level = tooCheap ? 'caution' : null;
     else if (caution) level = 'caution';
     else if (cheap && dealer) level = 'dealer';
     else if (cheap) level = score >= HOT_MIN ? 'hot' : score >= SPECIAL_MIN ? 'good' : 'buy';
-    const res = {
-      model: g.key, peers: g.n, span: g.span != null ? g.span : null, sure: g.sure && !g.approx, approx: g.approx || null, timeApprox: !!g.wide, timeNote: g.timeNote || null, installment, expected: Math.round(expected), discount, score,
+    return {
+      model: g.key, peers: g.n, sure: true, approx: null, timeApprox: !!g.wide, timeNote: g.timeNote || null, installment, expected: Math.round(expected), discount, score,
       // what it was compared with: the asking prices (as if clean) and the usual mileage
       range: [Math.round(g.min), Math.round(g.max)], medKm: g.medKm, newCar: nc, capped: !!capped,
       // how spread the comparable prices are (middle half), and where «معقول» ends for this market:
@@ -736,14 +730,6 @@
       level, deal: level === 'hot' || level === 'good', goodBuy: level === 'buy', caution: level === 'caution', dealer,
       body: c, reasons, warnings, options: opt.notes.length ? { factor: opt.factor, notes: opt.notes } : null,
     };
-    if (g.uncertain) {
-      // fewer than 5 ads of the same model, trim and year (±2): a price is shown, but no percent, no offer
-      res.uncertain = true;
-      res.level = null; res.deal = false; res.goodBuy = false; res.caution = false;
-      res.discount = 0; res.score = 0;
-      res.reasons = [`قیمت معمول نامطمئن است: فقط ${fa(g.n)} آگهی هم‌مدل و هم‌تیپ از سال‌های نزدیک (±۲) هست`];
-    }
-    return res;
   }
 
   /**
@@ -839,46 +825,45 @@
     return { factor, notes };
   }
 
-  /**
-   * Too few ads of the same trim and year: compare with the same model and trim from nearby
-   * years (±2), then with other trims of the model (±1 year); prices moved to this ad's year.
-   * Marked `approx`.
-   */
-  const DEAL_PEERS = 5; // an exact comparison needs this many other ads of the same model, trim and year
-
-  /**
-   * The market one ad is judged against, most exact first:
-   *   ≥5 of the same trim and year → exact (the only kind that can make the lists)
-   *   ≥5 of the same trim, ±2 years · ≥5 of the model, ±1 year · then the same with ≥3 → approx
-   * Prices of other years are moved to this ad's year.
-   */
+  // A verdict (the price bar, the percent, special offers, good buys, «با احتیاط») comes only from
+  // DEAL_PEERS or more other ads of the same model, trim and year (Persian and Western years are one
+  // year: shamsiYear), in the last 14 days — up to 30 when there are fewer, marked «بازهٔ زمانی تقریبی».
+  // With fewer there is no verdict at all, only an approximate guide (information, never a category).
+  const DEAL_PEERS = 5;
   // Mileage in the same range: within 50,000 km, or 75% of the larger of the two if that is more
   // (30,000 and 100,000 km are alike, 20,000 and 200,000 are not). An ad with no mileage written is kept.
   const comparableKm = (p, q) => p.mileage == null || q.mileage == null || Math.abs(p.mileage - q.mileage) <= Math.max(50000, 0.75 * Math.max(p.mileage, q.mileage));
 
-  function marketFor(p, exactList, modelList) {
-    const y = P.shamsiYear(p.year);
-    const trim = trimOf(p);
-    const others = (modelList || []).filter((q) => q.token !== p.token);
-    const moved = (qs) => qs.map((q) => {
-      const step = yearSteps.has(P.modelOf(p).key) ? yearSteps.get(P.modelOf(p).key) : YEAR_STEP;
+  /** Ads of other model years with their prices moved to year `y` (Persian), by the model's own yearly step. */
+  function movedTo(qs, y, modelKey) {
+    const step = yearSteps.has(modelKey) ? yearSteps.get(modelKey) : YEAR_STEP;
+    return qs.map((q) => {
       const c = { ...q, price: q.price * (1 + step) ** (y - P.shamsiYear(q.year)) };
       if (bodyCache) bodyCache.set(c, condOf(q));
       return c;
     });
-    // Only the same make + model + trim (Divar's fields), in the same mileage range; the same year first,
-    // then ±1 year, then once ±2; prices of other years are moved to this ad's year.
-    const exact = guideFor((exactList || []).filter((q) => q.token !== p.token && comparableKm(p, q)));
-    if (exact.enough && exact.n >= DEAL_PEERS) return { ...exact, span: 0 };
-    const pool = others.filter((q) => trimOf(q) === trim && comparableKm(p, q));
-    const within = (d) => guideFor(moved(pool.filter((q) => Math.abs(P.shamsiYear(q.year) - y) <= d)));
-    const one = within(1);
-    if (one.enough && one.n >= DEAL_PEERS) return { ...one, span: 1 };
-    const two = within(2);
-    if (two.enough && two.n >= DEAL_PEERS) return { ...two, span: 2 };
-    // still too few: the usual price is shown as uncertain (no percent, never a special offer)
-    if (two.enough) return { ...two, span: 2, uncertain: true, approx: 'few' };
-    return null;
+  }
+  /**
+   * The approximate guide of a model and trim for a year with too few ads of its own: the middle price of
+   * the same model and trim in the years ±2 (prices moved to `y`), or null. Information only:
+   * { market, n, years: [first, last] (Persian), exact: how many ads of the year itself }.
+   */
+  function nearbyGuide(modelKey, trim, y, qs, exact) {
+    const pool = qs.filter((q) => trimOf(q) === trim && Math.abs(P.shamsiYear(q.year) - y) <= 2);
+    const g = guideFor(movedTo(pool, y, modelKey));
+    if (!g.enough) return null;
+    const ys = pool.map((q) => P.shamsiYear(q.year));
+    return { market: g.market, n: g.n, years: [Math.min(...ys), Math.max(...ys)], exact };
+  }
+
+  /** The market one ad is judged against: { ...guide } from its exact group, or { insufficient, n, guide }. */
+  function marketFor(p, exactList, modelList) {
+    const y = P.shamsiYear(p.year);
+    const own = (exactList || []).filter((q) => q.token !== p.token && comparableKm(p, q));
+    const exact = guideFor(own);
+    if (exact.enough && exact.n >= DEAL_PEERS) return exact;
+    const others = (modelList || []).filter((q) => q.token !== p.token && comparableKm(p, q));
+    return { insufficient: true, n: own.length, guide: nearbyGuide(P.modelOf(p).key, trimOf(p), y, others, own.length) };
   }
 
   function computeDeals(posts, { now = Date.now(), newPrices = null, life = null, ignoreLife = false } = {}) {
@@ -893,12 +878,14 @@
       byModel.get(g.modelKey).push(...g.list);
     }
     const out = new Map();
+    // ads with fewer than 5 of the same model, trim and year: no verdict, only the count and an approximate guide
+    out.noVerdict = new Map();
     for (const p of posts) {
       if (!realPrice(p) || p.removed || !p.year) continue;
       const key = groupKey(p);
       const g0 = groups.get(key);
       const g = marketFor(p, g0 && g0.list, byModel.get(P.modelOf(p).key));
-      if (!g) continue;
+      if (g.insufficient) { out.noVerdict.set(p.token, { n: g.n, guide: g.guide }); continue; }
       const d = judge(p, { ...g, key, newCar: newCarFor(p, newPrices) });
       if (life) {
         // an ad not seen for a while is never an offer (its price may be gone); it still has its price bar
@@ -927,10 +914,18 @@
    */
   function priceGuide(posts, { now = Date.now(), allTrims = false, life = null } = {}) {
     const groups = marketGroups(posts, now, allTrims, life);
+    learnYearSteps(groups);
     const sizes = new Map();
     for (const g of groups.values()) sizes.set(g.modelKey, (sizes.get(g.modelKey) || 0) + g.list.length);
+    const byModel = new Map();
+    for (const g of groups.values()) { if (!byModel.has(g.modelKey)) byModel.set(g.modelKey, []); byModel.get(g.modelKey).push(...g.list); }
     return Array.from(groups.values())
-      .map((g) => ({ key: g.key, modelKey: g.modelKey, label: g.label, trim: g.trim, year: g.year, total: g.list.length, ...guideFor(g.list) }))
+      .map((g) => {
+        const own = guideFor(g.list);
+        // too few ads of its own year: no numbers, only an approximate guide of the years around (info)
+        const near = !own.enough && !allTrims ? nearbyGuide(g.modelKey, trimOf(g.list[0]), P.shamsiYear(g.year), byModel.get(g.modelKey) || [], g.list.length) : null;
+        return { key: g.key, modelKey: g.modelKey, label: g.label, trim: g.trim, year: g.year, total: g.list.length, ...own, ...(near ? { nearby: near } : {}) };
+      })
       .sort((a, b) => sizes.get(b.modelKey) - sizes.get(a.modelKey) || a.modelKey.localeCompare(b.modelKey)
         || Number(b.enough) - Number(a.enough) || b.year - a.year || b.n - a.n);
   }
@@ -1079,7 +1074,7 @@
     return buildIndex(posts, now);
   }
 
-  const api = { priceChange, usageIndex, usageOf, lifeOf, cleanLife, LIFE_DEFAULT, marketPost, seenAtOf, priceIndex, marketDays, WINDOW_DAYS, WIDE_DAYS, computeDeals, crossDuplicates, optionPremiums: () => optionPremiums, optionAdjust, OPTION_FA, trimKey, trimOf, kindOf, newCarFor, newCarCeiling, priceVerdict, ZONES, isInstallment, marketable: (p, now = Date.now()) => marketable(p, now), modelName, priceGuide, myCarPrice, budgetPicks, isHavaleh, isBuyAd, tipConflict, BODY_FACTORS, DEAL_MIN, SPECIAL_MIN, HOT_MIN, TOO_CHEAP, MARKET_DAYS };
+  const api = { DEAL_PEERS, priceChange, usageIndex, usageOf, lifeOf, cleanLife, LIFE_DEFAULT, marketPost, seenAtOf, priceIndex, marketDays, WINDOW_DAYS, WIDE_DAYS, computeDeals, crossDuplicates, optionPremiums: () => optionPremiums, optionAdjust, OPTION_FA, trimKey, trimOf, kindOf, newCarFor, newCarCeiling, priceVerdict, ZONES, isInstallment, marketable: (p, now = Date.now()) => marketable(p, now), modelName, priceGuide, myCarPrice, budgetPicks, isHavaleh, isBuyAd, tipConflict, BODY_FACTORS, DEAL_MIN, SPECIAL_MIN, HOT_MIN, TOO_CHEAP, MARKET_DAYS };
   root.NojaDeals = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

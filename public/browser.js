@@ -273,6 +273,8 @@ function sortList(list) {
 function delta(p) {
   // Only the usual price of the same model + trim + year (mileage and body counted in). The median
   // of the visible list mixes models and depends on this device's filters, so it is not shown.
+  // fewer than 5 ads of its model, trim and year: no percent, no verdict — only the count
+  if (!p._deal && p._noDeal && p.price) return { cls: 'none', text: `مقایسهٔ کافی نداریم (${fa(p._noDeal.n)} آگهی هم‌سال)` };
   if (!p._deal || !p._deal.expected || !p.price) return null;
   if (p._deal.uncertain) return { cls: 'fair', text: 'قیمت معمول نامطمئن' }; // too few comparable ads: no percent
   const r = p.price / p._deal.expected;
@@ -707,7 +709,7 @@ function valueBlock(p) {
 
 /** Drawer: where this ad's price sits against «قیمت‌یاب» for the same model, trim and year. */
 function guideLine(p) {
-  const g = typeof guideOf === 'function' && p.price ? guideOf(p) : null;
+  const g = typeof guideOf === 'function' && p.price && !p._noDeal ? guideOf(p) : null; // no verdict, no percent against the guide either
   if (!g) return null;
   // With a price bar, all the numbers for this ad are there (one set, its mileage and body
   // counted in). A second «market / good buy» line here only contradicted it.
@@ -758,6 +760,12 @@ const ZONE_TEXT = { suspect: 'مشکوک — خیلی ارزان', great: 'قی�
  */
 function priceBar(p) {
   const d = p._deal;
+  // fewer than 5 ads of the same model, trim and year: no bar, no percent; a faint approximate guide as information
+  if (!d && p._noDeal && p.price && !NojaDeals.isInstallment(p)) {
+    const g = p._noDeal.guide;
+    return h('div', { class: 'pbar-note' }, `مقایسهٔ کافی نداریم (${fa(p._noDeal.n)} آگهی هم‌سال).`,
+      g ? h('div', { class: 'pbar-approx' }, `راهنمای تقریبی: میانهٔ همین مدل و تیپ در سال‌های ${faYear(g.years[0])} تا ${faYear(g.years[1])} (${fa(g.n)} آگهی) حدود ${formatPrice(g.market)} تومان — فقط اطلاعات است، حکم قیمت نیست.`) : null);
+  }
   if (d && d.uncertain) return h('div', { class: 'pbar-note' }, 'قیمت معمول نامطمئن است: ', (d.reasons || [])[0] || 'نمونهٔ هم‌مدل و هم‌تیپ کم است', '. درصد ارزانی یا گرانی نشان داده نمی‌شود.');
   const v = d && NojaDeals.priceVerdict(p.price, d.expected, d.fairTop);
   const divar = (p.fields || {})['ارزیابی قیمت'];

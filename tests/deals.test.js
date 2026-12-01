@@ -28,7 +28,7 @@ test('finds the ad clearly under the usual price for the same model and year', (
 });
 
 test('mileage is taken into account', () => {
-  const posts = [car('a', 500, 100000), car('b', 500, 100000), car('c', 500, 100000), car('d', 500, 100000),
+  const posts = [car('a', 500, 100000), car('b', 500, 100000), car('c', 500, 100000), car('d', 500, 100000), car('e', 500, 100000), car('f', 500, 100000),
     car('lowkm', 520, 30000), car('highkm', 470, 220000)];
   const d = computeDeals(posts);
   assert.ok(d.get('highkm').expected < 500e6, 'high mileage lowers the usual price');
@@ -37,7 +37,7 @@ test('mileage is taken into account', () => {
 });
 
 test('problems and suspicious prices are not recommended', () => {
-  const posts = [car('a', 500, 100000), car('b', 505, 100000), car('c', 495, 100000), car('d', 510, 100000),
+  const posts = [car('a', 500, 100000), car('b', 505, 100000), car('c', 495, 100000), car('d', 510, 100000), car('e', 498, 100000), car('f', 502, 100000),
     car('painted', 465, 100000, { body: 'دو لکه رنگ‌شدگی', engine: 'نیاز به تعمیر' }),
     car('scam', 300, 100000),
     car('loan', 420, 100000, { description: 'فروش اقساطی با ۲۰۰ میلیون پیش پرداخت' })];
@@ -101,21 +101,34 @@ test('body condition words: negations and dealer boilerplate', () => {
   assert.equal(lv('', 'تمام‌رنگ'), 'full');
 });
 
-test('too few of the same year: approximate from nearby years, never a special offer', () => {
-  const posts = [car('a', 500, 100000), car('b', 505, 100000), car('c', 495, 100000), car('d', 510, 100000), car('e', 500, 100000), car('f', 502, 100000),
-    car('older', 420, 100000, { year: 1396 })];
+test('a verdict needs 5 ads of the same model, trim and year; fewer: only an approximate guide, no category', () => {
+  const D = require('../src/deals');
+  const same = (n, price = 500, year = 1397) => Array.from({ length: n }, (_, i) => car(`s${year}-${i}`, price + i, 100000, { year }));
+  // 5 other ads of the same year: a verdict
+  const five = computeDeals([...same(5), car('ad', 430, 100000)]);
+  assert.equal(five.get('ad').deal, true);
+  assert.equal(five.get('ad').level, 'hot');
+  assert.match(five.get('ad').reasons[0], /۵ آگهی هم‌مدل، هم‌تیپ و هم‌سال/);
+  // 4 of the same year and 20 a year apart: no verdict, however many near years there are
+  const posts = [...same(4), ...same(10, 480, 1396), ...same(10, 520, 1398), car('ad', 400, 100000)];
   const d = computeDeals(posts);
-  const o = d.get('older');
-  assert.equal(o.span, 1, 'the same trim, one year apart: a valid comparison');
-  assert.ok(Math.abs(o.expected - 501e6 / 1.05) < 6e6, 'moved one year back, about 5% (no step measured for this model)');
-  assert.equal(o.deal, true, '5 or more of the same trim within ±1 year is a valid group');
-  assert.match(o.reasons[0], /سال ±۱/);
-  assert.equal(d.get('a').approx, null, 'the same year is still compared exactly');
-  // fewer than 5 within ±2 years: the usual price is uncertain: no percent, never an offer
-  const few = computeDeals([car('a', 500, 100000), car('b', 505, 100000), car('c', 495, 100000), car('older', 420, 100000, { year: 1396 })]).get('older');
-  assert.equal(few.uncertain, true);
-  assert.equal(few.deal, false);
-  assert.equal(few.discount, 0);
+  assert.equal(d.get('ad'), undefined, 'no verdict: no bar, no percent');
+  assert.equal(d.noVerdict.get('ad').n, 4, 'the count of the same year is told');
+  // ... but the approximate guide is there: the middle price of ±2 years, with the years and the count
+  const g = d.noVerdict.get('ad').guide;
+  assert.ok(g && g.n >= 5 && g.years[0] === 1396 && g.years[1] === 1398 && g.market > 400e6);
+  // it changes no category: not a special offer, not a good buy, not «با احتیاط»
+  for (const [, v] of d) { assert.equal(v.deal, false); assert.equal(v.goodBuy, false); }
+  assert.ok([...d.values()].every((v) => v.level == null || v.level === 'dealer' || v.level === 'caution'));
+  assert.equal([...d.keys()].includes('ad'), false);
+  // the same ads with the guide switched off (one more same-year ad) only add that ad's verdict
+  const more = computeDeals([...posts, ...same(1, 505, 1397)]);
+  assert.ok(more.get('ad'), 'the fifth ad of its year gives it a verdict');
+  // Western and Persian years are one year
+  const mixed = computeDeals([...same(3, 500, 1397), ...same(2, 500, 2018), car('ad2', 430, 100000, { year: 1397 })]);
+  assert.ok(mixed.get('ad2') && mixed.get('ad2').deal, '1397 and 2018 are one model year');
+  // an ad with too few of its year is never in the budget picks' judged list
+  assert.equal(D.budgetPicks(posts, d, { min: 0, max: 1e12 }).picks.some((x) => x.token === 'ad'), false);
 });
 
 test('needs enough similar ads', () => {
@@ -257,8 +270,9 @@ test('one trim whatever the word order; manuals never priced against automatics 
   const dena = (token, price, year, brand, gearbox) => ({ ...base, token, price: price * 1e6, mileage: 60000, year, brand, gearbox });
   const posts = [
     // the same manual trim, written both ways, a few years around
-    dena('m1', 2500, 1399, 'دنا پلاس EF7 5 دنده ساده', 'دنده‌ای'), dena('m2', 2750, 1401, 'دنا پلاس EF7 5 دنده ساده', 'دنده‌ای'),
-    dena('m3', 2400, 1402, 'دنا پلاس 5 دنده ساده EF7', 'دنده‌ای'), dena('m4', 2700, 1403, 'دنا پلاس EF7 5 دنده ساده', 'دنده‌ای'),
+    dena('m1', 2500, 1401, 'دنا پلاس EF7 5 دنده ساده', 'دنده‌ای'), dena('m2', 2750, 1401, 'دنا پلاس EF7 5 دنده ساده', 'دنده‌ای'),
+    dena('m3', 2400, 1401, 'دنا پلاس 5 دنده ساده EF7', 'دنده‌ای'), dena('m4', 2700, 1401, 'دنا پلاس EF7 5 دنده ساده', 'دنده‌ای'),
+    dena('m5', 2600, 1401, 'دنا پلاس EF7 5 دنده ساده', 'دنده‌ای'),
     dena('ad', 2650, 1401, 'دنا پلاس 5 دنده ساده EF7', 'دنده‌ای'),
     // many automatic turbos of the same year (much dearer)
     ...[3050, 3100, 3080, 3120, 3200, 2950, 3020].map((p, i) => dena(`at${i}`, p, 1401, 'دنا پلاس EF7 اتوماتیک توربو آپشنال', 'اتوماتیک')),
@@ -267,7 +281,7 @@ test('one trim whatever the word order; manuals never priced against automatics 
   assert.ok(d.expected > 2.55e9 && d.expected < 2.8e9, `usual price from manuals only (${d.expected})`);
   assert.equal(d.level, null, 'not a special offer');
   assert.equal(D.kindOf(posts[0]).gear, 'manual');
-  assert.deepEqual(D.kindOf(posts[5]), { gear: 'auto', turbo: true });
+  assert.deepEqual(D.kindOf(posts[6]), { gear: 'auto', turbo: true });
 });
 
 test('a used car is never priced above today\'s new car of its kind (less ~4% a year)', () => {
@@ -329,7 +343,9 @@ test('audit fixes: one zero-km ad does not swing the mileage effect; the year st
   const older = [3240, 3250, 3260, 3270].map((p, i) => mk(`o${i}`, p, 30000, 1402));
   const lone = mk('lone', 3000, 30000, 1401);
   const d2 = D.computeDeals([...used, ...older, lone]);
-  assert.equal(d2.get('lone').span, 2);
+  assert.equal(d2.get('lone'), undefined, 'one ad of 1401: no verdict');
+  const ag = d2.noVerdict.get('lone').guide;
+  assert.ok(ag && ag.years[0] === 1402 && ag.years[1] === 1403, 'the approximate guide of the years around');
   // «معقول» reaches at least 4% over the usual price, more when the market itself is wider (max 8%)
   assert.ok(d.fairTop >= 1.04 && d.fairTop <= 1.08);
   assert.equal(D.priceVerdict(3.762e9, 3.6e9).zone, 'high'); // 4.5% over
@@ -402,4 +418,20 @@ test('the same ad posted twice on one site is one car; a dealer’s two cars are
   const d = crossDuplicates([a, b, c]);
   assert.equal(d.get('a1'), 'a2');
   assert.equal(d.get('a3'), undefined);
+});
+
+test('price guide: 5 ads of the same model, trim and year give numbers; fewer give the count and an approximate guide only', () => {
+  const D = require('../src/deals');
+  const mk = (n, price, year) => Array.from({ length: n }, (_, i) => car(`g${year}-${i}`, price + i, 100000, { year }));
+  const g = D.priceGuide([...mk(4, 500, 1397), ...mk(10, 480, 1396), ...mk(10, 520, 1398)]);
+  const y97 = g.find((x) => x.year === 1397);
+  assert.equal(y97.enough, false, '4 ads of its own year: no numbers');
+  assert.equal(y97.total, 4);
+  assert.ok(y97.nearby && y97.nearby.years[0] === 1396 && y97.nearby.years[1] === 1398 && y97.nearby.n >= 5, 'the approximate guide of ±2 years');
+  assert.equal(g.find((x) => x.year === 1396).enough, true);
+  assert.equal(g.find((x) => x.year === 1396).sure, true);
+  // Persian and Western years are one group
+  const mixed = D.priceGuide([...mk(3, 500, 1397), ...mk(2, 500, 2018)]);
+  assert.equal(mixed.length, 1);
+  assert.equal(mixed[0].enough, true);
 });

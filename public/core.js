@@ -469,7 +469,7 @@ function carClass(p) { return globalThis.NojaLeadMatch.classOf(p); }
 function enrich(post) {
   const ad = App.ads.get(post.token);
   const cc = carClass(post);
-  return { ...post, _ad: ad || null, _f: adFlags(ad), _life: lifeOfAd(ad), _deal: App.deals.get(post.token) || null, _origin: cc.origin, _body: cc.body };
+  return { ...post, _ad: ad || null, _f: adFlags(ad), _life: lifeOfAd(ad), _deal: App.deals.get(post.token) || null, _noDeal: (App.deals.noVerdict && App.deals.noVerdict.get(post.token)) || null, _origin: cc.origin, _body: cc.body };
 }
 
 /** «پیشنهاد ویژه» / «با احتیاط» badge for an ad, or null. */

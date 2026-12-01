@@ -639,7 +639,7 @@ const BODY_OPTIONS = [['clean', 'سالم و بی‌رنگ'], ['scratches', 'خ�
 function guideOf(p) {
   const m = P.modelOf(p);
   const t = P.normalizeText(m.trim);
-  return App.guide.find((g) => g.enough && g.modelKey === m.key && P.normalizeText(g.trim) === t && g.year === p.year) || null;
+  return App.guide.find((g) => g.enough && g.modelKey === m.key && P.normalizeText(g.trim) === t && g.year === P.shamsiYear(p.year)) || null;
 }
 
 function renderPrices(view, params) {
@@ -732,14 +732,7 @@ function renderPrices(view, params) {
   /** The market for the chosen year and trim: exact, else the nearest year (same trim first), moved ~2% a year. */
   const marketFor = (y, t) => {
     const exact = sure.find((g) => g.year === y && P.normalizeText(g.trim) === t);
-    if (exact) return { g: exact, from: null };
-    const pool = sure.filter((g) => P.normalizeText(g.trim) === t);
-    const list = (pool.length ? pool : sure).slice().sort((a, b) => Math.abs(a.year - y) - Math.abs(b.year - y));
-    const near = list[0];
-    if (!near) return null;
-    const f = 1.02 ** (P.shamsiYear(y) - P.shamsiYear(near.year));
-    const g = { ...near, market: near.market * f, sellList: near.sellList * f, sellFast: near.sellFast * f, buyGood: near.buyGood * f };
-    return { g, from: near };
+    return exact ? { g: exact, from: null } : null; // 5 ads of the same year and trim, or nothing
   };
   const calc = () => {
     const m = marketFor(Number(ySel.value), tSel.value);
@@ -751,7 +744,13 @@ function renderPrices(view, params) {
       h('p', { class: 'muted' }, m.from
         ? `تقریبی: از این سال و تیپ آگهی کافی نیست؛ از روی ${fa(m.from.n)} آگهی ${m.from.trim || ''} ${faYear(m.from.year)}، با حدود ۲٪ فرق برای هر سال.`
         : `از روی ${fa(g.n)} آگهی${g.sure ? '' : ' — کم‌اطمینان'}`),
-    ] : [h('p', { class: 'muted' }, 'برای این مدل هنوز آگهی کافی نیست.')]));
+    ] : (() => {
+      // too few ads of that year and trim: the count, and the approximate guide as information only
+      const own = mine.find((x) => x.year === Number(ySel.value) && P.normalizeText(x.trim) === tSel.value);
+      const near = own && own.nearby;
+      return [h('p', { class: 'muted' }, `مقایسهٔ کافی نداریم (${fa(own ? own.total : 0)} آگهی هم‌سال و هم‌تیپ).`),
+        near ? h('p', { class: 'muted approx-guide' }, `راهنمای تقریبی: میانهٔ همین مدل و تیپ در سال‌های ${faYear(near.years[0])} تا ${faYear(near.years[1])} (${fa(near.n)} آگهی) حدود ${price(near.market)} — فقط اطلاعات است، قیمت پیشنهادی نیست.`) : null];
+    })()));
   };
   ySel.addEventListener('change', () => { mem.trim = ''; fillTrims(); calc(); keep(); });
   for (const el of [tSel, body]) el.addEventListener('change', () => { calc(); keep(); });
@@ -835,7 +834,8 @@ function renderPrices(view, params) {
         h('div', { class: 'g-foot' },
           g.medKm != null ? h('span', null, g.medKm < 1000 ? 'بیشترشان صفر کیلومتر' : `کارکرد معمول ${fa(Math.round(g.medKm / 1000))} هزار`) : h('span'),
           h('a', { href: adsHref }, 'دیدن آگهی‌ها', icon('left', 'sm'))),
-      ] : h('p', { class: 'muted' }, 'آگهی کافی نیست (دست‌کم ۳ آگهی نقدی لازم است).'));
+      ] : [h('p', { class: 'muted' }, `مقایسهٔ کافی نداریم (${fa(g.total)} آگهی هم‌سال؛ دست‌کم ۵ آگهی نقدی لازم است).`),
+        g.nearby ? h('p', { class: 'muted approx-guide' }, `راهنمای تقریبی: میانهٔ همین مدل و تیپ در سال‌های ${faYear(g.nearby.years[0])} تا ${faYear(g.nearby.years[1])} (${fa(g.nearby.n)} آگهی) حدود ${price(g.nearby.market)} — فقط اطلاعات است.`) : null]);
   });
 
   view.replaceChildren(h('div', { class: 'page' }, head, picker,
@@ -2081,7 +2081,7 @@ function renderDeals(view, params) {
   const trimName = pick.trim ? (allAds().map((a) => P.modelOf(a.post)).filter((m) => m.key === modelKey).map((m) => trimGroupOf(m.trim, m.key)).find((t) => t.key === pick.trim) || {}).label : '';
   const sel = selModel ? { label: `${selModel.label}${trimName ? ` ${trimName}` : ''}` } : pick.brand ? { label: (carTree(picks).get(pick.brand) || { label: pick.brand }).label } : null;
   // The market for the chosen model + year, so each deal can be judged against it.
-  const market = sel && year ? App.guide.filter((g) => g.enough && g.modelKey === modelKey && g.year === year && (!pick.trim || trimGroupOf(g.trim, g.modelKey).key === pick.trim)) : [];
+  const market = sel && year ? App.guide.filter((g) => g.enough && g.modelKey === modelKey && g.year === P.shamsiYear(year) && (!pick.trim || trimGroupOf(g.trim, g.modelKey).key === pick.trim)) : [];
   const marketLine = market.length ? h('div', { class: 'notice soft' }, icon('trend'), h('div', { class: 'grow' },
     market.map((g, i) => [i ? ' · ' : '', h('bdi', null, `${g.trim || g.label} ${faYear(g.year)}: `), 'بازار ', h('b', { class: 'num' }, formatPrice(g.market)), ' · خرید خوب تا ', h('b', { class: 'num' }, formatPrice(g.buyGood))]))) : null;
 
