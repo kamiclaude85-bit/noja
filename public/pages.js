@@ -1887,7 +1887,8 @@ function storyNotes(day, s) {
   return h('div', { class: 'story-notes' },
     m.stale ? h('div', { class: 'crm-alert' }, icon('alert'), `داده کهنه است: آخرین آگهی خوانده‌شده ${at} است (بیش از ۲ روز پیش)؛ تا ربات داده تازه نیاورد، استوری ساخته نمی‌شود.`) : null,
     h('small', { class: 'muted' }, `داده تا: ${at} — از ${src}`),
-    (m.cars || []).length ? h('div', { class: 'story-cars' }, m.cars.map((c) => h('span', { class: 'chip' }, c.name, c.kind === 'fresh' ? ' · تازه' : '', c.approx ? ' · تقریبی' : '', c.hasPhoto ? '' : ' · بی‌عکس'))) : null,
+    (m.cars || []).length ? h('div', { class: 'story-cars' }, m.cars.map((c) => h('span', { class: 'chip', title: c.file ? `فایل: media/cars/${c.file}` : '' }, c.name, c.kind === 'fresh' ? ' · تازه' : '', c.approx ? ' · تقریبی' : '', c.hasPhoto ? ` · عکس: ${{ maker: 'سازنده', commons: 'ویکی‌مدیا', ad: 'آگهی' }[c.source] || 'سازنده'}` : ' · بی‌عکس'))) : null,
+    (m.cars || []).some((c) => c.source === 'ad' || c.source === 'commons') ? h('small', { class: 'muted' }, 'عکس بد بود؟ یک عکس دلخواه را با همان نام فایل (با زدن روی نام ماشین دیده می‌شود) در پوشهٔ media/cars بگذارید تا جایگزین شود.') : null,
     (m.noPhoto || []).length ? h('details', null, h('summary', null, `بی‌عکس‌ها (${fa(m.noPhoto.length)}) — عکس را در پوشهٔ media/cars با نام مدل بگذارید`),
       h('ul', { class: 'items' }, m.noPhoto.map((x) => h('li', { class: 'item' }, h('div', { class: 'item-main' }, h('b', null, x.name), h('small', null, `${x.file} · ${fa(x.n)} آگهی`)))))) : null);
 }

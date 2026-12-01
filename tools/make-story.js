@@ -25,7 +25,7 @@ const { chromium } = require('playwright-core');
 const P = require('../src/parser');
 const D = require('../src/deals');
 const { cutPhoto } = require('./cut-photo');
-const { commonsPhoto, creditFor } = require('./commons-photo');
+const { commonsPhoto, creditFor, sourceOf } = require('./commons-photo');
 const SP = require('../src/storypick');
 const { candidates, pickCars } = SP;
 
@@ -116,7 +116,7 @@ async function load(now = Date.now()) {
   return { ...best, stale: SP.isStale(best.dataAt, now) };
 }
 
-module.exports = { pickCars, candidates, load };
+module.exports = { pickCars, candidates, load, photoFor };
 
 /**
  * The two bars of a frame, the same layout for every car (one look all through the video):
@@ -230,9 +230,16 @@ if (require.main === module) (async () => {
     if (found) { looked = true; console.log(`photo of ${c.label} found on Wikimedia Commons («${found.title}»${found.credit ? `, ${found.credit}` : ''}) — check before posting`); }
     await new Promise((ok) => setTimeout(ok, 3000)); // gently, one after another
   }
+  // still none: a photo from one of our own live ads of that model (tools/ad-photo.js), kept for next time
+  const { adPhoto } = require('./ad-photo');
+  for (const c of picked.cars) {
+    if (c.hasPhoto || photoFor(c.modelKey)) continue;
+    const got = await adPhoto({ label: c.label, family: c.family, posts: data.posts, now: now.getTime() }).catch((e) => { console.log(`ad photo (${c.label}): ${e.message}`); return null; });
+    if (got) { looked = true; console.log(`photo of ${c.label} taken from ad ${got.token}`); }
+  }
   if (looked) picked = pickCars(all, { now, photoFor, prev });
   const cars = picked.cars;
-  meta.cars = cars.map((c) => ({ name: c.name, family: c.family, kind: c.kind, approx: c.approx, n: c.n, hasPhoto: c.hasPhoto }));
+  meta.cars = cars.map((c) => ({ name: c.name, family: c.family, kind: c.kind, approx: c.approx, n: c.n, hasPhoto: c.hasPhoto, source: c.photo ? sourceOf(c.photo) : null, file: c.photo ? path.basename(c.photo) : null }));
   meta.noPhoto = picked.noPhoto;
   fs.writeFileSync(metaFile, JSON.stringify(meta));
   if (picked.noPhoto.length) console.log('no photo in media/cars:', picked.noPhoto.map((x) => x.name).join('، '));

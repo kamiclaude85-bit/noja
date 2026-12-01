@@ -78,3 +78,37 @@ test('buyers\' demand (leads) makes a model «تازه»', () => {
   const r = pick(posts, {}, { demand });
   assert.ok(r.cars.some((c) => c.family === 'شاهین' && c.kind === 'fresh'), 'the asked-for model is in');
 });
+
+// ---------- a photo from our own ads (tools/ad-photo.js) ----------
+const AP = require('../tools/ad-photo');
+const withImages = (brand, n, o = {}, seller = 'personal') => ads(brand, n, o).map((p, i) => ({ ...p, seller, images: [`https://x/${p.token}-1.webp`, `https://x/${p.token}-2.webp`], lastSeenAt: NOW - (o.seen || 0) * DAY - i }));
+
+test('ad photos: personal sellers first, live ads of the model only, rejected ads left out', () => {
+  const dealer = withImages('دنا', 2, {}, 'dealer');
+  const personal = withImages('دنا', 2, {}, 'personal');
+  const archived = withImages('دنا', 2, { seen: 10 });
+  const other = withImages('ساینا', 2);
+  const list = AP.adsFor([...dealer, ...archived, ...other, ...personal], 'دنا', { now: NOW });
+  assert.equal(list.length, 4, 'no archived, no other model');
+  assert.ok(list.slice(0, 2).every((p) => p.seller === 'personal'), 'personal sellers first');
+  const bad = personal[0].token;
+  assert.ok(!AP.adsFor([...dealer, ...personal], 'دنا', { now: NOW, rejected: [bad] }).some((p) => p.token === bad));
+});
+
+test('ad photos: a refused photo moves on to the next ad; only the cover is tried; stops at the first good one', async () => {
+  const list = withImages('دنا', 4);
+  const tried = [];
+  const got = await AP.pickAdPhoto(list, async (url) => { tried.push(url); return tried.length < 3 ? { ok: false, reason: 'small' } : { ok: true }; });
+  assert.equal(tried.length, 3);
+  assert.ok(tried.every((u) => u.endsWith('-1.webp')), 'the cover of each ad, never its second photo');
+  assert.equal(got.url, tried[2]);
+  // a download that throws does not stop the job
+  const none = await AP.pickAdPhoto(list, async () => { throw new Error('offline'); }, { max: 3 });
+  assert.equal(none, null);
+});
+
+test('ad photos: a photo of the story car is never printed as a credit', () => {
+  const C = require('../tools/commons-photo');
+  assert.equal(C.creditFor('x/ماشین بی‌عکس.jpg'), '');
+  assert.equal(C.AD_LABEL, 'عکس از آگهی کاربر');
+});

@@ -117,10 +117,26 @@ function setCredit(file, credit) {
   if (credit) c[file] = credit; else delete c[file];
   fs.writeFileSync(CREDITS, JSON.stringify(c, null, 2));
 }
+// A photo taken from one of our own ads (tools/ad-photo.js) is labelled so in credits.json; it is never printed on the frame.
+const AD_LABEL = 'عکس از آگهی کاربر';
 /** The credit to print for a photo file, or ''. */
-function creditFor(file) { return credits()[path.basename(file)] || ''; }
+function creditFor(file) { const c = credits()[path.basename(file)] || ''; return c === AD_LABEL ? '' : c; }
 
-module.exports = { commonsPhoto, englishName, creditFor, setCredit };
+/**
+ * Where a photo in media/cars came from: 'ad' (an ad of ours), 'commons' (Wikimedia), or 'maker' (the
+ * makers' own, or one you put there). A file you replaced by your own with the same name counts as yours.
+ */
+function sourceOf(file) {
+  const name = path.basename(file);
+  let ad = {};
+  try { ad = JSON.parse(fs.readFileSync(path.join(CARS_DIR, 'ad-photos.json'), 'utf8')); } catch (_) { /* none */ }
+  if (ad[name]) { try { if (fs.statSync(path.join(CARS_DIR, name)).size === ad[name].size) return 'ad'; } catch (_) { /* gone */ } return 'maker'; }
+  if (credits()[name]) return 'commons';
+  try { if (fs.readFileSync(path.join(CARS_DIR, 'sources.txt'), 'utf8').split('\n').some((l) => l.startsWith(`${name} — Wikimedia`))) return 'commons'; } catch (_) { /* none */ }
+  return 'maker';
+}
+
+module.exports = { commonsPhoto, englishName, creditFor, setCredit, sourceOf, AD_LABEL };
 
 if (require.main === module) {
   commonsPhoto(process.argv[2] || '').then((r) => console.log(r || 'no free photo found')).catch((e) => { console.error(e.message); process.exit(1); });
