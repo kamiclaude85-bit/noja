@@ -749,7 +749,8 @@ function renderPrices(view, params) {
       const own = mine.find((x) => x.year === Number(ySel.value) && P.normalizeText(x.trim) === tSel.value);
       const near = own && own.nearby;
       return [h('p', { class: 'muted' }, `مقایسهٔ کافی نداریم (${fa(own ? own.total : 0)} آگهی هم‌سال و هم‌تیپ).`),
-        near ? h('p', { class: 'muted approx-guide' }, `راهنمای تقریبی: میانهٔ همین مدل و تیپ در سال‌های ${faYear(near.years[0])} تا ${faYear(near.years[1])} (${fa(near.n)} آگهی) حدود ${price(near.market)} — فقط اطلاعات است، قیمت پیشنهادی نیست.`) : null];
+        near ? h('p', { class: 'muted approx-guide' }, `راهنمای تقریبی: میانهٔ همین مدل و تیپ در سال‌های ${faYear(near.years[0])} تا ${faYear(near.years[1])} (${fa(near.n)} آگهی) حدود ${price(near.market)} — فقط اطلاعات است، قیمت پیشنهادی نیست.`) : null,
+        mine.length ? fillButton({ modelKey, label: mine[0].label, trim: own ? own.trim : (tSel.selectedOptions[0] ? tSel.selectedOptions[0].textContent : ''), trimKey: tSel.value, year: Number(ySel.value) }, own ? own.total : 0) : null];
     })()));
   };
   ySel.addEventListener('change', () => { mem.trim = ''; fillTrims(); calc(); keep(); });
@@ -835,7 +836,8 @@ function renderPrices(view, params) {
           g.medKm != null ? h('span', null, g.medKm < 1000 ? 'بیشترشان صفر کیلومتر' : `کارکرد معمول ${fa(Math.round(g.medKm / 1000))} هزار`) : h('span'),
           h('a', { href: adsHref }, 'دیدن آگهی‌ها', icon('left', 'sm'))),
       ] : [h('p', { class: 'muted' }, `مقایسهٔ کافی نداریم (${fa(g.total)} آگهی هم‌سال؛ دست‌کم ۵ آگهی نقدی لازم است).`),
-        g.nearby ? h('p', { class: 'muted approx-guide' }, `راهنمای تقریبی: میانهٔ همین مدل و تیپ در سال‌های ${faYear(g.nearby.years[0])} تا ${faYear(g.nearby.years[1])} (${fa(g.nearby.n)} آگهی) حدود ${price(g.nearby.market)} — فقط اطلاعات است.`) : null]);
+        g.nearby ? h('p', { class: 'muted approx-guide' }, `راهنمای تقریبی: میانهٔ همین مدل و تیپ در سال‌های ${faYear(g.nearby.years[0])} تا ${faYear(g.nearby.years[1])} (${fa(g.nearby.n)} آگهی) حدود ${price(g.nearby.market)} — فقط اطلاعات است.`) : null,
+        g.rawYear ? fillButton({ modelKey: g.modelKey, label: g.label, trim: g.trim, trimKey: g.trimKey, year: g.rawYear }, g.total) : null]);
   });
 
   view.replaceChildren(h('div', { class: 'page' }, head, picker,
@@ -1228,6 +1230,21 @@ function autoDialog(s, done) {
 }
 
 // ---------- delete one saved search (ads stay) ----------
+/** The saved searches made by «تکمیل آمار این مدل». */
+const fillSearches = () => (App.searches || []).filter((s) => s.criteria && s.criteria.fill);
+/** Deletes them all at once (their ads stay; one that is running now is left, with a message). */
+async function deleteFillSearches(done) {
+  const list = fillSearches();
+  if (!list.length || !window.confirm(`${fa(list.length)} جستجوی «تکمیل آمار» حذف شود؟ آگهی‌هایشان پاک نمی‌شود.`)) return;
+  let gone = 0; let busy = 0;
+  for (const s of list) {
+    try { await api('/api/search-delete', { method: 'POST', body: { key: s.key } }); gone++; } catch (_) { busy++; }
+  }
+  toast(`${fa(gone)} جستجو حذف شد${busy ? `؛ ${fa(busy)} تا پایان اجرا مانده است` : ''}.`);
+  await Promise.all([App.refreshAds(true), App.refreshState()]);
+  done();
+}
+
 function deleteSearchDialog(s, done) {
   // Only the search goes; no ad is deleted (they stay for the price analysis).
   const runs = h('input', { type: 'checkbox' });
@@ -1380,9 +1397,9 @@ function renderRuns(view) {
 
   // ---- 4. saved searches ----
   const savedCard = App.searches.length ? h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, icon('search', 'sm'), 'جستجوهای ذخیره‌شده'),
-    h('div', { class: 'card-actions' }, deleteAllSearchesButton(() => { if (PAGE.name === 'runs') renderRuns(view); }))),
+    h('div', { class: 'card-actions' }, fillSearches().length ? h('button', { class: 'btn sm', type: 'button', onclick: () => deleteFillSearches(() => { if (PAGE.name === 'runs') renderRuns(view); }) }, icon('trash', 'sm'), 'حذف جستجوهای «تکمیل آمار»') : null, deleteAllSearchesButton(() => { if (PAGE.name === 'runs') renderRuns(view); }))),
     h('ul', { class: 'items saved-list' }, App.searches.map((s) => h('li', { class: 'item' },
-      h('a', { class: 'item-main', href: `#/ads?search=${encodeURIComponent(s.key)}` }, h('b', null, describeCriteria(s.criteria)),
+      h('a', { class: 'item-main', href: `#/ads?search=${encodeURIComponent(s.key)}` }, h('b', null, describeCriteria(s.criteria), s.criteria && s.criteria.fill ? h('span', { class: 'search-tag' }, 'تکمیل آمار') : null),
         h('small', null, `${fa(s.count)} آگهی${s.lastRunAt ? ` · آخرین بررسی ${agoFa(s.lastRunAt)}` : ''}`),
         s.auto && s.auto.on ? h('small', { class: 'auto-line' }, icon('clock', 'sm'), autoLabel(s.auto)) : null),
       h('div', { class: 'item-actions' }, s.criteria ? h('button', { class: `btn sm${s.auto && s.auto.on ? ' on' : ''}`, type: 'button', 'aria-label': 'بررسی خودکار روزانه', title: 'بررسی خودکار روزانه', onclick: () => autoDialog(s, () => renderRuns(view)) },

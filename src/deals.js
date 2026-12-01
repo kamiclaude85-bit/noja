@@ -608,7 +608,7 @@
       const m = P.modelOf(p);
       // allTrims: one market per model and year, every trim together («همهٔ تیپ‌ها»)
       const key = allTrims ? `${m.key}||${P.shamsiYear(p.year)}` : groupKey(p);
-      if (!groups.has(key)) groups.set(key, { key, modelKey: m.key, label: m.label, trim: allTrims ? '' : m.trim, year: P.shamsiYear(p.year), list: [] });
+      if (!groups.has(key)) groups.set(key, { key, modelKey: m.key, label: m.label, trim: allTrims ? '' : m.trim, trimKey: allTrims ? '' : trimOf(p), year: P.shamsiYear(p.year), rawYear: p.year, list: [] });
       // an ad that says when it was seen: its price moved to today's level, and its weight by age
       let q = p;
       const ref = refOf(p);
@@ -924,7 +924,7 @@
         const own = guideFor(g.list);
         // too few ads of its own year: no numbers, only an approximate guide of the years around (info)
         const near = !own.enough && !allTrims ? nearbyGuide(g.modelKey, trimOf(g.list[0]), P.shamsiYear(g.year), byModel.get(g.modelKey) || [], g.list.length) : null;
-        return { key: g.key, modelKey: g.modelKey, label: g.label, trim: g.trim, year: g.year, total: g.list.length, ...own, ...(near ? { nearby: near } : {}) };
+        return { key: g.key, modelKey: g.modelKey, label: g.label, trim: g.trim, trimKey: g.trimKey, rawYear: g.rawYear, year: g.year, total: g.list.length, ...own, ...(near ? { nearby: near } : {}) };
       })
       .sort((a, b) => sizes.get(b.modelKey) - sizes.get(a.modelKey) || a.modelKey.localeCompare(b.modelKey)
         || Number(b.enough) - Number(a.enough) || b.year - a.year || b.n - a.n);

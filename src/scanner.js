@@ -19,6 +19,7 @@ const H = require('./human');
 const B = require('./bama');
 const CO = require('./companies');
 const CRM = require('./crm');
+const D = require('./deals');
 const W = require('./window');
 
 /** Timing profiles (milliseconds). */
@@ -328,6 +329,7 @@ class Scanner {
       if (!run.items.length) {
         return this.finish(run, 'done', 'هیچ آگهی‌ای در نتایج جستجو پیدا نشد. نام خودرو یا لینک را بررسی کنید.');
       }
+      if (c.fill && this.fillEnough(run)) return this.finish(run, 'done');
       if (!toVisit.length) {
         return this.finish(run, 'done', `آگهی جدیدی نبود. ${fa(run.stats.known)} آگهی را از قبل داشتیم.`);
       }
@@ -342,6 +344,7 @@ class Scanner {
         await this.pauseGate(run);
         n++;
         if (this.store.dailyCount(site) >= dailyLimit) {
+          run.capHit = true;
           return this.finish(run, 'done',
             `به سقف روزانهٔ ${SITE_FA_NAME[site]} (${fa(dailyLimit)} آگهی) رسیدیم؛ ${fa(run.stats.newAds)} آگهی جدید خوانده شد. بقیه را فردا ادامه دهید، یا سقف این سایت را در «تنظیمات» بیشتر کنید.`);
         }
@@ -381,6 +384,8 @@ class Scanner {
         run.stats.readMs += Date.now() - t0;
         this.store.countView(site);
         this.store.saveRun(run);
+        // «تکمیل آمار»: 5 comparable ads of that year are there: no need to read on
+        if (c.fill && n % 3 === 0 && this.fillEnough(run)) break;
 
         sinceBreak++;
         if (sinceBreak >= nextBreak && n < queue.length) {
@@ -1021,7 +1026,29 @@ class Scanner {
     throw lastErr;
   }
 
+  /** «تکمیل آمار»: how many ads of this run's model, trim and year we hold now. */
+  fillCount(run) {
+    const F = require('./fill');
+    const posts = Object.values(this.store.db.ads).filter((r) => r.post).map((r) => D.marketPost(r));
+    return F.count(posts, run.criteria.fill, { life: this.store.life ? this.store.life() : null });
+  }
+
+  fillEnough(run) {
+    try { run.fillN = this.fillCount(run); return run.fillN.enough; } catch (e) { this.log(e); return false; }
+  }
+
   finish(run, status, message) {
+    // «تکمیل آمار»: what the run leaves on its search, and its message («X از ۵ آگهی هم‌سال»)
+    if (run.criteria && run.criteria.fill && status === 'done' && !run.capHit && !run.criteria.trackOnly) {
+      try {
+        const F = require('./fill');
+        const r = this.fillCount(run);
+        const out = F.outcome({ enough: r.enough, n: r.n, newAds: (run.stats && run.stats.newAds) || 0 });
+        this.store.setFillState(searchKey(run.criteria), out);
+        message = out.reason === 'enough' ? `آگهی هم‌سال کافی جمع شد (${fa(r.n)} از ${fa(F.NEED)})؛ جستجو متوقف شد.`
+          : out.reason === 'none' ? 'آگهی هم‌سال کافی در بازار نیست.' : message;
+      } catch (e) { this.log(e); }
+    }
     run.status = status;
     run.finishedAt = Date.now();
     run.activity = '';

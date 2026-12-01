@@ -466,10 +466,53 @@ class Cloud {
   /** A search or a command from the phone. */
   /** Add searches to the waiting line (phone, «خرید با بودجه»). Returns how many are waiting. */
   enqueue(list) {
-    for (const c of list) this.pending.push({ ...c, qid: Math.random().toString(36).slice(2, 10), queuedAt: Date.now() });
+    for (const c of list) {
+      if (c.fill) { this.enqueueFill(c); continue; }
+      this.pending.push({ ...c, qid: Math.random().toString(36).slice(2, 10), queuedAt: Date.now() });
+    }
     this.saveState({ pending: this.pending });
     setTimeout(() => this.startPending(), 500);
     return this.pending.length;
+  }
+
+  /**
+   * «تکمیل آمار این مدل» (src/fill.js): one saved search per model + trim + year, never two equal ones.
+   * An equal search that is waiting only moves up; one that exists (made by hand) is the one that runs.
+   * It goes before the ordinary line only while its site's daily cap has room. Returns
+   * 'queued' | 'running' | 'rest' (found nothing new in the last 7 days; `fillForce` runs it anyway).
+   */
+  enqueueFill(c) {
+    const F = require('./fill');
+    const { searchKey } = require('./scanner');
+    const { siteOf } = require('./pool');
+    const { isUserSearch } = require('./store');
+    const crit = cleanCriteria(F.criteriaOf(c.fill)); // the same cleaning as every search
+    const eq = F.equalKeys(crit, searchKey);
+    const site = siteOf(crit);
+    const room = this.store.dailyCount(site) < this.store.capFor(site);
+    const put = (item) => { if (room) this.pending.unshift(item); else this.pending.push(item); };
+    const waiting = this.pending.findIndex((x) => { try { return eq.has(searchKey(x)); } catch (_) { return false; } });
+    if (waiting >= 0) {
+      const [item] = this.pending.splice(waiting, 1);
+      put(item);
+      this.saveState({ pending: this.pending });
+      return 'queued';
+    }
+    if (this.scanner.runs.some((r) => { try { return eq.has(searchKey(r.criteria)); } catch (_) { return false; } })) return 'running';
+    const key = Array.from(eq).find((k) => this.store.db.searches[k] && isUserSearch(k, this.store.db.searches[k]));
+    let run = crit;
+    if (key) {
+      const s = this.store.db.searches[key];
+      if (s.criteria && s.criteria.fill) {
+        if (!c.fillForce && F.resting(s.fill)) return 'rest';
+      } else {
+        run = { ...s.criteria }; // a search made by hand, the same one: it runs, as it is
+      }
+    }
+    put({ ...run, qid: Math.random().toString(36).slice(2, 10), queuedAt: Date.now() });
+    this.saveState({ pending: this.pending });
+    setTimeout(() => this.startPending(), 500);
+    return 'queued';
   }
 
   dequeue(qid) {

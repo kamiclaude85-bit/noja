@@ -81,6 +81,9 @@ function cleanCriteria(b) {
     trackKeys: Array.isArray(b.trackKeys) ? b.trackKeys.filter((k) => typeof k === 'string' && k.length < 300).slice(0, 40) : [],
     // only re-check these followed-up ads (no saved search holds them any more; see app.js)
     trackOnly: !!b.trackOnly,
+    // «تکمیل آمار این مدل»: a search that gathers the ads of one model, trim and year (src/fill.js)
+    fill: require('./fill').cleanFill(b.fill),
+    fillForce: !!b.fillForce,
     // trackOnly that opens old ads (not followed up) to see whether they are still on the site
     verify: !!b.verify,
     trackTokens: Array.isArray(b.trackTokens) ? b.trackTokens.filter((t) => typeof t === 'string' && /^[A-Za-z0-9_-]{4,32}$/.test(t)).slice(0, 300) : [],

@@ -270,6 +270,56 @@ function sortList(list) {
   }
 }
 
+// ---------- «تکمیل آمار این مدل»: a button wherever «مقایسهٔ کافی نداریم» is shown ----------
+// It asks the bot (laptop or online panel, the same queue) for a slow search of that model, trim and year;
+// the bot makes one saved search (marked «تکمیل آمار»), stops by itself, and rests 7 days when nothing was found.
+const FILL_NEED = 5;
+const FILL_SENT = new Map(); // key → when this browser asked (shown «در صف» until the bot's state says so)
+const fillKeyOf = (f) => `${f.modelKey}|${f.trimKey || ''}|${P.shamsiYear(f.year)}`;
+/** { modelKey, label, trim, trimKey, year } of an ad (its year as written in the ad). */
+function fillInfoOf(p) {
+  const m = P.modelOf(p);
+  return { modelKey: m.key, label: m.label, trim: m.trim || '', trimKey: NojaDeals.trimOf(p), year: p.year };
+}
+/** 'queued' | 'running' | 'rest' | null, from what the bot reports (queue, runs, saved searches). */
+function fillStateOf(info) {
+  const key = fillKeyOf(info);
+  const same = (c) => c && c.fill && fillKeyOf(c.fill) === key;
+  if ((App.state.runs || []).some((r) => ACTIVE_RUN.includes(r.status) && same(r.criteria))) return 'running';
+  if ((App.state.queue || []).some((q) => same(q.criteria))) return 'queued';
+  const s = (App.searches || []).find((x) => same(x.criteria));
+  const when = FILL_SENT.get(key);
+  if (when && Date.now() - when < 120000 && !(s && s.lastRunAt && s.lastRunAt > when)) return 'queued';
+  if (s && s.fill && s.fill.reason === 'none' && Date.now() - (s.fill.at || 0) < 7 * 864e5) return 'rest';
+  return null;
+}
+async function fillAsk(info, force) {
+  FILL_SENT.set(fillKeyOf(info), Date.now());
+  try {
+    await api('/api/scan-batch', { method: 'POST', body: { items: [{ fill: info, fillForce: !!force }] } });
+    toast('جستجوی «تکمیل آمار» در نوبت قرار گرفت؛ آهسته و با همان قاعده‌های ربات انجام می‌شود.');
+  } catch (e) { FILL_SENT.delete(fillKeyOf(info)); toast(e.message, 'err'); }
+  App.refreshState();
+}
+/** The button and its state: «تکمیل آمار این مدل» · «در صف» · «در حال جستجو» · «X از ۵ آگهی هم‌سال» · the 7-day rest. */
+function fillButton(info, n, { live = true } = {}) {
+  const box = h('span', { class: 'fill-box' });
+  const draw = () => {
+    const st = fillStateOf(info);
+    const count = h('small', { class: 'muted' }, `${fa(Math.min(n, FILL_NEED))} از ${fa(FILL_NEED)} آگهی هم‌سال`);
+    if (st === 'queued') box.replaceChildren(h('button', { class: 'btn sm', type: 'button', disabled: true }, 'در صف'), count);
+    else if (st === 'running') box.replaceChildren(h('button', { class: 'btn sm', type: 'button', disabled: true }, 'در حال جستجو…'), count);
+    else if (st === 'rest') box.replaceChildren(h('small', { class: 'muted' }, 'آگهی هم‌سال کافی در بازار نیست. '), h('button', { class: 'btn sm', type: 'button', onclick: (e) => { e.stopPropagation(); fillAsk(info, true); } }, 'دوباره امتحان'));
+    else box.replaceChildren(h('button', { class: 'btn sm', type: 'button', disabled: !!App.offline, onclick: (e) => { e.stopPropagation(); fillAsk(info, false); } }, 'تکمیل آمار این مدل'), count);
+  };
+  draw();
+  if (live) {
+    let seen = false;
+    const off = App.onChange((what) => { if (box.isConnected) { seen = true; draw(); } else if (seen) off(); });
+  }
+  return box;
+}
+
 function delta(p) {
   // Only the usual price of the same model + trim + year (mileage and body counted in). The median
   // of the visible list mixes models and depends on this device's filters, so it is not shown.
@@ -459,6 +509,7 @@ function renderRow(p, d) {
       p.price ? h('div', { class: 'price num' }, formatPrice(p.price), ' ', h('small', null, 'تومان')) : h('div', { class: 'price none' }, p.priceText || 'بدون قیمت'),
       dealBadge(p._deal),
       d ? h('span', { class: `delta ${d.cls}` }, d.cls === 'fair' ? null : icon('trend', 'sm'), d.text) : null,
+      !p._deal && p._noDeal && p.price && p.year ? fillButton(fillInfoOf(p), p._noDeal.n, { live: false }) : null,
       priceChangeBadge(p),
       sellerBadge(p),
       h('div', { class: 'row-actions' },
@@ -764,7 +815,8 @@ function priceBar(p) {
   if (!d && p._noDeal && p.price && !NojaDeals.isInstallment(p)) {
     const g = p._noDeal.guide;
     return h('div', { class: 'pbar-note' }, `مقایسهٔ کافی نداریم (${fa(p._noDeal.n)} آگهی هم‌سال).`,
-      g ? h('div', { class: 'pbar-approx' }, `راهنمای تقریبی: میانهٔ همین مدل و تیپ در سال‌های ${faYear(g.years[0])} تا ${faYear(g.years[1])} (${fa(g.n)} آگهی) حدود ${formatPrice(g.market)} تومان — فقط اطلاعات است، حکم قیمت نیست.`) : null);
+      g ? h('div', { class: 'pbar-approx' }, `راهنمای تقریبی: میانهٔ همین مدل و تیپ در سال‌های ${faYear(g.years[0])} تا ${faYear(g.years[1])} (${fa(g.n)} آگهی) حدود ${formatPrice(g.market)} تومان — فقط اطلاعات است، حکم قیمت نیست.`) : null,
+      p.year ? h('div', { class: 'pbar-fill' }, fillButton(fillInfoOf(p), p._noDeal.n)) : null);
   }
   if (d && d.uncertain) return h('div', { class: 'pbar-note' }, 'قیمت معمول نامطمئن است: ', (d.reasons || [])[0] || 'نمونهٔ هم‌مدل و هم‌تیپ کم است', '. درصد ارزانی یا گرانی نشان داده نمی‌شود.');
   const v = d && NojaDeals.priceVerdict(p.price, d.expected, d.fairTop);

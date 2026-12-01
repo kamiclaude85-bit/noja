@@ -366,7 +366,7 @@ class Store {
       });
     }
     const searches = Object.entries(this.db.searches).map(([key, s]) => ({
-      key, criteria: s.criteria || null, lastRunAt: s.lastRunAt || null, createdAt: s.createdAt, count: s.tokens.length, auto: s.auto || null,
+      key, criteria: s.criteria || null, lastRunAt: s.lastRunAt || null, createdAt: s.createdAt, count: s.tokens.length, auto: s.auto || null, fill: s.fill || null,
     }));
     return { version: this.version, ads, searches };
   }
@@ -719,6 +719,16 @@ class Store {
     // a list read only partly (or saved short before this check existed): due again
     if (!bp || bp.partial || (bp.items || []).length < 400) return 0;
     return bp.at || 0;
+  }
+
+  /** What a «تکمیل آمار» run left on its search: { at, reason: 'enough' | 'none' | 'some', n } (src/fill.js). */
+  setFillState(key, st) {
+    const s = this.db.searches[key];
+    if (!s) return;
+    s.fill = st;
+    this.changes.searches = true;
+    this.bump();
+    this.scheduleFlush();
   }
 
   touchSearch(key, criteria) {

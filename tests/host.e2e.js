@@ -179,6 +179,23 @@ async function main() {
     assert.equal(started.length, 1, 'cancelled search never reached the bot');
     await assert.rejects(api('/api/scan', { method: 'POST', body: {} }), /400/);
 
+    // ---- «تکمیل آمار این مدل» from the online panel: one slow, marked search; the equal one is not made twice ----
+    {
+      const fillItem = { fill: { modelKey: 'پژو 206', label: 'پژو 206', trim: 'تیپ ۲', trimKey: '2', year: 1397 } };
+      scanner.busy = true; // it waits in the line
+      await api('/api/scan-batch', { method: 'POST', body: { items: [fillItem] } });
+      await cloud.sync();
+      let mine = cloud.pending.filter((c) => c.fill);
+      assert.equal(mine.length, 1, 'the search reached the bot');
+      assert.equal(mine[0].speed, 'slow');
+      assert.equal(mine[0].yearMin, 1397);
+      await api('/api/scan-batch', { method: 'POST', body: { items: [fillItem] } });
+      await cloud.sync();
+      assert.equal(cloud.pending.filter((c) => c.fill).length, 1, 'asked again: not made twice');
+      cloud.clearQueue();
+      scanner.busy = false;
+    }
+
     // ---- run commands ----
     scanner.current = { id: 'run_live', status: 'reading', posts: {}, items: [] };
     scanner.busy = true;
