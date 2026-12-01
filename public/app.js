@@ -17,7 +17,8 @@ function alerts() {
     if (f.visitOverdue) out.push({ kind: 'visit', t: a.crm.visitAt, token: p.token, text: `نتیجهٔ بازدید «${p.title}» را ثبت کنید`, sub: whenFa(a.crm.visitAt) });
     else if (f.visitToday) out.push({ kind: 'visit', t: a.crm.visitAt, token: p.token, text: `بازدید امروز: «${p.title}»`, sub: whenFa(a.crm.visitAt) });
     if (f.sold && App.meta.activeStages.includes(f.stage)) out.push({ kind: 'sold', t: a.removed, token: p.token, text: `«${p.title}» از سایت حذف شد`, sub: 'احتمالاً فروخته شده' });
-    if (f.priceDrop && Date.now() - f.priceDrop.t < DAY && f.stage !== 'rejected') out.push({ kind: 'drop', t: f.priceDrop.t, token: p.token, text: `«${p.title}» ارزان‌تر شد`, sub: `${formatPrice(f.priceDrop.from)} ← ${formatPrice(f.priceDrop.to)}` });
+    const pc = f.priceDrop && globalThis.NojaDeals.priceChange(f.priceDrop.from, f.priceDrop.to); // 1% or more
+    if (pc && Date.now() - f.priceDrop.t < DAY && f.stage !== 'rejected') out.push({ kind: 'drop', t: f.priceDrop.t, token: p.token, text: `«${p.title}» ارزان‌تر شد`, sub: pc.text });
   }
   return out.sort((a, b) => (b.t || 0) - (a.t || 0));
 }

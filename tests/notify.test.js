@@ -114,8 +114,36 @@ test('run summary lists the cheapest new ads; login prompt is urgent', async () 
   assert.match(text, /۲ آگهی جدید، ۱ تغییر قیمت/);
   assert.ok(text.indexOf('ارزان') < text.indexOf('گران'), 'cheapest first');
   assert.match(text, /\(نمایشگاهی\)/);
-  assert.match(text, /۴۹۵ میلیون ← ۴۷۰ میلیون/);
-  assert.equal(await n.runEvent({ ...run, id: 'r2', stats: { newAds: 0 } }, 'done'), false, 'no message when nothing new');
+  assert.match(text, /۴۹۵ ← ۴۷۰ میلیون/);
+  assert.equal(await n.runEvent({ ...run, id: 'r2', stats: { newAds: 0 }, posts: {} }, 'done'), false, 'no message when nothing new');
+  f.server.close();
+});
+
+test('price change reminders: two decimals, under 1% is no change, the same wording on every side', async () => {
+  const D = require('../src/deals');
+  // 1.94 → 1.86 billion: both prices with two decimals, never the same number twice
+  assert.equal(D.priceChange(1.94e9, 1.86e9).text, '۱٫۹۴ ← ۱٫۸۶ میلیارد');
+  assert.equal(D.priceChange(1.94e9, 1.86e9).down, true);
+  // 0.5%: no reminder at all
+  assert.equal(D.priceChange(1.94e9, 1.9303e9), null);
+  assert.equal(D.priceChange(1.9e9, 1.9e9), null);
+  // 10% (up): a reminder
+  assert.equal(D.priceChange(1e9, 1.1e9).text, '۱ ← ۱٫۱ میلیارد');
+  assert.equal(D.priceChange(1e9, 1.1e9).down, false);
+  // the run summary on the phone follows the same rule: a 0.5% change is neither counted nor listed
+  const f = await fakeServer();
+  const now = { t: new Date(2026, 10, 9, 10, 0).getTime() };
+  const { n } = setup(f.base, now);
+  n.update({ channel: 'sms', sms: { apiKey: 'KEY', line: '۳۰۰۰۱۲۳۴', mobile: '0912 123 4567' } });
+  const post = (t, from, to) => ({ token: t, isNew: false, title: `ماشین ${t}`, price: to, year: 1397, url: `https://divar.ir/v/${t}`, priceChange: { from, to } });
+  const run = { id: 'p1', criteria: { query: 'x' }, stats: { newAds: 0, priceChanged: 3, sold: 0 }, posts: { a: post('a', 1.94e9, 1.86e9), b: post('b', 1.94e9, 1.9303e9), c: post('c', 1e9, 0.9e9) } };
+  await n.runEvent(run, 'done');
+  const text = f.sent[0].messageText;
+  assert.match(text, /۲ تغییر قیمت/);
+  assert.match(text, /۱٫۹۴ ← ۱٫۸۶ میلیارد/);
+  assert.match(text, /۱ میلیارد ← ۹۰۰ میلیون/);
+  assert.ok(!text.includes('ماشین b'), 'the 0.5% change is not listed');
+  assert.equal(await n.runEvent({ ...run, id: 'p2', stats: { newAds: 0, priceChanged: 1 }, posts: { b: post('b', 1.94e9, 1.9303e9) } }, 'done'), false, 'a 0.5% change alone sends nothing');
   f.server.close();
 });
 

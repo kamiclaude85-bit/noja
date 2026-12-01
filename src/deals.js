@@ -1047,6 +1047,31 @@
     return { level, label: level === 'low' ? 'کم‌کار' : level === 'normal' ? 'کارکرد معقول' : 'پرکار', perYear: Math.round(p.mileage / age), base: Math.round(base), basis: market ? 'market' : 'age', n: peers.length };
   }
 
+  // ---------------------------------------------------------------------------
+  // A price change, worded for the panel, the phone message and the host (the same rule in
+  // host/lib/notify.php price_change): under 1% is no change; both prices with up to two decimals
+  // (billions: «۱٫۹۴ ← ۱٫۸۶»); if they still read the same, the difference in millions («۸۰ میلیون ارزان‌تر شد»).
+  // ---------------------------------------------------------------------------
+  const PRICE_CHANGE_MIN = 0.01;
+  /** { down, pct, from, to, same, text } for a change worth telling, or null (no price, same price, under 1%). */
+  function priceChange(from, to) {
+    if (!(from > 0) || !(to > 0) || from === to) return null;
+    const pct = Math.abs(to - from) / from;
+    if (pct < PRICE_CHANGE_MIN) return null;
+    const down = to < from;
+    const two = (v) => Math.round(v * 100) / 100;
+    const show = (n) => (n >= 1e9 ? { v: two(n / 1e9), unit: 'میلیارد' } : { v: two(n / 1e6), unit: 'میلیون' });
+    const a = show(from);
+    const b = show(to);
+    const fmt = (x) => `${Number(x.v).toLocaleString('fa-IR', { maximumFractionDigits: 2 })} ${x.unit}`;
+    const same = a.unit === b.unit && a.v === b.v;
+    const diffM = Math.max(1, Math.round(Math.abs(to - from) / 1e6));
+    const num = (x) => Number(x.v).toLocaleString('fa-IR', { maximumFractionDigits: 2 });
+    // «۱٫۹۴ ← ۱٫۸۶ میلیارد» (the unit once when it is the same)
+    const text = same ? `${diffM.toLocaleString('fa-IR')} میلیون ${down ? 'ارزان‌تر' : 'گران‌تر'} شد` : a.unit === b.unit ? `${num(a)} ← ${num(b)} ${a.unit}` : `${fmt(a)} ← ${fmt(b)}`;
+    return { down, pct, from: fmt(a), to: fmt(b), same, text };
+  }
+
   /** The price index of every model: { series(scope), models(), factor(post) } (see buildIndex). */
   function priceIndex(posts, { now = Date.now(), life = null } = {}) {
     posts = liveOnly(posts, now, life);
@@ -1054,7 +1079,7 @@
     return buildIndex(posts, now);
   }
 
-  const api = { usageIndex, usageOf, lifeOf, cleanLife, LIFE_DEFAULT, marketPost, seenAtOf, priceIndex, marketDays, WINDOW_DAYS, WIDE_DAYS, computeDeals, crossDuplicates, optionPremiums: () => optionPremiums, optionAdjust, OPTION_FA, trimKey, trimOf, kindOf, newCarFor, newCarCeiling, priceVerdict, ZONES, isInstallment, marketable: (p, now = Date.now()) => marketable(p, now), modelName, priceGuide, myCarPrice, budgetPicks, isHavaleh, isBuyAd, tipConflict, BODY_FACTORS, DEAL_MIN, SPECIAL_MIN, HOT_MIN, TOO_CHEAP, MARKET_DAYS };
+  const api = { priceChange, usageIndex, usageOf, lifeOf, cleanLife, LIFE_DEFAULT, marketPost, seenAtOf, priceIndex, marketDays, WINDOW_DAYS, WIDE_DAYS, computeDeals, crossDuplicates, optionPremiums: () => optionPremiums, optionAdjust, OPTION_FA, trimKey, trimOf, kindOf, newCarFor, newCarCeiling, priceVerdict, ZONES, isInstallment, marketable: (p, now = Date.now()) => marketable(p, now), modelName, priceGuide, myCarPrice, budgetPicks, isHavaleh, isBuyAd, tipConflict, BODY_FACTORS, DEAL_MIN, SPECIAL_MIN, HOT_MIN, TOO_CHEAP, MARKET_DAYS };
   root.NojaDeals = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

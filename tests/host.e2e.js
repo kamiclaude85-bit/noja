@@ -653,6 +653,16 @@ async function main() {
       assert.deepEqual(w.work, { days: [6, 0, 1, 2, 3], from: 8, to: 18 });
     }
 
+    // ---- price change wording: the host's PHP says the same as the panel and the phone message (src/deals.js) ----
+    {
+      const D3 = require('../src/deals');
+      for (const [a, b] of [[1.94e9, 1.86e9], [1.94e9, 1.9303e9], [1e9, 1.1e9], [850e6, 800e6], [2.5e9, 0.95e9], [1.9e9, 1.9e9]]) {
+        const out = execFileSync(php, ['-r', "define('RADYAB', true); require $argv[1]; echo json_encode(price_change((float) $argv[2], (float) $argv[3]), JSON_UNESCAPED_UNICODE);", path.join(ROOT, 'host', 'lib', 'notify.php'), String(a), String(b)]).toString();
+        const js = D3.priceChange(a, b);
+        assert.equal(out === 'null' ? null : JSON.parse(out).text, js ? js.text : null, `price change ${a} → ${b}: PHP = JS`);
+      }
+    }
+
     // ---- sign out ----
     await api('/api/session', { method: 'DELETE' });
     assert.equal((await fetch(`${BASE}api/state`, { headers: { cookie } })).status, 401);

@@ -258,7 +258,9 @@ class Notifier {
     }
     if (kind === 'done' || kind === 'stopped') {
       const st = run.stats || {};
-      if (!st.newAds && !st.priceChanged && !st.sold) return false; // nothing worth a message
+      // (a price change counts when it is 1% or more: deals.js priceChange)
+      const changed = Object.values(run.posts || {}).filter((p) => p.priceChange && D.priceChange(p.priceChange.from, p.priceChange.to)).length;
+      if (!st.newAds && !changed && !st.sold) return false; // nothing worth a message
       return send('runs', `run:${run.id}:done`, this.runSummary(run));
     }
     return false;
@@ -269,11 +271,12 @@ class Notifier {
     const posts = Object.values(run.posts || {});
     const rule = P.searchRule(run.criteria, posts);
     const fresh = posts.filter((p) => p.isNew && P.matchesCriteria(p, run.criteria, rule));
-    const drops = posts.filter((p) => p.priceChange && p.priceChange.to < p.priceChange.from);
+    const changes = posts.filter((p) => p.priceChange && D.priceChange(p.priceChange.from, p.priceChange.to));
+    const drops = changes.filter((p) => p.priceChange.to < p.priceChange.from);
     const what = run.criteria && run.criteria.query ? run.criteria.query : 'جستجو';
     const lines = [`🔎 ردیاب — بررسی «${what}» تمام شد`];
     const parts = [`${fa(st.newAds || 0)} آگهی جدید`];
-    if (st.priceChanged) parts.push(`${fa(st.priceChanged)} تغییر قیمت`);
+    if (changes.length) parts.push(`${fa(changes.length)} تغییر قیمت`);
     if (st.sold) parts.push(`${fa(st.sold)} آگهی پیگیری‌شده فروخته شد`);
     lines.push(parts.join('، '));
     // Special offers among the new ads (compared with every ad of the same model+year in memory).
@@ -292,7 +295,7 @@ class Notifier {
       lines.push('', 'ارزان‌ترین آگهی‌های جدید:');
       for (const p of cheapest) lines.push(`• ${p.title} — ${priceFa(p.price)}${p.seller === 'dealer' ? ' (نمایشگاهی)' : ''}\n${p.url}`);
     }
-    for (const p of drops.slice(0, 3)) lines.push('', `📉 ${p.title}: ${priceFa(p.priceChange.from)} ← ${priceFa(p.priceChange.to)}\n${p.url}`);
+    for (const p of drops.slice(0, 3)) lines.push('', `📉 ${p.title}: ${D.priceChange(p.priceChange.from, p.priceChange.to).text}\n${p.url}`);
     return lines.join('\n');
   }
 }

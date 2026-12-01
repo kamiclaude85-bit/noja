@@ -28,6 +28,32 @@ function fa_price($n): string {
     if ($n >= 1e6) return fa_digits(rtrim(rtrim(number_format($n / 1e6, 1, '٫', ''), '0'), '٫')) . ' میلیون';
     return fa_num($n);
 }
+/**
+ * A price change worded like the panel and the PC's messages (src/deals.js priceChange — keep the two in step):
+ * under 1% is no change (null); both prices with up to two decimals («۱٫۹۴ ← ۱٫۸۶»); if they still read the
+ * same, the difference in millions («۸۰ میلیون ارزان‌تر شد»).
+ */
+function price_change($from, $to): ?array {
+    $from = (float) $from;
+    $to = (float) $to;
+    if (!($from > 0) || !($to > 0) || $from === $to) return null;
+    $pct = abs($to - $from) / $from;
+    if ($pct < 0.01) return null;
+    $down = $to < $from;
+    $show = function (float $n): array {
+        return $n >= 1e9 ? [round($n / 1e9, 2), 'میلیارد'] : [round($n / 1e6, 2), 'میلیون'];
+    };
+    $a = $show($from);
+    $b = $show($to);
+    $fmt = function (array $x): string {
+        return fa_digits(rtrim(rtrim(number_format($x[0], 2, '٫', ''), '0'), '٫')) . ' ' . $x[1];
+    };
+    $same = $a[1] === $b[1] && $a[0] === $b[0];
+    $diffM = max(1, (int) round(abs($to - $from) / 1e6));
+    $num = function (array $x): string { return fa_digits(rtrim(rtrim(number_format($x[0], 2, '٫', ''), '0'), '٫')); };
+    $text = $same ? fa_num($diffM) . ' میلیون ' . ($down ? 'ارزان‌تر' : 'گران‌تر') . ' شد' : ($a[1] === $b[1] ? $num($a) . ' ← ' . $num($b) . ' ' . $a[1] : $fmt($a) . ' ← ' . $fmt($b));
+    return ['down' => $down, 'pct' => $pct, 'from' => $fmt($a), 'to' => $fmt($b), 'same' => $same, 'text' => $text];
+}
 function fa_time(int $ms): string { return fa_digits(date('H:i', intdiv($ms, 1000))); }
 
 function notify_merge(array $base, $patch): array {

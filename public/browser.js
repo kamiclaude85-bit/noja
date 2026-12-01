@@ -290,7 +290,7 @@ function priceChangeOf(p) {
 
 function priceChangeBadge(p) {
   const pc = priceChangeOf(p);
-  if (!pc || pc.from == null) return null;
+  if (!pc || pc.from == null || !NojaDeals.priceChange(pc.from, pc.to)) return null; // under 1% is no change
   const diff = pc.to - pc.from;
   return h('span', { class: `delta ${diff < 0 ? 'low' : 'high'}`, title: `قبلاً ${formatPrice(pc.from)} تومان` },
     `${formatPrice(Math.abs(diff))} ${diff < 0 ? 'ارزان‌تر شد' : 'گران‌تر شد'}`);
