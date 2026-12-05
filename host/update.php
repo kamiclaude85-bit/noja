@@ -76,7 +76,7 @@ function upd_backups(): array {
 
 if ($action === 'info') {
     upd_out(200, ['version' => upd_version(), 'token' => $token, 'backups' => upd_backups(), 'log' => array_slice(array_reverse(upd_log()), 0, 10), 'zip' => class_exists('ZipArchive'),
-        'maxUpload' => ini_get('upload_max_filesize'), 'maxPackage' => UPD_MAX_ZIP_BYTES, 'opcache' => function_exists('opcache_invalidate')]);
+        'php' => PHP_VERSION, 'maxUpload' => ini_get('upload_max_filesize'), 'maxPackage' => UPD_MAX_ZIP_BYTES, 'opcache' => function_exists('opcache_invalidate')]);
 }
 
 if (!is_dir(UPD_BACKUPS)) @mkdir(UPD_BACKUPS, 0750, true);
