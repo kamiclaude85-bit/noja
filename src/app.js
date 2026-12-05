@@ -73,7 +73,16 @@ async function startApp(opts = {}) {
     profileDir: opts.profileDir || process.env.NOJA_PROFILE_DIR || path.join(ROOT, 'chrome-profile'),
     executablePath: opts.executablePath || process.env.NOJA_CHROME_PATH,
   });
-  const log = opts.log || ((e) => console.error(e));
+  const baseLog = opts.log || ((e) => console.error(e));
+  // errors go to the online panel's error log with the next sync (cleaned of anything private, src/errlog.js)
+  const { ErrorQueue } = require('./errlog');
+  const errq = new ErrorQueue(dataDir);
+  const log = (e) => { baseLog(e); if (e instanceof Error) errq.add(e); };
+  // a crash the watchdog restarts from: written down before the process ends, sent after the restart
+  if (!opts.noCrashHook && !startApp.hooked) {
+    startApp.hooked = true;
+    process.on('uncaughtExceptionMonitor', (e) => { try { errq.add(e); } catch (_) { /* silent */ } });
+  }
   const store = new Store(dataDir);
   // «پیگیری لید» is on the online panel only: no copy of a customer's name or phone stays on this PC
   // (once per data folder; an older version kept data/leads.json and leads in the backups)
@@ -121,6 +130,7 @@ async function startApp(opts = {}) {
   } });
   // Online panel (optional): set up from «پنل آنلاین» in the PC panel.
   cloud = new Cloud({ store, scanner, context, dataDir, log, fetchImpl: opts.fetchImpl });
+  cloud.errq = errq;
   Object.defineProperty(notifier, 'forward', { get: () => (cloud.enabled ? (m) => cloud.forward(m) : null) });
   cloud.start();
   if (cloud.enabled) cloud.sync().catch(() => {});

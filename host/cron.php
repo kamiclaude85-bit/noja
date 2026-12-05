@@ -18,4 +18,5 @@ radyab_config();
 $sent = notify_tick(true);
 leads_alert_tick();
 backup_now(false);
+err_purge(false); // the error log keeps 90 days
 echo "ok, sent $sent\n";

@@ -117,9 +117,23 @@ function require_user(): void {
     session_write_close();
 }
 
+/**
+ * May the signed-in user do this? Permissions come with the users and roles (the next stage): until then the
+ * one user is the owner and may do everything. Every route that needs a permission asks here already.
+ */
+function radyab_can(string $perm): bool { return true; }
+function require_perm(string $perm): void {
+    require_user();
+    if (!radyab_can($perm)) json_out(403, ['error' => 'برای این کار مجوز ندارید.']);
+}
+
 /** The PC bot authenticates with the key shown at setup (header X-Radyab-Key). */
 function require_bot(): void {
     radyab_config();
     $key = $_SERVER['HTTP_X_RADYAB_KEY'] ?? '';
     if (!is_string($key) || $key === '' || !hash_equals(RADYAB_BOT_KEY, $key)) json_out(403, ['error' => 'کلید ربات درست نیست.']);
 }
+
+// the error log (lib/errors.php): PHP's own errors are saved from here on
+require_once __DIR__ . '/errors.php';
+err_register();

@@ -196,6 +196,53 @@ async function main() {
       scanner.busy = false;
     }
 
+    // ---- error log: browser, bot and PHP; one row per error; nothing private; 90 days; an alert once an hour ----
+    {
+      const { ErrorQueue } = require('../src/errlog');
+      assert.equal((await fetch(`${BASE}api/errors`)).status, 401, 'the log needs sign-in');
+      for (let i = 0; i < 3; i++) {
+        await api('/api/log-error', { method: 'POST', body: { message: 'TypeError: x is not a function 0912 345 6789 /v/gawn34_5 key=abcdef123456', path: '/app/pages.js?x=1', line: 40 + i } });
+      }
+      await api('/api/log-error', { method: 'POST', body: { message: 'TypeError: bad lead علی رضایی 09123456789', path: 'leads-page.js', line: 3 } });
+      let log = await api('/api/errors?source=browser');
+      const row = log.errors.find((e) => /TypeError: x is not/.test(e.message));
+      assert.equal(row.n, 3, 'the same error is one row with its count');
+      assert.equal(row.path, 'pages.js');
+      assert.ok(!/0912|gawn34|abcdef123456/.test(row.message), `cleaned: ${row.message}`);
+      const lead = log.errors.find((e) => e.path === 'leads-page.js');
+      assert.equal(lead.message, 'TypeError (در بخش لیدها)', 'a lead\'s words never reach the log');
+      assert.ok(!JSON.stringify(log).includes('رضایی'));
+      assert.ok((await api('/api/errors?source=bot')).errors.every((e) => e.source === 'bot'), 'filter by source');
+      // the bot: its error goes up with the sync, cleaned, and leaves its queue
+      const eq = new ErrorQueue(fs.mkdtempSync(path.join(os.tmpdir(), 'radyab-eq2-')));
+      cloud.errq = eq;
+      eq.add(new Error('scan failed for 09121112222 token=abc12345xyz'), { path: 'scanner.js', line: 77 });
+      await cloud.sync();
+      const botRow = (await api('/api/errors?source=bot')).errors.find((e) => /scan failed/.test(e.message));
+      assert.ok(botRow, 'the bot\'s error is in the log');
+      assert.equal(botRow.message, 'scan failed for [شماره] [محرمانه]');
+      assert.equal(eq.peek().length, 0, 'sent once');
+      cloud.errq = null;
+      // PHP: grouping, cleaning, alert, retention (same cleaning cases as the bot's)
+      const out = JSON.parse(execFileSync(php, [path.join(ROOT, 'tests', 'php', 'errors-check.php'), site, path.join(ROOT, 'tests', 'fixtures', 'scrub-cases.json')], { encoding: 'utf8' }));
+      assert.deepEqual(out.scrubBad, [], 'PHP and JS clean the same way');
+      assert.equal(out.group.length, 1);
+      assert.equal(out.group[0].n, 3);
+      assert.equal(out.group[0].path, 'store.php', 'no folder of the host is kept');
+      assert.equal(out.group[0].message, 'Undefined variable at [شماره]');
+      assert.equal(out.lead[0].message, 'TypeError (در بخش لیدها)');
+      assert.equal(out.alerts1, 1, '25 in an hour: one message');
+      assert.equal(out.alerts2, 2, 'an hour later: one more');
+      assert.match(out.alertText, /۱۰ بار|۲۶ بار|بار در یک ساعت/, 'the message tells the count');
+      assert.equal(out.oldLeft, 0, 'older than 90 days is gone');
+      assert.ok(out.purged >= 1);
+      assert.equal(out.badSource, 0);
+      assert.equal(out.empty, 0);
+      // clearing
+      await api('/api/errors/clear', { method: 'POST', body: {} });
+      assert.equal((await api('/api/errors')).errors.length, 0);
+    }
+
     // ---- run commands ----
     scanner.current = { id: 'run_live', status: 'reading', posts: {}, items: [] };
     scanner.busy = true;

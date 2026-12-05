@@ -309,8 +309,10 @@ class Cloud {
         searches: ch.searches ? s.db.searches : undefined,
         runs,
         events: this.events.slice(),
+        // errors of this bot, already cleaned (src/errlog.js): the online panel's error log
+        errors: this.errq && this.errq.peek(20).length ? this.errq.peek(20) : undefined,
       },
-      sent: { tokens, seenTokens, runs: runs.map((r) => r.id), searches: ch.searches, events: this.events.length, gone: hasGone ? gone : null },
+      sent: { tokens, seenTokens, runs: runs.map((r) => r.id), searches: ch.searches, events: this.events.length, errors: this.errq ? this.errq.peek(20).length : 0, gone: hasGone ? gone : null },
     };
   }
 
@@ -441,6 +443,7 @@ class Cloud {
       if (sent.searches) ch.searches = false;
       if (sent.gone && body.gone) this.store.clearGone(sent.gone); // an older panel does not answer: keep them for later
       this.events.splice(0, sent.events);
+      if (this.errq && sent.errors) this.errq.drop(sent.errors);
       if (!ch.ads.size && !ch.crm.size && !this.st.uploaded) this.saveState({ uploaded: true });
 
       for (const { token, crm } of body.crm || []) this.store.setCrmFromHost(token, crm);

@@ -1,0 +1,14 @@
+[
+  ["failed for 0912 345 6789", "failed for [شماره]"],
+  ["tel ۰۹۱۲۳۴۵۶۷۸۹ x", "tel [شماره] x"],
+  ["call +98 912 345 6789 now", "call [شماره] now"],
+  ["GET /v/gawn34_5 failed", "GET /v/[آگهی] failed"],
+  ["x-radyab-key: rk_0123456789abcdef bad", "[محرمانه] bad"],
+  ["token=abc123 and password: hunter2", "[محرمانه] and [محرمانه]"],
+  ["mail me a.b@example.com", "mail me [ایمیل]"],
+  ["Duplicate key name 'x'", "Duplicate key name 'x'"],
+  ["session PHPSESSID=abcdef12345", "session [محرمانه]"],
+  ["ad gawn34_5 not found", "ad [شناسه] not found"],
+  ["Undefined array key \"name\" in boot", "Undefined array key \"name\" in boot"],
+  ["id 1234567890123 bad", "id [عدد] bad"]
+]

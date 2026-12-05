@@ -1911,6 +1911,37 @@ function storyNotes(day, s) {
 }
 
 /** «استوری روزانه»: a page of its own in the menu. PC panel only. */
+/** «لاگ خطا» (online panel): PHP, browser and bot errors, the same error as one row. */
+function renderErrors(view) {
+  if (!App.host) { view.replaceChildren(h('div', { class: 'page narrow-ish' }, pageHead('لاگ خطا', 'لاگ خطا در پنل آنلاین است.'))); return; }
+  const SRC = { php: 'میزبان (PHP)', browser: 'مرورگر', bot: 'ربات' };
+  const q = h('input', { type: 'search', placeholder: 'جستجو در پیام…', 'aria-label': 'جستجو' });
+  const sel = h('select', { 'aria-label': 'مبدأ' }, [['', 'همهٔ مبدأها'], ['php', SRC.php], ['browser', SRC.browser], ['bot', SRC.bot]].map(([v, t]) => h('option', { value: v }, t)));
+  const list = h('div', { class: 'err-list' });
+  const note = h('p', { class: 'muted' });
+  const when = (t) => new Date(t).toLocaleString('fa-IR', { dateStyle: 'short', timeStyle: 'short' });
+  const load = async () => {
+    try {
+      const r = await api(`/api/errors?${new URLSearchParams({ source: sel.value, q: q.value.trim() })}`);
+      note.textContent = `${fa(r.total)} خطا (گروه‌بندی‌شده)؛ ${fa(r.keepDays)} روز اخیر نگه داشته می‌شود. شماره، توکن آگهی و کلیدها در لاگ ذخیره نمی‌شوند.`;
+      list.replaceChildren(...(r.errors.length ? r.errors.map((e) => h('div', { class: 'item err-row' },
+        h('div', { class: 'item-main' },
+          h('b', { dir: 'auto' }, e.message),
+          h('small', null, `${SRC[e.source] || e.source}${e.path ? ` · ${e.path}${e.line ? `:${fa(e.line)}` : ''}` : ''}${e.user ? ` · ${e.user}` : ''} · اولین: ${when(e.first_at)} · آخرین: ${when(e.last_at)}`)),
+        h('span', { class: 'run-pill' }, `${fa(e.n)} بار`))) : [h('p', { class: 'muted empty-line' }, 'خطایی ثبت نشده.')]));
+    } catch (e) { note.textContent = e.message; list.replaceChildren(); }
+  };
+  sel.addEventListener('change', load);
+  q.addEventListener('input', () => { clearTimeout(q._t); q._t = setTimeout(load, 300); });
+  const clear = h('button', { class: 'btn danger-ghost sm', type: 'button', onclick: async () => {
+    if (!window.confirm('همهٔ لاگ خطا پاک شود؟')) return;
+    try { await api('/api/errors/clear', { method: 'POST', body: {} }); toast('لاگ خطا پاک شد.'); load(); } catch (e) { toast(e.message, 'err'); }
+  } }, icon('trash', 'sm'), 'پاک کردن');
+  view.replaceChildren(h('div', { class: 'page narrow-ish' }, pageHead('لاگ خطا', 'خطاهای میزبان، مرورگر و ربات؛ خطای مشابه یک ردیف است.'),
+    h('section', { class: 'card' }, h('div', { class: 'filters-row' }, sel, q, clear), note, list)));
+  load();
+}
+
 function renderStory(view) {
   const body = h('div', { class: 'settings-body' });
   view.replaceChildren(h('div', { class: 'page narrow-ish' },

@@ -156,6 +156,12 @@ function createServer({ scanner, store, context, notifier, cloud, story = null, 
         });
       }
       // Several searches, one after another (they wait their turn; the daily cap is respected).
+      // an error in this panel's page: kept (cleaned) until the next sync takes it to the online panel's error log
+      if (p === '/api/log-error' && req.method === 'POST') {
+        const b = await readBody(req);
+        if (cloud && cloud.errq) cloud.errq.add(new Error(String(b.message || '').slice(0, 600)), { path: b.path, line: b.line });
+        return send(res, 200, { ok: true });
+      }
       if (p === '/api/scan-batch' && req.method === 'POST' && cloud) {
         const items = (await readBody(req)).items;
         if (!Array.isArray(items) || !items.length || items.length > 20) return send(res, 400, { error: 'فهرست جستجو نامعتبر است.' });

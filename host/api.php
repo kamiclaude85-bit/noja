@@ -22,7 +22,12 @@ try {
     // ---------- the PC bot ----------
     if ($path === '/bot/sync' && $method === 'POST') {
         require_bot();
-        json_out(200, bot_sync(body_json()));
+        $in = body_json();
+        // errors of the bot (src/errlog.js has cleaned them already; they are cleaned again here)
+        if (!empty($in['errors']) && is_array($in['errors'])) {
+            foreach (array_slice($in['errors'], 0, 20) as $e) if (is_array($e)) err_record('bot', (string) ($e['message'] ?? ''), (string) ($e['path'] ?? ''), (int) ($e['line'] ?? 0), '');
+        }
+        json_out(200, bot_sync($in));
     }
     // The ads as the panel has them, for a tool on a PC where the bot is not running (the daily story,
     // tools/make-story.js, when its own data is old): the bot's key, the same list the panel reads.
@@ -83,6 +88,29 @@ try {
     notify_tick(); // reminders also go out while the panel is open (cron.php does it every minute)
     leads_alert_tick(); // «۴ ساعت کاری بی‌تماس» (leads.php)
     backup_now(false); // one backup a day
+
+    // ---------- error log (lib/errors.php) ----------
+    if ($path === '/log-error' && $method === 'POST') {
+        // from the browser: at most 60 a minute for the whole panel
+        $rate = kv_get('err_rate', ['m' => 0, 'n' => 0]);
+        $min = intdiv(now_ms(), 60000);
+        $rate = ($rate['m'] ?? 0) === $min ? ['m' => $min, 'n' => ((int) $rate['n']) + 1] : ['m' => $min, 'n' => 1];
+        kv_set('err_rate', $rate);
+        if ($rate['n'] > 60) json_out(429, ['error' => 'too many']);
+        $b = body_json(20000);
+        err_record('browser', (string) ($b['message'] ?? ''), (string) ($b['path'] ?? ''), (int) ($b['line'] ?? 0), (string) ($_SESSION['radyab_user'] ?? ''));
+        json_out(200, ['ok' => true]);
+    }
+    if ($path === '/errors' && $method === 'GET') {
+        require_perm('errors.view');
+        err_purge(false);
+        json_out(200, err_list(['source' => (string) ($_GET['source'] ?? ''), 'q' => (string) ($_GET['q'] ?? ''), 'limit' => (int) ($_GET['limit'] ?? 200)]));
+    }
+    if ($path === '/errors/clear' && $method === 'POST') {
+        require_perm('errors.clear');
+        err_clear();
+        json_out(200, ['ok' => true]);
+    }
 
     // ---------- state ----------
     if ($path === '/state' && $method === 'GET') json_out(200, panel_state());
@@ -263,5 +291,6 @@ try {
     json_out(400, ['error' => $e->getMessage()]);
 } catch (Throwable $e) {
     error_log('radyab: ' . $e->getMessage() . ' @' . $e->getFile() . ':' . $e->getLine());
+    err_record('php', get_class($e) . ': ' . $e->getMessage(), $e->getFile(), $e->getLine(), (string) ($_SESSION['radyab_user'] ?? ''));
     json_out(500, ['error' => 'خطای سرور. اگر تکرار شد، خبر بدهید.']);
 }
