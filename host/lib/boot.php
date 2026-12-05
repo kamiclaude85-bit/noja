@@ -114,17 +114,16 @@ function session_start_safe(): void {
 function require_user(): void {
     session_start_safe();
     if (empty($_SESSION['radyab_user'])) json_out(401, ['error' => 'وارد نشده‌اید']);
-    // update.php (which loads none of this) reads the permissions from the session. Until users and roles
-    // exist (the next stage) the one user is the owner; a session from before this gets them on its next request.
-    if (!isset($_SESSION['radyab_perms'])) $_SESSION['radyab_perms'] = ['*'];
+    // the user is read from the database at every request: a disabled user or a changed role counts at once
+    $u = perm_user();
+    if (!$u) { $_SESSION = []; session_destroy(); json_out(401, ['error' => 'وارد نشده‌اید']); }
+    // update.php (which loads none of this) reads the permissions from the session: kept in step here
+    session_login($u, $u['perms']);
+    perm_touch($u);
     session_write_close();
 }
 
-/**
- * May the signed-in user do this? Permissions come with the users and roles (the next stage): until then the
- * one user is the owner and may do everything. Every route that needs a permission asks here already.
- */
-function radyab_can(string $perm): bool { return true; }
+/** (radyab_can() is in lib/perm.php.) A route that needs a permission, checked again where it matters. */
 function require_perm(string $perm): void {
     require_user();
     if (!radyab_can($perm)) json_out(403, ['error' => 'برای این کار مجوز ندارید.']);
@@ -140,3 +139,8 @@ function require_bot(): void {
 // the error log (lib/errors.php): PHP's own errors are saved from here on
 require_once __DIR__ . '/errors.php';
 err_register();
+// users, roles, the activity log, and the rule of every route (deny by default)
+require_once __DIR__ . '/perm.php';
+require_once __DIR__ . '/activity.php';
+require_once __DIR__ . '/routes.php';
+require_once __DIR__ . '/users.php';

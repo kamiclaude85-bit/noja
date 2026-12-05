@@ -1,0 +1,110 @@
+<?php
+/*
+ * Who may call each route of the online panel's API. Deny by default: a route that is not in this list
+ * answers «not found» before any handler runs, so a new route cannot be left open by forgetting a check.
+ * (tests/php/routes-check.php reads api.php and leads.php and fails when a route there has no rule here.)
+ *
+ *   public   no sign-in (the sign-in itself; a machine's own key inside)
+ *   bot      the PC bot's key (X-Radyab-Key)
+ *   user     any signed-in user (and one who must still change a temporary password)
+ *   perm     a permission of perm.php; 'any' a list of them (one is enough)
+ */
+declare(strict_types=1);
+
+if (!defined('RADYAB')) { http_response_code(403); exit('Forbidden'); }
+
+const ROUTE_ANY_MARKET = ['market.ads', 'market.prices', 'market.searches', 'market.bot'];
+
+function route_rules(): array {
+    $lead = '#^/leads/(L[a-f0-9]{14})$#';
+    return [
+        // sign-in and machines
+        [['POST', 'DELETE'], '#^/session$#', 'public', null],
+        [['POST'], '#^/lead-intake$#', 'public', null],
+        // the bot: its own key only
+        [['POST'], '#^/bot/sync$#', 'bot', null],
+        [['GET'], '#^/bot/ads$#', 'bot', null],
+        [['GET'], '#^/bot/release$#', 'bot', null],
+        [['GET'], '#^/bot/release/zip$#', 'bot', null],
+        [['POST'], '#^/bot/story$#', 'bot', null],
+        [['GET'], '#^/leads/match-feed$#', 'bot', null],
+        [['POST'], '#^/leads/matches$#', 'bot', null],
+        // the signed-in person
+        [['GET'], '#^/me$#', 'user', null],
+        [['POST'], '#^/me/password$#', 'user', null],
+        [['POST'], '#^/log-error$#', 'user', null],
+        [['GET'], '#^/state$#', 'user', null],
+        // leads
+        [['GET'], '#^/leads$#', 'perm', 'leads.view'],
+        [['POST'], '#^/leads$#', 'perm', 'leads.add'],
+        [['POST'], '#^/leads/import$#', 'perm', 'leads.import'],
+        [['GET'], '#^/leads/export\.csv$#', 'perm', 'leads.export'],
+        [['GET', 'POST'], '#^/leads/settings$#', 'perm', 'leads.settings'],
+        [['POST'], '#^/leads/keys$#', 'perm', 'leads.settings'],
+        [['DELETE'], '#^/leads/keys/([a-f0-9]{8})$#', 'perm', 'leads.settings'],
+        [['POST'], $lead, 'perm', 'leads.edit'],
+        [['DELETE'], $lead, 'perm', 'leads.delete'],
+        // ads, searches, the bot's controls
+        [['GET'], '#^/ads$#', 'any', ['market.ads', 'market.prices', 'market.searches']],
+        [['POST'], '#^/ads/([A-Za-z0-9_-]+)/crm$#', 'perm', 'market.ads_edit'],
+        [['POST'], '#^/(scan|scan-batch|search-auto|search-delete|search-delete-all)$#', 'perm', 'market.searches'],
+        [['DELETE', 'POST'], '#^/queue(/[a-z0-9]+(/move)?)?$#', 'perm', 'market.searches'],
+        [['GET'], '#^/runs/([A-Za-z0-9_-]+)$#', 'any', ROUTE_ANY_MARKET],
+        [['POST'], '#^/runs/([A-Za-z0-9_-]+)/(continue|pause|resume|stop|cancel|focus)$#', 'perm', 'market.bot'],
+        [['POST'], '#^/(caps|life|daily-check|login)$#', 'perm', 'market.bot'],
+        [['GET'], '#^/story$#', 'perm', 'market.ads'],
+        [['GET'], '#^/story/(\d{4}-\d{2}-\d{2})/([\w.-]+)$#', 'perm', 'market.ads'],
+        // settings, backups and the bot package
+        [['GET', 'POST'], '#^/settings/notify$#', 'perm', 'settings.manage'],
+        [['POST'], '#^/notify/(find-chat|test)$#', 'perm', 'settings.manage'],
+        [['GET', 'POST'], '#^/bot-release$#', 'perm', 'backup.manage'],
+        [['GET', 'POST'], '#^/backups$#', 'perm', 'backup.manage'],
+        [['POST'], '#^/backups/restore$#', 'perm', 'backup.manage'],
+        [['GET'], '#^/backups/([A-Za-z0-9._-]+)$#', 'perm', 'backup.manage'],
+        // users, roles, the logs
+        [['GET', 'POST'], '#^/users$#', 'perm', 'users.manage'],
+        [['POST'], '#^/users/([A-Za-z0-9_-]+)$#', 'perm', 'users.manage'],
+        [['POST'], '#^/users/([A-Za-z0-9_-]+)/reset$#', 'perm', 'users.manage'],
+        [['GET', 'POST'], '#^/roles$#', 'perm', 'users.manage'],
+        [['POST', 'DELETE'], '#^/roles/([A-Za-z0-9_-]+)$#', 'perm', 'users.manage'],
+        [['GET'], '#^/activity$#', 'perm', 'activity.view'],
+        [['GET'], '#^/errors$#', 'perm', 'errors.view'],
+        [['POST'], '#^/errors/clear$#', 'perm', 'errors.clear'],
+    ];
+}
+
+/** The rule for this request, or null. */
+function route_find(string $method, string $path): ?array {
+    foreach (route_rules() as $r) {
+        if (in_array($method, $r[0], true) && preg_match($r[1], $path)) return ['kind' => $r[2], 'perm' => $r[3]];
+    }
+    return null;
+}
+
+/** Is there any rule for this path whatever the method (for the route check of the tests)? */
+function route_known(string $path): bool {
+    foreach (route_rules() as $r) if (preg_match($r[1], $path)) return true;
+    return false;
+}
+
+/**
+ * Enforces the rule before any handler runs. Unknown route: 404. A user who must still change a temporary
+ * password may only reach «user» routes that are about the password and the sign-out.
+ */
+function route_guard(string $method, string $path): void {
+    $rule = route_find($method, $path);
+    if ($rule === null) json_out(404, ['error' => 'not found']);
+    switch ($rule['kind']) {
+        case 'public': return;
+        case 'bot': require_bot(); return;
+    }
+    require_user();
+    $u = perm_user();
+    if ($u && $u['mustChange'] && !in_array($path, ['/me', '/me/password', '/log-error'], true)) {
+        json_out(403, ['error' => 'اول رمز موقت را عوض کنید.', 'mustChange' => true]);
+    }
+    if ($rule['kind'] === 'user') return;
+    $need = is_array($rule['perm']) ? $rule['perm'] : [$rule['perm']];
+    foreach ($need as $p) if (radyab_can($p)) return;
+    json_out(403, ['error' => 'برای این کار مجوز ندارید.']);
+}

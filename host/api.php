@@ -18,6 +18,8 @@ $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
 try {
     radyab_config();
+    // who may call this route: enforced here, before any handler (lib/routes.php; a route without a rule is «not found»)
+    route_guard($method, $path);
 
     // ---------- the PC bot ----------
     if ($path === '/bot/sync' && $method === 'POST') {
@@ -64,24 +66,30 @@ try {
     // ---------- sign-in ----------
     if ($path === '/session') {
         session_start_safe();
-        if ($method === 'DELETE') { $_SESSION = []; session_destroy(); json_out(200, ['ok' => true]); }
+        if ($method === 'DELETE') {
+            if (!empty($_SESSION['radyab_user'])) act_log('logout', (string) ($_SESSION['radyab_name'] ?? $_SESSION['radyab_user']), '', null, null, null, ['id' => (string) ($_SESSION['radyab_uid'] ?? ''), 'name' => (string) ($_SESSION['radyab_name'] ?? '')]);
+            $_SESSION = []; session_destroy(); json_out(200, ['ok' => true]);
+        }
         if ($method === 'POST') {
-            $fail = kv_get('login_fail', ['n' => 0, 'until' => 0]);
-            if ($fail['until'] > now_ms()) json_out(429, ['error' => 'چند بار رمز اشتباه وارد شد. چند دقیقه بعد دوباره امتحان کنید.']);
             $b = body_json(10000);
-            $auth = kv_get('auth');
-            $ok = $auth && hash_equals((string) $auth['user'], (string) ($b['user'] ?? '')) && password_verify((string) ($b['pass'] ?? ''), (string) $auth['hash']);
+            $name = (string) ($b['user'] ?? '');
+            $ip = login_ip();
+            // a lock on this user name or on this address (each its own; nobody else is locked out)
+            $left = login_locked($name, $ip);
+            if ($left > 0) json_out(429, ['error' => 'چند بار رمز اشتباه وارد شد. چند دقیقه بعد دوباره امتحان کنید.', 'retryAfter' => $left]);
+            $u = user_by_name($name);
+            $ok = $u && $u['active'] && password_verify((string) ($b['pass'] ?? ''), $u['hash']);
             if (!$ok) {
-                $fail['n']++;
-                if ($fail['n'] >= 5) $fail = ['n' => 0, 'until' => now_ms() + 5 * 60000];
-                kv_set('login_fail', $fail);
+                login_failed($name, $ip);
+                act_log('login_fail', $name, '', null, null, null, ['id' => '', 'name' => '']);
                 json_out(401, ['error' => 'نام کاربری یا رمز درست نیست.']);
             }
-            kv_set('login_fail', ['n' => 0, 'until' => 0]);
+            login_cleared($name);
             session_regenerate_id(true);
-            $_SESSION['radyab_user'] = $auth['user'];
-            $_SESSION['radyab_perms'] = ['*']; // the owner (roles come with the next stage); update.php reads this
-            json_out(200, ['ok' => true]);
+            session_login($u);
+            db()->prepare('UPDATE radyab_users SET last_login = ?, last_seen = ? WHERE id = ?')->execute([now_ms(), now_ms(), $u['id']]);
+            act_log('login', $u['name'], '', null, null, null, ['id' => $u['id'], 'name' => $u['name']]);
+            json_out(200, ['ok' => true, 'mustChange' => $u['mustChange']]);
         }
     }
 
@@ -89,6 +97,9 @@ try {
     notify_tick(); // reminders also go out while the panel is open (cron.php does it every minute)
     leads_alert_tick(); // «۴ ساعت کاری بی‌تماس» (leads.php)
     backup_now(false); // one backup a day
+
+    // ---------- the signed-in person, users, roles, the activity log (lib/users.php) ----------
+    if (preg_match('#^/(me|users|roles|activity)(/|$)#', $path)) users_route($path, $method);
 
     // ---------- error log (lib/errors.php) ----------
     if ($path === '/log-error' && $method === 'POST') {
@@ -110,6 +121,7 @@ try {
     if ($path === '/errors/clear' && $method === 'POST') {
         require_perm('errors.clear');
         err_clear();
+        act_log('errors_clear', '', '');
         json_out(200, ['ok' => true]);
     }
 
@@ -138,12 +150,14 @@ try {
             json_out(400, ['error' => 'نام خودرو یا محدودهٔ قیمت (یا لینک جستجوی آگهی‌ها) را وارد کنید.']);
         }
         $id = queue_add('scan', $c);
+        act_log('search_add', (string) ($c['query'] ?? ''), '');
         json_out(200, ['queued' => true, 'id' => $id]);
     }
     if ($path === '/scan-batch' && $method === 'POST') {
         $items = body_json(200000)['items'] ?? null;
         if (!is_array($items) || !$items || count($items) > 20) json_out(400, ['error' => 'فهرست جستجو نامعتبر است.']);
         foreach ($items as $c) if (is_array($c)) queue_add('scan', $c);
+        act_log('search_add', count($items) . ' جستجو', '');
         json_out(200, ['queued' => true, 'count' => count($items)]);
     }
     // Daily cap of each site: shown here at once, applied by the bot at its next check-in.
@@ -159,6 +173,7 @@ try {
         kv_set('searches', $searches);
         next_seq();
         queue_add('caps', $caps);
+        act_log('settings_change', 'سقف روزانه', '');
         json_out(200, ['ok' => true, 'caps' => $caps, 'later' => true]);
     }
     // How long an ad stays «فعال» / «قدیمی» (days not seen): shown here at once, applied by the bot at its next check-in.
@@ -174,11 +189,13 @@ try {
         kv_set('searches', $searches);
         next_seq();
         queue_add('life', $life);
+        act_log('settings_change', 'عمر آگهی', '');
         json_out(200, ['ok' => true, 'life' => $life]);
     }
     // Daily price check of all saved searches, now: the bot lines them up at its next check-in.
     if ($path === '/daily-check' && $method === 'POST') {
         queue_add('daily', []);
+        act_log('bot_control', 'بررسی قیمت همین حالا', '');
         json_out(200, ['queued' => true, 'later' => true]);
     }
     // Daily automatic check of a saved search: shown here at once, applied by the bot at its next check-in.
@@ -193,6 +210,7 @@ try {
         kv_set('searches', $searches);
         next_seq();
         queue_add('auto', ['key' => $key] + $auto);
+        act_log('search_edit', 'بررسی خودکار', '');
         json_out(200, ['ok' => true, 'auto' => $auto]);
     }
     // Delete a saved search (no ad is deleted): gone here at once, and the bot does the same on the
@@ -211,13 +229,15 @@ try {
         backup_now(true);
         $r = delete_search($key);
         queue_add('del', ['key' => $key, 'withRuns' => $withRuns]);
+        act_log('search_delete', 'یک جستجو', '');
         json_out(200, ['ok' => true] + $r);
     }
     // «حذف همهٔ جستجوها»: gone here at once; the bot stops a running search and does the same.
     if ($path === '/search-delete-all' && $method === 'POST') {
         $b = body_json(10000);
         if (trim((string) ($b['confirm'] ?? '')) !== 'حذف') json_out(400, ['error' => 'برای حذف، کلمهٔ «حذف» را بنویسید.']);
-        json_out(200, ['ok' => true] + delete_all_searches(!empty($b['withRuns']), (string) ($_SESSION['radyab_user'] ?? '')));
+        act_log('search_delete_all', 'همهٔ جستجوها', '');
+        json_out(200, ['ok' => true] + delete_all_searches(!empty($b['withRuns']), (string) ($_SESSION['radyab_name'] ?? $_SESSION['radyab_user'] ?? '')));
     }
     if (preg_match('#^/queue/([a-z0-9]+)$#', $path, $m) && $method === 'DELETE') {
         $st = db()->prepare('DELETE FROM radyab_queue WHERE id = ? AND taken = 0');
@@ -243,14 +263,14 @@ try {
         json_out(200, public_run($run));
     }
     if (preg_match('#^/runs/([A-Za-z0-9_-]+)/(continue|pause|resume|stop|cancel|focus)$#', $path, $m) && $method === 'POST') {
-        if ($m[2] !== 'focus') queue_add('cmd', ['runId' => $m[1], 'action' => $m[2]]);
+        if ($m[2] !== 'focus') { queue_add('cmd', ['runId' => $m[1], 'action' => $m[2]]); act_log('bot_control', 'جستجو', $m[2]); }
         json_out(200, ['ok' => true]);
     }
     if ($path === '/login' && $method === 'POST') json_out(200, ['ok' => true]); // Divar sign-in happens on the PC
 
     // ---------- phone reminders ----------
     if ($path === '/settings/notify' && $method === 'GET') json_out(200, notify_public());
-    if ($path === '/settings/notify' && $method === 'POST') json_out(200, notify_update(body_json(100000)));
+    if ($path === '/settings/notify' && $method === 'POST') { $r = notify_update(body_json(100000)); act_log('settings_change', 'یادآوری گوشی', ''); json_out(200, $r); }
     if ($path === '/notify/find-chat' && $method === 'POST') json_out(200, notify_find_chat());
     if ($path === '/notify/test' && $method === 'POST') { notify_test(); json_out(200, ['ok' => true]); }
 
@@ -263,6 +283,7 @@ try {
         $data = file_get_contents('php://input', false, null, 0, 30 * 1024 * 1024 + 1);
         if ($data === false || $data === '' || strlen($data) > 30 * 1024 * 1024) json_out(400, ['error' => 'فایل خالی یا خیلی بزرگ است.']);
         if (!hash_equals($sha, hash('sha256', $data))) json_out(400, ['error' => 'اثرانگشت فایل نمی‌خواند؛ دوباره بفرستید.']);
+        act_log('update', 'بستهٔ ربات', $version);
         json_out(200, ['ok' => true] + bot_release_save($version, $sha, $data));
     }
 
@@ -275,8 +296,8 @@ try {
 
     // ---------- backups ----------
     if ($path === '/backups' && $method === 'GET') json_out(200, ['backups' => backups_list()]);
-    if ($path === '/backups' && $method === 'POST') { $name = backup_now(true); json_out(200, ['ok' => true, 'name' => $name, 'backups' => backups_list()]); }
-    if ($path === '/backups/restore' && $method === 'POST') json_out(200, ['ok' => true, 'count' => backup_restore(body_json())]);
+    if ($path === '/backups' && $method === 'POST') { $name = backup_now(true); act_log('backup_make', (string) $name, ''); json_out(200, ['ok' => true, 'name' => $name, 'backups' => backups_list()]); }
+    if ($path === '/backups/restore' && $method === 'POST') { act_log('backup_restore', '', ''); json_out(200, ['ok' => true, 'count' => backup_restore(body_json())]); }
     if (preg_match('#^/backups/([A-Za-z0-9._-]+)$#', $path, $m) && $method === 'GET') {
         $file = backup_path($m[1]);
         if (!is_file($file)) json_out(404, ['error' => 'not found']);

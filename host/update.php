@@ -38,7 +38,14 @@ $perms = $_SESSION['radyab_perms'] ?? null;
 if (empty($_SESSION['radyab_csrf'])) $_SESSION['radyab_csrf'] = bin2hex(random_bytes(16));
 $token = $_SESSION['radyab_csrf'];
 $user = (string) $_SESSION['radyab_user'];
+$sessEpoch = (string) ($_SESSION['radyab_epoch'] ?? '');
+$mustChange = !empty($_SESSION['radyab_must_change']);
 session_write_close();
+// a role or a user changed since this session was last refreshed by the panel (data/perm_epoch): the permissions in it may be old
+$epoch = trim((string) @file_get_contents(UPD_ROOT . '/data/perm_epoch'));
+if (($epoch !== '' && $sessEpoch !== $epoch) || $mustChange) {
+    upd_out(403, ['error' => $mustChange ? 'اول رمز موقت را عوض کنید.' : 'نشست قدیمی است؛ پنل را یک بار تازه کنید و دوباره امتحان کنید.']);
+}
 if (!is_array($perms) || !(in_array('*', $perms, true) || in_array('backup.manage', $perms, true))) {
     upd_out(403, ['error' => 'برای به‌روزرسانی و بازگشت مجوز «پشتیبان و آپدیت» لازم است.']);
 }

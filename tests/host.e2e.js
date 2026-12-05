@@ -584,10 +584,11 @@ async function main() {
       const keys = (await api('/api/leads/settings')).keys;
       assert.equal(keys[0].count, 3);
       assert.ok(!('hash' in keys[0]), 'the key itself never comes back');
-      // the PC panel reads and writes with the bot key
+      // the bot's key opens no lead: it only reads match-feed and writes matches (no name, no phone)
       const viaBot = await fetch(`${BASE}api/leads`, { headers: { 'x-radyab-key': key } });
-      assert.equal(viaBot.status, 200);
-      assert.equal((await viaBot.json()).leads.length, 1);
+      assert.equal(viaBot.status, 401, 'the bot key does not list leads');
+      assert.equal((await fetch(`${BASE}api/leads`, { method: 'POST', headers: { 'x-radyab-key': key }, body: '{}' })).status, 401);
+      assert.equal((await fetch(`${BASE}api/leads/match-feed`, { headers: { 'x-radyab-key': key } })).status, 200, 'match-feed works with the key');
       // two people at once: the second patch goes onto the newest copy; both notes stay
       const v = one.version;
       await api(`/api/leads/${one.id}`, { method: 'POST', body: { version: v, patch: { set: { stage: 'needs' }, notes: [{ id: 'a1', kind: 'call', text: 'صحبت شد' }] } } });

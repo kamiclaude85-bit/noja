@@ -57,9 +57,103 @@ function lead_phone_key($v): string {
     return preg_match('/^09\d{9}$/', $s) ? $s : '';
 }
 
+/** Who machines and imports assign to: the first active owner (the user of before users existed has the id «owner»). */
 function lead_owner(): array {
+    foreach (users_all() as $u) if ($u['active'] && $u['role'] === PERM_OWNER_ROLE) return ['id' => $u['id'], 'name' => $u['name']];
     $auth = kv_get('auth');
     return ['id' => 'owner', 'name' => is_array($auth) && !empty($auth['user']) ? (string) $auth['user'] : 'مدیر'];
+}
+
+// ---------- who sees which lead, and how much of a phone number (enforced here, in the answer) ----------
+/**
+ * The limits of the signed-in user on leads: { uid, name, own (only his own leads), phone (full numbers), assign }.
+ * null when no user is behind the request (the machine intake, the bot): no limit, no masking.
+ */
+function lead_scope(): ?array {
+    $u = perm_user();
+    if (!$u) return null;
+    $p = $u['perms'];
+    return ['uid' => $u['id'], 'name' => $u['name'], 'own' => !in_array('*', $p, true) && in_array('leads.own_only', $p, true), 'phone' => perm_has($p, 'leads.phone_full'), 'assign' => perm_has($p, 'leads.assign')];
+}
+
+/** 09121234567 → 0912*****67 (the first four and the last two digits). */
+function lead_mask_phone(string $v): string {
+    $k = lead_phone_key($v);
+    if ($k === '') return mb_strlen($v) > 6 ? mb_substr($v, 0, 2) . str_repeat('*', mb_strlen($v) - 4) . mb_substr($v, -2) : str_repeat('*', mb_strlen($v));
+    return substr($k, 0, 4) . '*****' . substr($k, -2);
+}
+
+/** Phone numbers inside a text (a request, a note) masked the same way. */
+function lead_mask_text(string $s): string {
+    $d = strtr($s, ['۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4', '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9']);
+    return preg_replace_callback('~(?<!\d)(?:\+?98|0098|0)?[\s-]?9(?:[\s-]?\d){9}(?!\d)~', function ($m) { return lead_mask_phone($m[0]); }, $d) ?? $s;
+}
+
+/** A lead as it may leave the server for this user: the phone number cut where he may not see it all. */
+function lead_for_api(array $rec): array {
+    $sc = lead_scope();
+    if (!$sc || $sc['phone']) return $rec;
+    foreach ($rec as $k => $v) {
+        if ($k === 'phone' && is_string($v)) $rec[$k] = lead_mask_phone($v);
+        elseif (is_string($v) && !in_array($k, ['id', 'type', 'stage', 'sellStage', 'prevStage', 'assignedTo', 'assignedToName'], true)) $rec[$k] = lead_mask_text($v);
+    }
+    foreach ($rec['notes'] ?? [] as $i => $n) if (isset($n['text']) && is_string($n['text'])) $rec['notes'][$i]['text'] = lead_mask_text($n['text']);
+    $rec['phoneMasked'] = true;
+    return $rec;
+}
+
+function lead_can_see(array $rec): bool {
+    $sc = lead_scope();
+    return !$sc || !$sc['own'] || (string) ($rec['assignedTo'] ?? PERM_OWNER_USER) === $sc['uid'];
+}
+
+/** The leads this user may see, each cut as he may see it. */
+function leads_for_api(): array {
+    $out = [];
+    foreach (leads_all() as $l) if (lead_can_see($l)) $out[] = lead_for_api($l);
+    return $out;
+}
+
+/** The change counter of the list: for a user who sees only his own leads it comes from those leads alone (the global counter would tell how much happens elsewhere). */
+function lead_list_seq(array $visible): int {
+    $sc = lead_scope();
+    if (!$sc || !$sc['own']) return (int) kv_get('seq', 0);
+    $h = '';
+    foreach ($visible as $l) $h .= ($l['id'] ?? '') . ':' . ($l['version'] ?? 0) . ';';
+    return crc32($h);
+}
+
+/** The SMS settings as this user may see them: how many were sent today (a count of everybody's work) only for who handles the settings. */
+function lead_sms_for_user(): array {
+    $s = lead_sms_public();
+    if (!radyab_can('leads.settings')) $s['today'] = 0;
+    return $s;
+}
+
+/** «this number is already for …»: without the name when the user may not see that lead. */
+function lead_dup_text(array $dup): string {
+    return lead_can_see($dup) ? 'این شماره قبلاً برای «' . ($dup['name'] ?: lead_mask_phone((string) ($dup['phone'] ?? ''))) . '» ثبت شده.' : 'این شماره قبلاً ثبت شده.';
+}
+
+/** A patch from a user who may not see whole phone numbers or reassign: what he may not change is dropped (a masked echo must never overwrite the real value). */
+function lead_guard_patch(array $rec, array $patch): array {
+    $sc = lead_scope();
+    if (!$sc) return $patch;
+    $set = is_array($patch['set'] ?? null) ? $patch['set'] : [];
+    $unset = array_values(array_filter((array) ($patch['unset'] ?? []), 'is_string'));
+    if (!$sc['phone']) {
+        unset($set['phone']);
+        $unset = array_values(array_diff($unset, ['phone']));
+        foreach ($set as $k => $v) if (is_string($v) && isset($rec[$k]) && is_string($rec[$k]) && $v === lead_mask_text($rec[$k])) unset($set[$k]);
+    }
+    if (isset($set['assignedTo']) || isset($set['assignedToName']) || in_array('assignedTo', $unset, true)) {
+        $t = isset($set['assignedTo']) ? user_by_id((string) $set['assignedTo']) : null;
+        if (!$sc['assign'] || !$t || !$t['active']) { unset($set['assignedTo'], $set['assignedToName']); $unset = array_values(array_diff($unset, ['assignedTo', 'assignedToName'])); }
+        else $set['assignedToName'] = $t['name'];
+    }
+    $patch['set'] = $set;
+    $patch['unset'] = $unset;
+    return $patch;
 }
 
 // ---------- storage ----------
@@ -159,7 +253,7 @@ function lead_apply_patch(array &$rec, array $patch, int $now): void {
         $c = lead_clean_value(LEAD_FIELDS[$k], $v);
         if ($k === 'phone') {
             $key = lead_phone_key($c);
-            if ($key !== '' && ($dup = lead_by_phone($key, $rec['id']))) throw new CrmError('این شماره قبلاً برای «' . ($dup['name'] ?: $dup['phone']) . '» ثبت شده.');
+            if ($key !== '' && ($dup = lead_by_phone($key, $rec['id']))) throw new CrmError(lead_dup_text($dup));
         }
         if ($c === null) unset($rec[$k]); else $rec[$k] = $c;
     }
@@ -186,9 +280,10 @@ function lead_create(array $b): array {
     $now = now_ms();
     $key = lead_phone_key(is_array($b['set'] ?? null) ? ($b['set']['phone'] ?? '') : ($b['phone'] ?? ''));
     if ($key !== '' && ($dup = lead_by_phone($key))) {
-        json_out(409, ['error' => 'این شماره قبلاً برای «' . ($dup['name'] ?: $dup['phone']) . '» ثبت شده.', 'dup' => ['id' => $dup['id'], 'name' => $dup['name'] ?? '']]);
+        json_out(409, ['error' => lead_dup_text($dup)] + (lead_can_see($dup) ? ['dup' => ['id' => $dup['id'], 'name' => $dup['name'] ?? '']] : []));
     }
-    $owner = lead_owner();
+    $sc = lead_scope();
+    $owner = $sc ? ['id' => $sc['uid'], 'name' => $sc['name']] : lead_owner();
     $rec = ['id' => lead_new_id(), 'createdAt' => $now, 'stage' => 'new', 'type' => 'buyer', 'notes' => [], 'assignedTo' => $owner['id'], 'assignedToName' => $owner['name'], 'source' => 'دستی'];
     lead_apply_patch($rec, ['set' => $b['set'] ?? [], 'notes' => $b['notes'] ?? []], $now);
     if (trim((string) ($rec['name'] ?? '')) === '' && trim((string) ($rec['phone'] ?? '')) === '') throw new CrmError('نام یا شماره را بنویس.');
@@ -201,17 +296,37 @@ function lead_patch(string $id, array $b): array {
     $patch = is_array($b['patch'] ?? null) ? $b['patch'] : [];
     for ($i = 0; $i < 5; $i++) {
         $rec = lead_load($id);
-        if (!$rec) throw new CrmError('این لید پیدا نشد (شاید حذف شده).');
+        if (!$rec || !lead_can_see($rec)) throw new CrmError('این لید پیدا نشد (شاید حذف شده).');
         $v = (int) $rec['version'];
         $now = now_ms();
-        lead_apply_patch($rec, $patch, $now);
+        $before = $rec;
+        lead_apply_patch($rec, lead_guard_patch($rec, $patch), $now);
         $saved = lead_update($rec, $v);
         if (!$saved) continue;
+        lead_log_change($before, $saved);
         $attempt = (int) (($patch['sms'] ?? [])['attempt'] ?? 0);
         if (in_array($attempt, [2, 4], true)) $saved = lead_sms_na($saved, $attempt);
-        return ['lead' => $saved, 'stale' => $base > 0 && $base !== $v];
+        return ['lead' => lead_for_api($saved), 'stale' => $base > 0 && $base !== $v];
     }
     throw new CrmError('این لید هم‌زمان در حال تغییر است؛ چند لحظه بعد دوباره امتحان کن.');
+}
+
+/** What changed in a lead, for the activity log: one row per field (edits in a row merge into one); the phone number itself never goes in. */
+function lead_log_change(array $old, array $new): void {
+    $label = trim((string) ($new['name'] ?? '')) !== '' ? (string) $new['name'] : 'لید';
+    foreach (['stage' => 'مرحله', 'type' => 'نوع', 'name' => 'نام', 'city' => 'شهر', 'source' => 'منبع', 'urgent' => 'فوری'] as $f => $fa) {
+        $a = $old[$f] ?? null; $b = $new[$f] ?? null;
+        if ($a !== $b) act_log('lead_edit', $label, '', $fa, is_bool($a) ? ($a ? 'بله' : 'خیر') : (string) $a, is_bool($b) ? ($b ? 'بله' : 'خیر') : (string) $b);
+    }
+    if (($old['assignedTo'] ?? null) !== ($new['assignedTo'] ?? null)) act_log('lead_assign', $label, 'به: ' . (string) ($new['assignedToName'] ?? ''));
+    if (($old['phone'] ?? '') !== ($new['phone'] ?? '')) act_log('lead_edit', $label, 'شماره عوض شد');
+    if (($old['request'] ?? '') !== ($new['request'] ?? '')) act_log('lead_edit', $label, 'متن درخواست عوض شد');
+    if (jenc($old['want'] ?? null) !== jenc($new['want'] ?? null)) act_log('lead_edit', $label, 'خواسته‌ها عوض شد');
+    $kinds = [];
+    $have = [];
+    foreach ($old['notes'] ?? [] as $n) $have[$n['id'] ?? ''] = true;
+    foreach ($new['notes'] ?? [] as $n) if (!isset($have[$n['id'] ?? ''])) $kinds[] = (string) ($n['kind'] ?? 'note');
+    if ($kinds) { $parts = []; foreach (array_count_values($kinds) as $k => $c) $parts[] = $k . ($c > 1 ? '×' . $c : ''); act_log('lead_note', $label, implode('، ', $parts)); }
 }
 
 function lead_delete(string $id): void {
@@ -647,6 +762,7 @@ function leads_alert_tick(bool $force = false): int {
 function require_user_or_bot(): void {
     if (!empty($_SERVER['HTTP_X_RADYAB_KEY'])) { require_bot(); $GLOBALS['RADYAB_ACTOR'] = ''; return; }
     require_user();
+    $GLOBALS['RADYAB_ACTOR'] = perm_actor()['name']; // who wrote a note
 }
 
 function leads_route(string $path, string $method): void {
@@ -655,11 +771,11 @@ function leads_route(string $path, string $method): void {
     leads_table();
     if ($path === '/leads' && $method === 'GET') {
         leads_alert_tick(true); // the list is read about every 30 s while the page is open
-        $leads = leads_all();
+        $leads = leads_for_api(); // only the leads this user may see, each cut as he may see it
         $mt = lead_matches_all();
         foreach ($leads as &$l) if (isset($mt[$l['id']])) $l['matches'] = ['tokens' => $mt[$l['id']]['tokens'] ?? [], 'good' => $mt[$l['id']]['good'] ?? [], 'at' => $mt[$l['id']]['at'] ?? null];
         unset($l);
-        json_out(200, ['leads' => $leads, 'now' => now_ms(), 'seq' => (int) kv_get('seq', 0), 'sms' => lead_sms_public(), 'owner' => lead_owner(), 'work' => lead_work(), 'chinese' => lead_chinese()]);
+        json_out(200, ['leads' => $leads, 'now' => now_ms(), 'seq' => lead_list_seq($leads), 'sms' => lead_sms_for_user(), 'owner' => lead_owner(), 'work' => lead_work(), 'chinese' => lead_chinese()]);
     }
     // the bot only: what it needs to match each open buyer — no name, phone or Instagram (src/leadbot.js)
     if ($path === '/leads/match-feed' && $method === 'GET') {
@@ -671,8 +787,21 @@ function leads_route(string $path, string $method): void {
         if (empty($_SERVER['HTTP_X_RADYAB_KEY'])) json_out(403, ['error' => 'فقط ربات']);
         json_out(200, lead_matches_save(body_json(5000000)));
     }
-    if ($path === '/leads' && $method === 'POST') json_out(200, ['lead' => lead_create(body_json(200000))]);
-    if ($path === '/leads/import' && $method === 'POST') json_out(200, leads_import(body_json(20000000)));
+    if ($path === '/leads' && $method === 'POST') { $l = lead_create(body_json(200000)); act_log('lead_add', (string) (($l['name'] ?? '') ?: 'لید'), 'منبع: ' . (string) ($l['source'] ?? '')); json_out(200, ['lead' => lead_for_api($l)]); }
+    if ($path === '/leads/import' && $method === 'POST') { $r = leads_import(body_json(20000000)); act_log('lead_import', ($r['created'] ?? 0) . ' لید', ($r['merged'] ?? 0) . ' دوباره'); json_out(200, $r); }
+    // the Excel/CSV export: the same leads and the same masking as the list
+    if ($path === '/leads/export.csv' && $method === 'GET') {
+        $rows = leads_for_api();
+        $esc = function ($v) { $v = (string) $v; if ($v !== '' && strpbrk($v[0], '=+-@') !== false) $v = "'" . $v; return '"' . str_replace('"', '""', $v) . '"'; };
+        $out = "\xEF\xBB\xBF" . implode(',', array_map($esc, ['نام', 'شماره', 'نوع', 'مرحله', 'منبع', 'شهر', 'کارشناس', 'تاریخ ثبت'])) . "\r\n";
+        foreach ($rows as $l) $out .= implode(',', array_map($esc, [$l['name'] ?? '', $l['phone'] ?? '', $l['type'] ?? '', $l['stage'] ?? '', $l['source'] ?? '', $l['city'] ?? '', $l['assignedToName'] ?? '', date('Y-m-d H:i', intdiv((int) ($l['createdAt'] ?? 0), 1000))])) . "\r\n";
+        act_log('lead_export', count($rows) . ' لید', lead_scope() && !lead_scope()['phone'] ? 'شماره ناقص' : 'شماره کامل');
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="leads-' . date('Y-m-d') . '.csv"');
+        header('Cache-Control: no-store');
+        echo $out;
+        exit;
+    }
     if ($path === '/leads/settings' && $method === 'GET') json_out(200, ['sms' => lead_sms_public(), 'keys' => intake_keys_public(), 'work' => lead_work(), 'chinese' => lead_chinese()]);
     if ($path === '/leads/settings' && $method === 'POST') {
         $b = body_json(20000);
@@ -684,7 +813,13 @@ function leads_route(string $path, string $method): void {
     if (preg_match('#^/leads/keys/([a-f0-9]{8})$#', $path, $m) && $method === 'DELETE') { intake_key_delete($m[1]); json_out(200, ['ok' => true, 'keys' => intake_keys_public()]); }
     if (preg_match('#^/leads/(L[a-f0-9]{14})$#', $path, $m)) {
         if ($method === 'POST') json_out(200, lead_patch($m[1], body_json(200000)));
-        if ($method === 'DELETE') { lead_delete($m[1]); json_out(200, ['ok' => true]); }
+        if ($method === 'DELETE') {
+            $l = lead_load($m[1]);
+            if (!$l || !lead_can_see($l)) json_out(404, ['error' => 'این لید پیدا نشد (شاید حذف شده).']);
+            lead_delete($m[1]);
+            act_log('lead_delete', (string) (($l['name'] ?? '') ?: 'لید'), '');
+            json_out(200, ['ok' => true]);
+        }
     }
     json_out(404, ['error' => 'not found']);
 }
