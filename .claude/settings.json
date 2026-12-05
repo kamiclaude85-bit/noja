@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./data/**)",
+      "Read(./dist/**)",
+      "Read(./chrome-profile/**)",
+      "Read(./runtime/**)",
+      "Read(./node_modules/**)",
+      "Read(./venv/**)",
+      "Read(./.venv/**)",
+      "Read(./**/backups/**)",
+      "Read(./**/*.log)",
+      "Read(./**/*.sqlite)",
+      "Read(./**/*.db)",
+      "Read(./**/*.xlsx)"
+    ]
+  }
+}

@@ -276,6 +276,9 @@
   // «تنظیمات ← ربات». Used by the bot and the panel alike, so both give the same answer.
   // ---------------------------------------------------------------------------
   const LIFE_DEFAULT = { activeDays: 3, oldDays: 7 };
+  // An ad listed (published) more than this many days ago is «قدیمی»: out of deals and market numbers,
+  // kept in the archive. Good-priced cars sell fast and prices move a lot, so an older ad is no guide.
+  const LIST_DAYS = 10;
   function cleanLife(l) {
     const a = Math.round(Number(l && l.activeDays));
     const activeDays = a >= 1 && a <= 30 ? a : LIFE_DEFAULT.activeDays;
@@ -296,8 +299,10 @@
     const days = seenAt ? Math.max(0, (now - seenAt) / DAY) : Infinity;
     const removed = !!(a && a.removed);
     const tracked = a && a.tracked != null ? !!a.tracked : !!(a && a.crm && activeStages && activeStages.includes(a.crm.stage));
-    const status = removed ? 'archived' : days <= c.activeDays ? 'active' : days <= c.oldDays ? 'old' : 'archived';
-    return { status, tracked, removed, days: Number.isFinite(days) ? Math.floor(days) : null, seenAt, reason: removed ? 'removed' : status === 'archived' ? 'stale' : null };
+    const pub = (a && ((a.post && a.post.publishedAt) || a.publishedAt)) || 0;
+    const aged = !removed && pub > 0 && (now - pub) / DAY > (cfg && cfg.listDays > 0 ? cfg.listDays : LIST_DAYS);
+    const status = removed || aged ? 'archived' : days <= c.activeDays ? 'active' : days <= c.oldDays ? 'old' : 'archived';
+    return { status, tracked, removed, days: Number.isFinite(days) ? Math.floor(days) : null, seenAt, reason: removed ? 'removed' : aged ? 'aged' : status === 'archived' ? 'stale' : null };
   }
   /**
    * A stored ad as a post for the market code: the post with when it was seen, its price history
@@ -1074,7 +1079,7 @@
     return buildIndex(posts, now);
   }
 
-  const api = { DEAL_PEERS, priceChange, usageIndex, usageOf, lifeOf, cleanLife, LIFE_DEFAULT, marketPost, seenAtOf, priceIndex, marketDays, WINDOW_DAYS, WIDE_DAYS, computeDeals, crossDuplicates, optionPremiums: () => optionPremiums, optionAdjust, OPTION_FA, trimKey, trimOf, kindOf, newCarFor, newCarCeiling, priceVerdict, ZONES, isInstallment, marketable: (p, now = Date.now()) => marketable(p, now), modelName, priceGuide, myCarPrice, budgetPicks, isHavaleh, isBuyAd, tipConflict, BODY_FACTORS, DEAL_MIN, SPECIAL_MIN, HOT_MIN, TOO_CHEAP, MARKET_DAYS };
+  const api = { DEAL_PEERS, priceChange, usageIndex, usageOf, lifeOf, cleanLife, LIFE_DEFAULT, LIST_DAYS, marketPost, seenAtOf, priceIndex, marketDays, WINDOW_DAYS, WIDE_DAYS, computeDeals, crossDuplicates, optionPremiums: () => optionPremiums, optionAdjust, OPTION_FA, trimKey, trimOf, kindOf, newCarFor, newCarCeiling, priceVerdict, ZONES, isInstallment, marketable: (p, now = Date.now()) => marketable(p, now), modelName, priceGuide, myCarPrice, budgetPicks, isHavaleh, isBuyAd, tipConflict, BODY_FACTORS, DEAL_MIN, SPECIAL_MIN, HOT_MIN, TOO_CHEAP, MARKET_DAYS };
   root.NojaDeals = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

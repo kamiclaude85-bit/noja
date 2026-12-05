@@ -16,7 +16,7 @@ const { cleanCriteria } = require('../src/server');
 
 const DAY = 864e5;
 // a wide life: these tests are about the market's own look-back windows (14 / 30 / 60 days)
-const WIDE = { activeDays: 3, oldDays: 90 };
+const WIDE = { activeDays: 3, oldDays: 90, listDays: 3650 }; // listDays: the 10-day «قدیمی» rule is off here
 const NOW = Date.UTC(2026, 10, 29, 12);
 const base = { brand: 'پژو 206 تیپ ۲', year: 1397, body: 'سالم و بی‌خط و خش', engine: 'سالم', seller: 'personal', description: '', mileage: 100000 };
 const car = (token, priceM, extra = {}) => ({ ...base, token, price: priceM * 1e6, ...extra });

@@ -217,7 +217,7 @@ const AD_TABS = [
   ['active', 'همه (فعال)'], ['new', 'جدید'], ['shortlist', 'فهرست کوتاه'], ['calling', 'در حال تماس'], ['waiting', 'منتظر تماس'],
   ['talking', 'صحبت شد'], ['visit', 'قرار بازدید'], ['visited', 'بازدید شد'], ['bought', 'خریدم'], ['rejected', 'حذف‌شده‌ها'],
 ];
-const AD_VIEWS = { calls: 'تماس‌های امروز', drops: 'کاهش قیمت', archive: 'بایگانی / حذف‌شده از سایت' };
+const AD_VIEWS = { calls: 'تماس‌های امروز', drops: 'کاهش قیمت', archive: 'آگهی‌های قدیمی و حذف‌شده' };
 
 // An ad not seen for days is out of the lists unless you follow it up (or bought / rejected it); it
 // shows in «بایگانی» once it is removed from the site or unseen for long (deals.js lifeOf).
@@ -234,9 +234,10 @@ function adTabMatch(f, tab, viewName) {
 /** «بایگانی / حذف‌شده از سایت»: last price, publish date, removal (or last seen) date, days on the market. */
 function archiveTable(box, getAds) {
   let limit = 200;
+  let kind = 'all'; // all | aged | removed
   const day = (t) => (t ? new Date(t).toLocaleDateString('fa-IR', { year: 'numeric', month: 'short', day: 'numeric' }) : '—');
   const draw = () => {
-    const rows = getAds().map((a) => {
+    const rows = getAds().filter((a) => kind === 'all' || (kind === 'removed' ? !!a.removed : !a.removed)).map((a) => {
       const p = a.post;
       const end = a.removed || NojaDeals.seenAtOf(a);
       const start = p.publishedAt || a.firstSeenAt;
@@ -245,13 +246,14 @@ function archiveTable(box, getAds) {
     if (!rows.length) { box.replaceChildren(h('div', { class: 'empty' }, icon('database'), h('b', null, 'آگهی بایگانی‌شده‌ای نیست'), 'آگهی‌ای که از سایت حذف شود یا بیش از چند روز دیده نشود اینجا می‌آید و برای تحلیل قیمت می‌ماند.')); return; }
     const L = App.life || NojaDeals.LIFE_DEFAULT;
     box.replaceChildren(h('section', { class: 'card' },
-      h('div', { class: 'card-h' }, h('h2', null, icon('database', 'sm'), `بایگانی — ${fa(rows.length)} آگهی`)),
-      h('p', { class: 'muted', style: 'margin:0 0 10px' }, `«حذف‌شده از سایت» یعنی صفحهٔ آگهی دیگر باز نمی‌شود (فروخته شده یا صاحبش برداشته؛ ربات این دو را نمی‌تواند از هم جدا کند). بقیه بیش از ${fa(L.oldDays)} روز در فهرست سایت دیده نشده‌اند. قیمت این آگهی‌ها برای تحلیل می‌ماند.`),
+      h('div', { class: 'card-h' }, h('h2', null, icon('database', 'sm'), `آگهی‌های قدیمی و حذف‌شده — ${fa(rows.length)} آگهی`)),
+      h('div', { class: 'chips', style: 'margin:0 0 10px;display:flex;gap:6px;flex-wrap:wrap' }, [['all', 'همه'], ['aged', `قدیمی (بیش از ${fa(NojaDeals.LIST_DAYS)} روز)`], ['removed', 'حذف‌شده از سایت']].map(([k, t]) => h('button', { class: kind === k ? 'btn primary' : 'btn', type: 'button', onclick: () => { kind = k; limit = 200; draw(); } }, t))),
+      h('p', { class: 'muted', style: 'margin:0 0 10px' }, `«حذف‌شده از سایت» یعنی صفحهٔ آگهی دیگر باز نمی‌شود (فروخته شده یا صاحبش برداشته؛ ربات این دو را نمی‌تواند از هم جدا کند). «قدیمی» یعنی بیش از ${fa(NojaDeals.LIST_DAYS)} روز از انتشارش گذشته (قیمت خوب زود می‌رود و قیمت‌ها بالا و پایین می‌شود، پس ملاک نیست)؛ بقیه بیش از ${fa(L.oldDays)} روز در فهرست سایت دیده نشده‌اند. این آگهی‌ها در پیشنهاد ویژه و قیمت معمول نمی‌آیند ولی برای تحلیل می‌مانند.`),
       h('div', { class: 'table-wrap' }, h('table', { class: 'market-table archive-table' },
         h('thead', null, h('tr', null, ['آگهی', 'وضعیت', 'آخرین قیمت', 'تاریخ انتشار', 'حذف یا آخرین دیده‌شدن', 'روزهای روی بازار'].map((t) => h('th', null, t)))),
         h('tbody', null, rows.slice(0, limit).map((r) => h('tr', null,
           h('td', { class: 'ttl' }, h('a', { href: `#/ads?open=${encodeURIComponent(r.a.token)}` }, r.p.title || 'بدون عنوان')),
-          h('td', null, h('span', { class: `life-pill archived` }, r.a.removed ? 'حذف‌شده از سایت' : 'دیده نشده')),
+          h('td', null, h('span', { class: `life-pill archived` }, r.a.removed ? 'حذف‌شده از سایت' : NojaDeals.lifeOf(r.a).reason === 'aged' ? 'قدیمی' : 'دیده نشده')),
           h('td', { class: 'num' }, r.p.price ? formatPrice(r.p.price) : '—'),
           h('td', { class: 'num' }, day(r.p.publishedAt || r.a.firstSeenAt)),
           h('td', { class: 'num' }, day(r.end)),

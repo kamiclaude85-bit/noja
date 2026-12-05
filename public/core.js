@@ -147,8 +147,8 @@ function citySelect(onchange) {
 }
 
 // ---------- period («آگهی‌های تا چه مدت پیش») ----------
-const PERIODS = [[7, '۱ هفتهٔ اخیر'], [14, '۲ هفتهٔ اخیر'], [30, '۱ ماه اخیر'], [60, '۲ ماه اخیر'], [90, '۳ ماه اخیر'], [0, 'همه']];
-const DEFAULT_PERIOD = 30;
+const PERIODS = [[10, '۱۰ روز اخیر'], [7, '۱ هفتهٔ اخیر'], [14, '۲ هفتهٔ اخیر'], [30, '۱ ماه اخیر'], [60, '۲ ماه اخیر'], [90, '۳ ماه اخیر'], [0, 'همه']];
+const DEFAULT_PERIOD = 10;
 
 /** The period chosen for reviewing ads (days, 0 = all); remembered on this device. */
 function reviewPeriod() { const v = Number(prefs.get('radyab.period', DEFAULT_PERIOD)); return PERIODS.some(([d]) => d === v) ? v : DEFAULT_PERIOD; }

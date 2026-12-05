@@ -78,7 +78,7 @@ function criteriaOf(fill, base = {}) {
     yearMax: fill.year,
     city: 'iran',
     maxAds: 80,
-    maxAgeDays: 30, // the market's own window
+    maxAgeDays: 10, // same as the 10-day «قدیمی» rule
     speed: 'slow', // slow and human, like everything the bot does
     fill,
   };
