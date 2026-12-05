@@ -1146,3 +1146,17 @@ tr.sold { opacity: .55; }
 .archive-table td.ttl { white-space: normal; min-width: 180px; max-width: 320px; }
 .index-card .big { margin: 0 0 8px; }
 .index-card svg.spark { width: 100%; height: auto; max-height: 140px; }
+
+/* the dashboard cards of the online panel (public/dash-cards.js) */
+.dash-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin: 12px 0; }
+.dash-card .kpis { display: flex; gap: 8px; flex-wrap: wrap; }
+.dash-card .kpis .kpi { flex: 1 1 110px; min-width: 0; }
+.dash-card.wide { grid-column: 1 / -1; }
+.funnel-row { display: grid; grid-template-columns: 120px 1fr 34px; gap: 8px; align-items: center; margin: 6px 0; font-size: 13.5px; }
+.funnel-bar { height: 8px; background: var(--surface-2); border-radius: 99px; overflow: hidden; }
+.funnel-bar i { display: block; height: 100%; background: var(--primary); border-radius: 99px; }
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.row-line { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; margin: 4px 0; }
+@media (max-width: 640px) { .two-col { grid-template-columns: 1fr; } .funnel-row { grid-template-columns: 96px 1fr 30px; } }
+.act-row .item-main small { white-space: normal; }
+#whoami { display: block; margin-bottom: 4px; }

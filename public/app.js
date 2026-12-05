@@ -146,7 +146,8 @@ function updateShell() {
 // the online panel has no bot of its own: no story there
 function hidePcOnly() {
   for (const el of $$('[data-pc-only]')) el.hidden = !!App.host;
-  for (const el of $$('[data-host-only]')) el.hidden = !App.host; // the error log lives on the online panel
+  // the users, the activity log and the error log live on the online panel; and an item the user may not open stays hidden
+  for (const el of $$('[data-host-only]')) el.hidden = !App.host || el.dataset.denied === '1';
 }
 $('#account').addEventListener('click', () => { if (!App.host && !App.state.loggedIn) api('/api/login', { method: 'POST' }).catch(() => {}); });
 $('#logoutBtn').addEventListener('click', async () => {
@@ -217,7 +218,7 @@ function parseRoute() {
   const params = new URLSearchParams(query || '');
   const m = path.match(/^\/run\/([A-Za-z0-9_-]+)/);
   if (m) return { name: 'run', id: m[1], params };
-  const name = { '/': 'dash', '': 'dash', '/ads': 'ads', '/search': 'search', '/runs': 'runs', '/backup': 'backup', '/settings': 'settings', '/story': 'story', '/errors': 'errors', '/market': 'market', '/deals': 'deals', '/prices': 'prices', '/budget': 'search', '/leads': 'leads' }[path] || 'dash';
+  const name = { '/': 'dash', '': 'dash', '/ads': 'ads', '/search': 'search', '/runs': 'runs', '/backup': 'backup', '/settings': 'settings', '/story': 'story', '/errors': 'errors', '/users': 'users', '/activity': 'activity', '/market': 'market', '/deals': 'deals', '/prices': 'prices', '/budget': 'search', '/leads': 'leads' }[path] || 'dash';
   return { name, params };
 }
 
@@ -238,6 +239,13 @@ function render() {
   const view = $('#view');
   if (PAGE.name && PAGE.name !== route.name) freshFilters(); // another page: its filters start empty
   PAGE = { name: route.name, route, update: null };
+  // a page the user may not open says so; an operator (who may only add leads) gets the plain form
+  if (!pageAllowed(route.name)) {
+    const home = homeRoute();
+    if (route.name === 'dash' && home && home !== '#/') { location.replace(home); return; }
+    setTitle('مجوز ندارید'); renderNoAccess(view); return;
+  }
+  if (route.name === 'leads' && App.perms && !can('leads.view') && can('leads.add')) { setTitle('ثبت لید'); renderLeadAdd(view); return; }
   switch (route.name) {
     case 'ads':
       setTitle('پیگیری آگهی‌ها');
@@ -261,12 +269,18 @@ function render() {
       setTitle('تنظیمات'); renderSettings(view, route.params); break;
     case 'story': setTitle('استوری روزانه'); renderStory(view); break;
     case 'errors': setTitle('لاگ خطا'); renderErrors(view); break;
+    case 'users': setTitle('کاربران و نقش‌ها'); renderUsers(view); break;
+    case 'activity': setTitle('لاگ فعالیت'); renderActivity(view); break;
     case 'leads': setTitle('پیگیری لید'); renderLeads(view, route.params); break;
     case 'market': setTitle('تحلیل بازار'); renderMarket(view, route.params); PAGE.update = () => renderMarket(view, parseRoute().params); break;
     default:
       setTitle('پیشخوان');
-      renderDashboard(view);
-      PAGE.update = () => renderDashboard(view);
+      {
+        // a user who may not read the ads (a sales person) gets the cards only; the others the cards and the ad follow-up
+        const draw = () => { if (App.perms && !canAds()) view.replaceChildren(h('div', { class: 'page' }, pageHead('پیشخوان', App.me ? `سلام ${App.me.name}` : ''))); else renderDashboard(view); mountDashCards(view); };
+        draw();
+        PAGE.update = draw;
+      }
   }
   window.scrollTo(0, 0);
 }
@@ -306,7 +320,10 @@ App.onChange((what) => {
 window.addEventListener('hashchange', render);
 
 (async () => {
+  // who is signed in (the online panel): the menu and the pages follow his permissions; a temporary password is changed first
+  if (!(await loadMe())) return;
   await Promise.all([App.refreshState(), App.refreshAds(true), loadCatalog()]);
+  applyPerms(); // (again: whether this is the online panel is known now)
   render();
   setInterval(() => { App.refreshState(); App.refreshAds(); }, 15000);
   setInterval(updateShell, 60000); // due-call times move on even without new data

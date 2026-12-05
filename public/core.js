@@ -261,6 +261,8 @@ async function api(path, opts = {}) {
   // Online panel (on the host): not signed in yet, or the session ended.
   if (res.status === 401 && typeof showLogin === 'function') showLogin();
   if (res.status === 503 && body.setup) { location.href = 'setup.php'; }
+  // a temporary password: nothing works until it is changed (access.js)
+  if (res.status === 403 && body.mustChange && typeof showMustChange === 'function') showMustChange();
   if (!res.ok) { const e = new Error(body.error || `HTTP ${res.status}`); e.body = body; e.status = res.status; throw e; }
   return body;
 }
@@ -365,6 +367,7 @@ App.relevantPosts = (posts, criteria) => {
 };
 
 App.refreshAds = async (force) => {
+  if (typeof canAds === 'function' && !canAds()) return false; // the user may not read the ads
   try {
     const r = await api(`/api/ads${!force && App.version ? `?since=${App.version}` : ''}`);
     if (r.unchanged) return false;
