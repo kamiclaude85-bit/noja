@@ -112,6 +112,14 @@ async function main() {
     const live = await api('/api/ads?scope=live');
     const oldAds = await api('/api/ads?scope=old');
     assert.equal(live.scope, 'live');
+    // a list ad is lighter (3 photos, the count kept); the whole post comes from /api/ads/<token>
+    const big = live.ads.find((x) => x.post.thin);
+    if (big) {
+      assert.ok(big.post.images.length <= 3 && big.post.imagesN >= big.post.images.length, 'a thin ad keeps up to three photos and the real count');
+      const whole = await api(`/api/ads/${big.token}`);
+      assert.equal(whole.post.images.length, big.post.imagesN, 'the whole post has every photo');
+      assert.ok(!whole.post.thin);
+    }
     assert.equal(live.ads.length + oldAds.ads.length, 30, 'live and old together are every ad');
     assert.equal(new Set([...live.ads, ...oldAds.ads].map((x) => x.token)).size, 30, 'no ad is in both');
     const none = await api(`/api/ads?scope=live&since=${ads.version}`);

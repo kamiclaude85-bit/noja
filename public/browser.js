@@ -491,7 +491,7 @@ function renderRow(p, d) {
     onclick: () => openDrawer(p.token), onkeydown: (e) => { if (e.key === 'Enter') openDrawer(p.token); } },
     h('div', { class: 'thumb' },
       img ? h('img', { src: img, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : icon('image', 'lg'),
-      p.images && p.images.length > 1 ? h('span', { class: 'count' }, icon('image', 'sm'), fa(p.images.length)) : null),
+      p.images && p.images.length > 1 ? h('span', { class: 'count' }, icon('image', 'sm'), fa(p.imagesN || p.images.length)) : null),
     h('div', { class: 'row-main' },
       h('div', { class: 'row-top' }, f.stage !== 'new' ? stageChip(f.stage) : null, p.isNew ? h('span', { class: 'new-pill' }, 'جدید') : null, sourceChip(p),
         p._origin ? h('span', { class: 'car-class', title: 'ساخت و بدنه (از روی مدل و سال آگهی)' }, `${p._origin} · ${p._body}`) : null,
@@ -900,6 +900,16 @@ function openDrawer(token, keepScroll) {
   if (!B) return;
   const p = B.posts.find((x) => x.token === token);
   if (!p) return;
+  // the online panel's lists carry a lighter post: the whole one (every photo and field) comes now, and the drawer is drawn again
+  if (p.thin && !p._loadingFull) {
+    p._loadingFull = true;
+    api(`/api/ads/${encodeURIComponent(token)}`).then((r) => {
+      const ad = App.rawAds && App.rawAds.get(token);
+      if (ad && ad.post) { Object.assign(ad.post, r.post); delete ad.post.thin; delete ad.post.imagesN; }
+      for (const q of [p, ...(App.marketPosts || []).filter((x) => x.token === token)]) { Object.assign(q, r.post); delete q.thin; delete q.imagesN; }
+      if (overlay && overlay.kind === 'drawer' && overlay.token === token) openDrawer(token, true);
+    }).catch(() => { p._loadingFull = false; });
+  }
   const prevScroll = keepScroll && overlay && overlay.kind === 'drawer' && overlay.token === token ? $('.drawer-body') && $('.drawer-body').scrollTop : 0;
   const list = B.list || [];
   const idx = list.findIndex((x) => x.token === token);

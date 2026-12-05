@@ -38,6 +38,22 @@ function apply_crm(string $token, array $body): array {
 }
 
 /** Everything the panel needs, in the same shape as the PC (src/store.js exportAds). */
+/**
+ * A lighter post for the panel's lists: the cover and two more photos (with the real count in imagesN)
+ * and only the site's price verdict from the fields. `thin` says the rest comes with GET /ads/{token}.
+ */
+function thin_post(array $p): array {
+    $imgs = is_array($p['images'] ?? null) ? $p['images'] : [];
+    $f = is_array($p['fields'] ?? null) ? $p['fields'] : [];
+    $keep = isset($f['ارزیابی قیمت']) ? ['ارزیابی قیمت' => $f['ارزیابی قیمت']] : [];
+    if (count($imgs) <= 3 && count($f) <= count($keep)) return $p;
+    $p['imagesN'] = count($imgs);
+    $p['images'] = array_slice($imgs, 0, 3);
+    $p['fields'] = $keep;
+    $p['thin'] = true;
+    return $p;
+}
+
 /** The life numbers of the panel («تنظیمات ← ربات»), cleaned like deals.js cleanLife. */
 function life_cfg(array $searches): array {
     $l = $searches['__life']['criteria']['life'] ?? [];
@@ -68,7 +84,7 @@ function ad_is_archived(array $rec, int $now, array $life): bool {
  * scope 'all' (everything), 'live' (not archived: what the panel needs first) or 'old' (the archived ones).
  * since > 0: only the ads written after that version (a delta; the panel merges them, whatever their scope).
  */
-function export_ads(string $scope = 'all', int $since = 0): array {
+function export_ads(string $scope = 'all', int $since = 0, bool $thin = false): array {
     $searches = kv_get('searches', []) ?: [];
     $bySearch = [];
     foreach ($searches as $key => $s) foreach (($s['tokens'] ?? []) as $t) $bySearch[$t][] = (string) $key;
@@ -84,7 +100,7 @@ function export_ads(string $scope = 'all', int $since = 0): array {
         if ($since <= 0 && $scope !== 'all' && ad_is_archived($rec, $now, $life) !== ($scope === 'old')) continue;
         $t = $row['token'];
         $ads[] = [
-            'token' => $t, 'post' => $rec['post'], 'crm' => $rec['crm'] ?? null, 'removed' => $rec['removed'] ?? null,
+            'token' => $t, 'post' => $thin ? thin_post($rec['post']) : $rec['post'], 'crm' => $rec['crm'] ?? null, 'removed' => $rec['removed'] ?? null,
             'firstSeenAt' => $rec['firstSeenAt'] ?? null, 'lastReadAt' => $rec['lastReadAt'] ?? null,
             // when the bot last saw it on its site; ads from before it was kept: when last read
             'lastSeenAt' => $rec['lastSeenAt'] ?? ($rec['lastReadAt'] ?? ($rec['firstSeenAt'] ?? null)),

@@ -137,9 +137,15 @@ try {
         $scope = in_array($_GET['scope'] ?? '', ['live', 'old'], true) ? $_GET['scope'] : 'all';
         // a delta (only what changed) is for a panel that already holds the ads; 'old' is always whole
         $delta = ($since > 0 && $scope !== 'old') ? $since : 0;
-        json_out(200, export_ads($scope, $delta) + [
+        json_out(200, export_ads($scope, $delta, true) + [
             'stages' => CRM_STAGES, 'activeStages' => CRM_ACTIVE_STAGES, 'rejectReasons' => CRM_REJECT_REASONS, 'callResults' => CRM_CALL_RESULTS,
         ]);
+    }
+    // one ad whole (the lists carry a lighter post): the photos and every field, for its drawer
+    if (preg_match('#^/ads/([A-Za-z0-9_-]+)$#', $path, $m) && $method === 'GET') {
+        $rec = load_ad($m[1]);
+        if (!$rec || empty($rec['post'])) json_out(404, ['error' => 'آگهی پیدا نشد']);
+        json_out(200, ['token' => $m[1], 'post' => $rec['post']]);
     }
     if (preg_match('#^/ads/([A-Za-z0-9_-]+)/crm$#', $path, $m) && $method === 'POST') {
         $crm = apply_crm($m[1], body_json(100000));

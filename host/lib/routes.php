@@ -46,6 +46,7 @@ function route_rules(): array {
         [['DELETE'], $lead, 'perm', 'leads.delete'],
         // ads, searches, the bot's controls
         [['GET'], '#^/ads$#', 'any', ['market.ads', 'market.prices', 'market.searches']],
+        [['GET'], '#^/ads/([A-Za-z0-9_-]+)$#', 'any', ['market.ads', 'market.prices', 'market.searches']],
         [['POST'], '#^/ads/([A-Za-z0-9_-]+)/crm$#', 'perm', 'market.ads_edit'],
         [['POST'], '#^/(scan|scan-batch|search-auto|search-delete|search-delete-all)$#', 'perm', 'market.searches'],
         [['DELETE', 'POST'], '#^/queue(/[a-z0-9]+(/move)?)?$#', 'perm', 'market.searches'],
