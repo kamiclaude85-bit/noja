@@ -261,6 +261,38 @@ async function main() {
     assert.equal(out.good, true, 'the same files install when nothing fails');
     assert.equal(out.rollbackNew, true, 'a rollback removes the files the update created');
 
+    // ---------- (F) a backup made by the OLD update.php is read and put back by the new one ----------
+    say('\n(F) a backup made by the old update.php (the one on the host now)');
+    const oldSrc = fs.readFileSync(path.join(__dirname, 'fixtures', 'old-update.php'), 'utf8');
+    const newUpdate = fs.readFileSync(path.join(site, 'update.php'));
+    fs.writeFileSync(path.join(site, 'update.php'), oldSrc); // the host's update.php as it is today
+    const oldBefore = fs.readFileSync(path.join(site, 'errors.js'));
+    const oldCss = fs.readFileSync(path.join(site, 'app.css'));
+    const f0 = good();
+    f0['errors.js'] = Buffer.concat([f0['errors.js'], Buffer.from('\n// from the old updater\n')]);
+    f0['app.css'] = Buffer.concat([f0['app.css'], Buffer.from('\n/* old updater */\n')]);
+    f0['brand-new-file.js'] = Buffer.from('// the update creates this');
+    const oldInfo = await (await info(cookie)).json();
+    const oldRes = await post('apply', {}, zipOf(f0), cookie, oldInfo.token);
+    say(`    old update.php applied a package: ${oldRes.status}, backup ${oldRes.body.backup}`);
+    assert.equal(oldRes.status, 200, JSON.stringify(oldRes.body));
+    assert.ok(fs.existsSync(path.join(site, 'brand-new-file.js')));
+    const oldBackup = oldRes.body.backup;
+    assert.ok(fs.existsSync(path.join(site, 'data', 'update_backups', oldBackup, '.meta.json')), 'old backup format: .meta.json');
+    // now the new update.php is put in, as the install will do, and it lists and rolls the old backup back
+    fs.writeFileSync(path.join(site, 'update.php'), newUpdate);
+    const listed = await (await info(cookie)).json();
+    const entry = listed.backups.find((b) => b.id === oldBackup);
+    assert.ok(entry, 'the new update.php lists the old backup');
+    say(`    the new update.php lists it: ${entry.files} files, from ${entry.from}`);
+    const oldRb = await post('rollback', { backup: oldBackup }, null, cookie, listed.token);
+    say(`    rollback of the old backup by the new update.php: ${oldRb.status}, ${oldRb.body.restored} files restored`);
+    assert.equal(oldRb.status, 200, JSON.stringify(oldRb.body));
+    assert.deepEqual(fs.readFileSync(path.join(site, 'errors.js')), oldBefore, 'errors.js is back');
+    assert.deepEqual(fs.readFileSync(path.join(site, 'app.css')), oldCss, 'app.css is back');
+    assert.ok(!fs.existsSync(path.join(site, 'brand-new-file.js')), 'the file the old update created is removed');
+    say('    files back as they were, the created file removed');
+
     say('\nupdate e2e OK — A syntax error refused and nothing changed · B protected files refused, html/json/update code need the preflight, 8 MB cap · C 403 without backup.manage · D rescue link restores (also with the program broken), once, 2 hours, no includes · E all or none');
   } finally {
     server.kill();
