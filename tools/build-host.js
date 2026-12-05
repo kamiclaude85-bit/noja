@@ -27,7 +27,7 @@ fs.copyFileSync(path.join(ROOT, 'src', 'market.js'), path.join(OUT, 'market.js')
 // «پیگیری لید»: the same rules on both panels
 for (const f of ['leads.js', 'leadparse.js', 'xlsx.js', 'leadmatch.js']) fs.copyFileSync(path.join(ROOT, 'src', f), path.join(OUT, f));
 // Server side
-for (const f of ['api.php', 'setup.php', 'cron.php', 'update.php', '.htaccess']) fs.copyFileSync(path.join(ROOT, 'host', f), path.join(OUT, f));
+for (const f of ['api.php', 'setup.php', 'cron.php', 'update.php', 'update_core.php', 'update_rescue.php', '.htaccess']) fs.copyFileSync(path.join(ROOT, 'host', f), path.join(OUT, f));
 fs.cpSync(path.join(ROOT, 'host', 'lib'), path.join(OUT, 'lib'), { recursive: true });
 fs.mkdirSync(path.join(OUT, 'data'));
 fs.copyFileSync(path.join(ROOT, 'host', 'lib', '.htaccess'), path.join(OUT, 'data', '.htaccess'));
@@ -59,29 +59,34 @@ function zipDir(dir, zipFile, skip = []) {
   }
 }
 
-const zip = path.join(ROOT, 'dist', 'radyab-host.zip');
-const upd = path.join(ROOT, 'dist', 'ردیاب-آپدیت.zip');
-zipDir(OUT, zip);
-// Windows' tar cannot write a Persian file name: build under a plain name, then rename.
-const updTmp = path.join(ROOT, 'dist', 'radyab-update.zip');
-zipDir(OUT, updTmp, ['data']);
-fs.renameSync(updTmp, upd);
-console.log(`built ${path.relative(ROOT, OUT)}, ${path.relative(ROOT, zip)} and ${path.relative(ROOT, upd)} (version ${version})`);
+// The package is tried the way the host will install it (tools/preflight-host.js) before it is zipped; a package
+// that fails is not made. A passed preflight leaves preflight.json (the hash of every file) in the folder.
+(async () => {
+await require('./preflight-host').preflight(OUT);
+  const zip = path.join(ROOT, 'dist', 'radyab-host.zip');
+  const upd = path.join(ROOT, 'dist', 'ردیاب-آپدیت.zip');
+  zipDir(OUT, zip);
+  // Windows' tar cannot write a Persian file name: build under a plain name, then rename.
+  const updTmp = path.join(ROOT, 'dist', 'radyab-update.zip');
+  zipDir(OUT, updTmp, ['data']);
+  fs.renameSync(updTmp, upd);
+  console.log(`built ${path.relative(ROOT, OUT)}, ${path.relative(ROOT, zip)} and ${path.relative(ROOT, upd)} (version ${version})`);
 
-// The bot package for remote updates (src/updater.js): the program files only, with the same
-// version; installed on the online panel at «ثبت و نصب» (POST /api/bot-release) and picked up by
-// the bot on its next check. Files with Persian names travel under a plain name (BOT_ALIASES).
-const { CODE, BOT_ALIASES } = require('../src/updater');
-const BOT = path.join(ROOT, 'dist', 'bot-release');
-fs.mkdirSync(BOT, { recursive: true });
-for (const name of CODE) {
-  if (name === 'version.json') continue;
-  const from = path.join(ROOT, name);
-  if (fs.existsSync(from)) fs.cpSync(from, path.join(BOT, BOT_ALIASES[name] || name), { recursive: true });
-}
-fs.writeFileSync(path.join(BOT, 'version.json'), JSON.stringify({ app: 'radyab-bot', version, commit, builtAt: now.getTime() }, null, 2));
-const botZip = path.join(ROOT, 'dist', 'bot-release.zip');
-zipDir(BOT, botZip);
-const botSha = require('node:crypto').createHash('sha256').update(fs.readFileSync(botZip)).digest('hex');
-fs.writeFileSync(path.join(ROOT, 'dist', 'bot-release.json'), JSON.stringify({ version, sha256: botSha, size: fs.statSync(botZip).size }, null, 2));
-console.log(`built dist/bot-release.zip (bot version ${version}, ${Math.round(fs.statSync(botZip).size / 1024)} KB)`);
+  // The bot package for remote updates (src/updater.js): the program files only, with the same
+  // version; installed on the online panel at «ثبت و نصب» (POST /api/bot-release) and picked up by
+  // the bot on its next check. Files with Persian names travel under a plain name (BOT_ALIASES).
+  const { CODE, BOT_ALIASES } = require('../src/updater');
+  const BOT = path.join(ROOT, 'dist', 'bot-release');
+  fs.mkdirSync(BOT, { recursive: true });
+  for (const name of CODE) {
+    if (name === 'version.json') continue;
+    const from = path.join(ROOT, name);
+    if (fs.existsSync(from)) fs.cpSync(from, path.join(BOT, BOT_ALIASES[name] || name), { recursive: true });
+  }
+  fs.writeFileSync(path.join(BOT, 'version.json'), JSON.stringify({ app: 'radyab-bot', version, commit, builtAt: now.getTime() }, null, 2));
+  const botZip = path.join(ROOT, 'dist', 'bot-release.zip');
+  zipDir(BOT, botZip);
+  const botSha = require('node:crypto').createHash('sha256').update(fs.readFileSync(botZip)).digest('hex');
+  fs.writeFileSync(path.join(ROOT, 'dist', 'bot-release.json'), JSON.stringify({ version, sha256: botSha, size: fs.statSync(botZip).size }, null, 2));
+  console.log(`built dist/bot-release.zip (bot version ${version}, ${Math.round(fs.statSync(botZip).size / 1024)} KB)`);
+})().catch((e) => { console.error(e.message); process.exit(1); });

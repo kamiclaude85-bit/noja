@@ -80,6 +80,7 @@ try {
             kv_set('login_fail', ['n' => 0, 'until' => 0]);
             session_regenerate_id(true);
             $_SESSION['radyab_user'] = $auth['user'];
+            $_SESSION['radyab_perms'] = ['*']; // the owner (roles come with the next stage); update.php reads this
             json_out(200, ['ok' => true]);
         }
     }

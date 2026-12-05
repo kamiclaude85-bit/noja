@@ -3,22 +3,23 @@
  * Radyab online panel — update from inside the panel (like Noja's self-update).
  *
  *   GET  update.php?action=info      current version, recent updates, backups, a form token
- *   POST update.php action=apply     upload radyab-update.zip: checked, the files it replaces are
- *                                    backed up to data/update_backups/backup_…, then installed
+ *   POST update.php action=apply     upload radyab-update.zip: checked (paths, syntax of every PHP file,
+ *                                    the preflight for html/json/update code), the files it replaces are
+ *                                    backed up to data/update_backups/backup_…, then installed all or none;
+ *                                    the answer has a one-time rescue link (update_rescue.php, 2 hours)
  *   POST update.php action=rollback  put back the files of one backup
  *
- * Deliberately self-contained (it does not load lib/), so it keeps working even if an update
- * breaks the rest of the panel: the owner can always roll back from here.
- * Never touches config.php or data/. Only signed-in users; every POST needs the form token.
+ * Deliberately self-contained (it loads update_core.php only, never lib/), so it keeps working even if an
+ * update breaks the rest of the panel. Only a signed-in user with the permission «backup.manage» (put
+ * in the session at sign-in) may apply or roll back; every POST needs the form token.
+ * Never touches config.php, data/, uploads/, .htaccess or update_rescue.php (see update_core.php).
  */
 declare(strict_types=1);
 
+require __DIR__ . '/update_core.php';
+
 const UPD_ROOT = __DIR__;
 const UPD_BACKUPS = __DIR__ . '/data/update_backups';
-const UPD_KEEP = 10;
-const UPD_EXT = ['php', 'js', 'css', 'html', 'json', 'png', 'svg', 'ico', 'woff2', 'txt', 'md', 'htaccess'];
-const UPD_BLOCKED_NAMES = ['config.php'];
-const UPD_BLOCKED_DIRS = ['data'];
 
 function upd_out(int $code, array $body): void {
     http_response_code($code);
@@ -28,15 +29,19 @@ function upd_out(int $code, array $body): void {
     exit;
 }
 
-// ---- signed in? (same session as the panel) ----
+// ---- signed in, and allowed? (the same session as the panel; the permissions were put there at sign-in) ----
 session_name('radyab_s');
 session_set_cookie_params(['path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off']);
 session_start();
 if (empty($_SESSION['radyab_user'])) upd_out(401, ['error' => 'وارد نشده‌اید']);
+$perms = $_SESSION['radyab_perms'] ?? null;
 if (empty($_SESSION['radyab_csrf'])) $_SESSION['radyab_csrf'] = bin2hex(random_bytes(16));
 $token = $_SESSION['radyab_csrf'];
 $user = (string) $_SESSION['radyab_user'];
 session_write_close();
+if (!is_array($perms) || !(in_array('*', $perms, true) || in_array('backup.manage', $perms, true))) {
+    upd_out(403, ['error' => 'برای به‌روزرسانی و بازگشت مجوز «پشتیبان و آپدیت» لازم است.']);
+}
 
 $action = (string) ($_REQUEST['action'] ?? 'info');
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !hash_equals($token, (string) ($_POST['token'] ?? ''))) {
@@ -59,21 +64,6 @@ function upd_log_add(array $entry): void {
     @file_put_contents(UPD_BACKUPS . '/log.json', json_encode(array_slice($log, -50), JSON_UNESCAPED_UNICODE));
 }
 
-/** A path from the package, cleaned; null when it must not be installed. */
-function upd_path_ok(string $name): ?string {
-    $p = str_replace('\\', '/', $name);
-    $p = preg_replace('#^\./#', '', $p);
-    if ($p === '' || substr($p, -1) === '/') return null;                // directories
-    if ($p[0] === '/' || strpos($p, '..') !== false || strpos($p, ':') !== false) return null;
-    $parts = explode('/', $p);
-    if (in_array($parts[0], UPD_BLOCKED_DIRS, true)) return null;        // data/ is yours
-    if (in_array(basename($p), UPD_BLOCKED_NAMES, true)) return null;     // config.php is yours
-    $base = basename($p);
-    $ext = $base === '.htaccess' ? 'htaccess' : strtolower(pathinfo($base, PATHINFO_EXTENSION));
-    if (!in_array($ext, UPD_EXT, true)) return null;
-    return $p;
-}
-
 function upd_backups(): array {
     $out = [];
     foreach (glob(UPD_BACKUPS . '/backup_*', GLOB_ONLYDIR) ?: [] as $d) {
@@ -86,79 +76,33 @@ function upd_backups(): array {
 
 if ($action === 'info') {
     upd_out(200, ['version' => upd_version(), 'token' => $token, 'backups' => upd_backups(), 'log' => array_slice(array_reverse(upd_log()), 0, 10), 'zip' => class_exists('ZipArchive'),
-        'maxUpload' => ini_get('upload_max_filesize')]);
+        'maxUpload' => ini_get('upload_max_filesize'), 'maxPackage' => UPD_MAX_ZIP_BYTES, 'opcache' => function_exists('opcache_invalidate')]);
 }
 
 if (!is_dir(UPD_BACKUPS)) @mkdir(UPD_BACKUPS, 0750, true);
 
 // ---------- install an update ----------
 if ($action === 'apply' && $_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!class_exists('ZipArchive')) upd_out(500, ['error' => 'افزونهٔ Zip روی این هاست فعال نیست؛ از پشتیبانی هاست بخواهید فعالش کنند.']);
     $f = $_FILES['pkg'] ?? null;
     if (!$f || ($f['error'] ?? 1) !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) upd_out(400, ['error' => 'فایل به‌روزرسانی نرسید (شاید حجمش زیاد است).']);
-    $zip = new ZipArchive();
-    if ($zip->open($f['tmp_name']) !== true) upd_out(400, ['error' => 'این فایل zip سالم نیست.']);
-    // It must be a Radyab update: version.json inside, with app = radyab.
-    $manifest = json_decode((string) $zip->getFromName('version.json'), true);
-    if (!is_array($manifest) || ($manifest['app'] ?? '') !== 'radyab') { $zip->close(); upd_out(400, ['error' => 'این فایل بستهٔ به‌روزرسانی ردیاب نیست.']); }
-    foreach (['api.php', 'index.html', 'lib/boot.php'] as $must) {
-        if ($zip->locateName($must) === false) { $zip->close(); upd_out(400, ['error' => "بسته ناقص است ($must ندارد)."]); }
+    $pkg = upd_read_package($f['tmp_name']);
+    if ($pkg['errors']) {
+        upd_log_add(['type' => 'refused', 'at' => date('c'), 'errors' => array_slice($pkg['errors'], 0, 20), 'by' => $user]);
+        upd_out(422, ['error' => 'بسته رد شد؛ هیچ فایلی عوض نشد.', 'errors' => $pkg['errors'], 'skipped' => $pkg['skipped']]);
     }
-    $files = [];
-    $skipped = 0;
-    for ($i = 0; $i < $zip->numFiles; $i++) {
-        $name = (string) $zip->getNameIndex($i);
-        $p = upd_path_ok($name);
-        if ($p === null) { if (substr($name, -1) !== '/') $skipped++; continue; }
-        $files[$p] = $i;
-    }
-    // 1) back up every file this update replaces (and list the new ones, so rollback removes them)
+    $manifest = $pkg['manifest'] ?? [];
     $from = upd_version()['version'] ?? '';
-    $id = 'backup_' . date('Ymd_His');
-    $dir = UPD_BACKUPS . '/' . $id;
-    @mkdir($dir, 0750, true);
-    $added = [];
-    foreach (array_keys($files) as $p) {
-        $cur = UPD_ROOT . '/' . $p;
-        if (is_file($cur)) {
-            @mkdir(dirname($dir . '/' . $p), 0750, true);
-            if (!copy($cur, $dir . '/' . $p)) { $zip->close(); upd_out(500, ['error' => "پشتیبان‌گیری از $p ممکن نشد؛ چیزی نصب نشد."]); }
-        } else {
-            $added[] = $p;
-        }
+    $res = upd_apply(UPD_ROOT, UPD_BACKUPS, $pkg['files'], ['from' => $from, 'to' => $manifest['version'] ?? '', 'by' => $user]);
+    if (!$res['ok']) {
+        upd_log_add(['type' => 'failed', 'at' => date('c'), 'message' => $res['message'] ?? '', 'by' => $user]);
+        upd_out(500, ['error' => $res['message'] ?? 'نصب نشد.', 'failed' => $res['failed'] ?? [], 'restored' => count($res['restored'] ?? []), 'skipped' => $pkg['skipped']]);
     }
-    file_put_contents($dir . '/.meta.json', json_encode(['at' => date('c'), 'from' => $from, 'to' => $manifest['version'] ?? '', 'files' => count($files), 'added' => $added, 'by' => $user], JSON_UNESCAPED_UNICODE));
-    // 2) write the new files (each to a temp file first, then renamed into place)
-    $applied = 0;
-    $failed = [];
-    foreach ($files as $p => $i) {
-        $data = $zip->getFromIndex($i);
-        $dest = UPD_ROOT . '/' . $p;
-        if ($data === false) { $failed[] = $p; continue; }
-        if (!is_dir(dirname($dest))) @mkdir(dirname($dest), 0755, true);
-        $tmp = $dest . '.upd-' . bin2hex(random_bytes(3));
-        if (file_put_contents($tmp, $data) === false) { @unlink($tmp); $failed[] = $p; continue; }
-        // Rename into place; where the file is in use (Windows), copy its content over instead.
-        if (!@rename($tmp, $dest)) {
-            $ok = @copy($tmp, $dest);
-            @unlink($tmp);
-            if (!$ok) { $failed[] = $p; continue; }
-        }
-        $applied++;
-    }
-    $zip->close();
-    // 3) keep the last few backups
-    $all = glob(UPD_BACKUPS . '/backup_*', GLOB_ONLYDIR) ?: [];
-    sort($all);
-    while (count($all) > UPD_KEEP) {
-        $old = array_shift($all);
-        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($old, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::CHILD_FIRST);
-        foreach ($it as $x) $x->isDir() ? @rmdir($x->getPathname()) : @unlink($x->getPathname());
-        @rmdir($old);
-    }
-    upd_log_add(['type' => 'apply', 'at' => date('c'), 'from' => $from, 'to' => $manifest['version'] ?? '', 'applied' => $applied, 'failed' => $failed, 'skipped' => $skipped, 'backup' => $id, 'by' => $user]);
-    upd_out($failed ? 500 : 200, ['ok' => !$failed, 'applied' => $applied, 'failed' => $failed, 'skipped' => $skipped, 'backup' => $id, 'version' => $manifest['version'] ?? '',
-        'error' => $failed ? 'بعضی فایل‌ها نوشته نشدند؛ با «بازگشت» نسخهٔ قبل را برگردانید.' : null]);
+    // the one-time rescue link (update_rescue.php does not load any of the program)
+    $rescue = null;
+    if (is_file(UPD_ROOT . '/update_rescue.php')) $rescue = 'update_rescue.php?t=' . upd_rescue_create(UPD_ROOT, $res['backup']);
+    upd_log_add(['type' => 'apply', 'at' => date('c'), 'from' => $from, 'to' => $manifest['version'] ?? '', 'applied' => $res['applied'], 'skipped' => count($pkg['skipped']), 'backup' => $res['backup'], 'by' => $user]);
+    upd_out(200, ['ok' => true, 'applied' => $res['applied'], 'failed' => [], 'skipped' => count($pkg['skipped']), 'skippedFiles' => $pkg['skipped'], 'backup' => $res['backup'],
+        'version' => $manifest['version'] ?? '', 'rescue' => $rescue, 'error' => null]);
 }
 
 // ---------- put an earlier version back ----------
@@ -167,19 +111,11 @@ if ($action === 'rollback' && $_SERVER['REQUEST_METHOD'] === 'POST') {
     $dir = UPD_BACKUPS . '/' . $id;
     if ($id === '' || strpos($id, 'backup_') !== 0 || !is_dir($dir)) upd_out(404, ['error' => 'این پشتیبان پیدا نشد.']);
     $meta = @json_decode((string) @file_get_contents($dir . '/.meta.json'), true) ?: [];
-    $restored = 0;
-    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS));
-    foreach ($it as $file) {
-        $rel = str_replace('\\', '/', substr($file->getPathname(), strlen($dir) + 1));
-        if ($rel === '.meta.json' || upd_path_ok($rel) === null) continue;
-        $dest = UPD_ROOT . '/' . $rel;
-        if (!is_dir(dirname($dest))) @mkdir(dirname($dest), 0755, true);
-        if (copy($file->getPathname(), $dest)) $restored++;
-    }
-    // files that update added are removed again
-    foreach ((array) ($meta['added'] ?? []) as $p) if (upd_path_ok((string) $p) !== null) @unlink(UPD_ROOT . '/' . $p);
-    upd_log_add(['type' => 'rollback', 'at' => date('c'), 'to' => $meta['from'] ?? '', 'backup' => $id, 'restored' => $restored, 'by' => $user]);
-    upd_out(200, ['ok' => true, 'restored' => $restored, 'version' => $meta['from'] ?? '']);
+    $back = upd_restore_backup(UPD_ROOT, $dir);
+    upd_log_add(['type' => 'rollback', 'at' => date('c'), 'to' => $meta['from'] ?? '', 'backup' => $id, 'restored' => count($back['restored']), 'failed' => $back['failed'], 'by' => $user]);
+    // a rollback that is not complete is never reported as done
+    if ($back['failed']) upd_out(500, ['ok' => false, 'error' => 'بازگشت ناقص بود؛ این فایل‌ها برنگشتند: ' . implode('، ', $back['failed']), 'restored' => count($back['restored']), 'failed' => $back['failed']]);
+    upd_out(200, ['ok' => true, 'restored' => count($back['restored']), 'version' => $meta['from'] ?? '']);
 }
 
 upd_out(404, ['error' => 'not found']);

@@ -114,6 +114,9 @@ function session_start_safe(): void {
 function require_user(): void {
     session_start_safe();
     if (empty($_SESSION['radyab_user'])) json_out(401, ['error' => 'وارد نشده‌اید']);
+    // update.php (which loads none of this) reads the permissions from the session. Until users and roles
+    // exist (the next stage) the one user is the owner; a session from before this gets them on its next request.
+    if (!isset($_SESSION['radyab_perms'])) $_SESSION['radyab_perms'] = ['*'];
     session_write_close();
 }
 

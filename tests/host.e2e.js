@@ -510,6 +510,13 @@ async function main() {
     fs.appendFileSync(path.join(pkgDir, 'app.css'), '\n/* update-test-marker */\n');
     fs.writeFileSync(path.join(pkgDir, 'config.php'), '<?php // must not replace the real one');
     fs.writeFileSync(path.join(pkgDir, 'new-file.js'), '// added by the update');
+    // json and the update code are installed only with a passed preflight that names their content (tools/preflight-host.js)
+    {
+      const walkDir = (d, base = d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walkDir(path.join(d, e.name), base) : [path.relative(base, path.join(d, e.name)).split(path.sep).join('/')]));
+      const files = {};
+      for (const rel of walkDir(pkgDir)) if (rel !== 'preflight.json') files[rel] = require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(pkgDir, rel))).digest('hex');
+      fs.writeFileSync(path.join(pkgDir, 'preflight.json'), JSON.stringify({ ok: true, files }));
+    }
     const zipOf = (dir, name) => {
       const out = path.join(os.tmpdir(), `${name}-${Date.now()}.zip`);
       const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : null;
@@ -532,8 +539,8 @@ async function main() {
     const other = fs.mkdtempSync(path.join(os.tmpdir(), 'radyab-other-'));
     fs.writeFileSync(path.join(other, 'index.html'), 'x');
     u = await upd({ action: 'apply', token: info.token, pkg: zipOf(other, 'u2') });
-    assert.equal(u.status, 400);
-    assert.match(u.body.error, /ردیاب نیست/);
+    assert.equal(u.status, 422);
+    assert.match(JSON.stringify(u.body.errors), /ردیاب نیست/);
     // Roll back: the old files return, the added file goes.
     const backups = (await (await fetch(`${BASE}update.php?action=info`, { headers: { cookie } })).json()).backups;
     u = await upd({ action: 'rollback', token: info.token, backup: backups[0].id });
