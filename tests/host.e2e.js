@@ -108,6 +108,17 @@ async function main() {
     assert.equal(a0.crm.stage, 'shortlist', 'follow-up uploaded');
     assert.equal(a0.searches[0], 'q|tehran|206', 'saved search uploaded');
     assert.equal(a0.post.title, store.db.ads[tokens[0]].post.title);
+    // the panel's first answer: live ads then the archived ones apart; a delta holds only what changed
+    const live = await api('/api/ads?scope=live');
+    const oldAds = await api('/api/ads?scope=old');
+    assert.equal(live.scope, 'live');
+    assert.equal(live.ads.length + oldAds.ads.length, 30, 'live and old together are every ad');
+    assert.equal(new Set([...live.ads, ...oldAds.ads].map((x) => x.token)).size, 30, 'no ad is in both');
+    const none = await api(`/api/ads?scope=live&since=${ads.version}`);
+    assert.equal(none.unchanged, true, 'nothing changed: no ads');
+    const delta = await api(`/api/ads?scope=live&since=${Math.max(0, ads.version - 1)}`);
+    assert.equal(delta.delta, true);
+    assert.ok(delta.ads.length < 30, 'a delta is not the whole set');
     st = await api('/api/state');
     assert.equal(st.bot.online, true, 'bot shows as online');
     assert.equal(st.runs[0].id, '20261101100000_test', 'run uploaded');

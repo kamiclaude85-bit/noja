@@ -132,9 +132,12 @@ try {
     if ($path === '/ads' && $method === 'GET') {
         $since = (int) ($_GET['since'] ?? 0);
         $ver = (int) kv_get('seq', 0);
-        if ($since && $since === $ver) json_out(200, ['unchanged' => true, 'version' => $ver]);
+        if ($since && $since === $ver && ($_GET['scope'] ?? '') !== 'old') json_out(200, ['unchanged' => true, 'version' => $ver]);
         if (function_exists('ob_gzhandler') && !ini_get('zlib.output_compression')) ob_start('ob_gzhandler');
-        json_out(200, export_ads() + [
+        $scope = in_array($_GET['scope'] ?? '', ['live', 'old'], true) ? $_GET['scope'] : 'all';
+        // a delta (only what changed) is for a panel that already holds the ads; 'old' is always whole
+        $delta = ($since > 0 && $scope !== 'old') ? $since : 0;
+        json_out(200, export_ads($scope, $delta) + [
             'stages' => CRM_STAGES, 'activeStages' => CRM_ACTIVE_STAGES, 'rejectReasons' => CRM_REJECT_REASONS, 'callResults' => CRM_CALL_RESULTS,
         ]);
     }

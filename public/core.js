@@ -366,21 +366,67 @@ App.relevantPosts = (posts, criteria) => {
   return posts.filter((p) => (App.ads.get(p.token) || {}).crm || !P.offReason(p, rule, lim));
 };
 
+// The online panel sends the live ads first (scope=live), then only what changed (since=); the archived
+// ones (listed over 10 days ago, removed, long unseen) come on demand (App.ensureArchive) for the pages
+// that analyse them. The laptop server sends everything at once and the answer has no «scope».
+App.rawAds = new Map();
+App.archiveLoaded = false;
+let adsFullAt = 0;
+let adsBusy = null;
 App.refreshAds = async (force) => {
   if (typeof canAds === 'function' && !canAds()) return false; // the user may not read the ads
+  if (adsBusy) return adsBusy;
+  adsBusy = App.loadAds(force).finally(() => { adsBusy = null; });
+  return adsBusy;
+};
+App.ensureArchive = async () => {
+  if (App.archiveLoaded || (typeof canAds === 'function' && !canAds())) return false;
   try {
-    const r = await api(`/api/ads${!force && App.version ? `?since=${App.version}` : ''}`);
+    const r = await api('/api/ads?scope=old');
+    for (const a of r.ads) if (a.post) { P.fixMileage(a.post); App.rawAds.set(a.token, a); }
+    App.archiveLoaded = true;
+    App.deriveAds(r);
+    App.emit('ads');
+    return true;
+  } catch (_) {
+    return false;
+  }
+};
+App.loadAds = async (force) => {
+  try {
+    // a delta when we hold the ads; the whole live set at the start, on demand (force) and every 10 minutes
+    const wantDelta = !force && App.version && App.rawAds.size && Date.now() - adsFullAt < 10 * 60 * 1000;
+    const r = await api(`/api/ads?scope=live${wantDelta ? `&since=${App.version}` : ''}`);
     if (r.unchanged) return false;
     App.version = r.version;
-    // mileage written in thousands («کارکرد ۲۵۰»), also on ads saved before it was read right
     for (const a of r.ads) if (a.post) P.fixMileage(a.post);
-    const ads = App.relevant(r.ads, r.searches);
+    if (r.delta) {
+      for (const a of r.ads) App.rawAds.set(a.token, a);
+    } else {
+      App.rawAds = new Map(r.ads.map((a) => [a.token, a]));
+      App.archiveLoaded = r.scope !== 'live';
+      adsFullAt = Date.now();
+    }
+    App.deriveAds(r);
+    App.emit('ads');
+    if (!r.delta && !App.archiveLoaded && App.wantArchive) App.ensureArchive();
+    return true;
+  } catch (_) {
+    return false;
+  }
+};
+App.wantArchive = false;
+/** Everything the pages read, from the ads held (rawAds) and the answer's searches and settings. */
+App.deriveAds = (r) => {
+  {
+    const all = Array.from(App.rawAds.values());
+    const ads = App.relevant(all, r.searches);
     App.ads = new Map(ads.map((a) => [a.token, a]));
     // The market is every ad read, also the ones a search hides from its list (a «دنا پلاس توربو»
     // search on Bama also brings the plain manuals): the prices are the same as the bot's.
     // with when each was last seen and whether it is followed up: the market weighs and ages them (deals.js)
-    App.marketPosts = r.ads.filter((a) => a.post).map((a) => globalThis.NojaDeals.marketPost(a, r.activeStages));
-    App.marketRecords = r.ads.filter((a) => a.post); // with their price history, for «تحلیل بازار»
+    App.marketPosts = all.filter((a) => a.post).map((a) => globalThis.NojaDeals.marketPost(a, r.activeStages));
+    App.marketRecords = all.filter((a) => a.post); // with their price history, for «تحلیل بازار»
     // Bama's new-car prices travel as a hidden entry of the searches list.
     const hidden = r.searches.find((s) => s.criteria && s.criteria.hidden && s.criteria.bamaPrices);
     App.bamaPrices = hidden ? hidden.criteria.bamaPrices : null;
@@ -399,10 +445,6 @@ App.refreshAds = async (force) => {
     App.dups = globalThis.NojaDeals.crossDuplicates(App.marketPosts);
     App.usage = globalThis.NojaDeals.usageIndex(App.marketPosts, { life: App.life }); // the mileage label's basis
     App.computeGuide();
-    App.emit('ads');
-    return true;
-  } catch (_) {
-    return false;
   }
 };
 

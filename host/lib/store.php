@@ -38,14 +38,50 @@ function apply_crm(string $token, array $body): array {
 }
 
 /** Everything the panel needs, in the same shape as the PC (src/store.js exportAds). */
-function export_ads(): array {
+/** The life numbers of the panel («تنظیمات ← ربات»), cleaned like deals.js cleanLife. */
+function life_cfg(array $searches): array {
+    $l = $searches['__life']['criteria']['life'] ?? [];
+    $a = (int) round((float) ($l['activeDays'] ?? 0));
+    $a = ($a >= 1 && $a <= 30) ? $a : 3;
+    $o = (int) round((float) ($l['oldDays'] ?? 0));
+    $o = ($o > $a && $o <= 120) ? $o : max(7, $a + 1);
+    return ['activeDays' => $a, 'oldDays' => $o];
+}
+
+/**
+ * Same answer as deals.js lifeOf for «archived» (removed, listed over 10 days ago, or not seen for oldDays),
+ * except that an ad followed up (or bought / rejected) is never archived: it always shows in the lists.
+ */
+function ad_is_archived(array $rec, int $now, array $life): bool {
+    $stage = $rec['crm']['stage'] ?? null;
+    if ($stage !== null && (in_array($stage, CRM_ACTIVE_STAGES, true) || in_array($stage, ['rejected', 'bought'], true))) return false;
+    if (!empty($rec['removed'])) return true;
+    $day = 86400000;
+    $pub = (int) ($rec['post']['publishedAt'] ?? 0);
+    if ($pub > 0 && ($now - $pub) / $day > 10) return true;
+    $seen = (int) ($rec['lastSeenAt'] ?? ($rec['lastReadAt'] ?? ($rec['firstSeenAt'] ?? $pub)));
+    if ($seen <= 0) return true;
+    return ($now - $seen) / $day > $life['oldDays'];
+}
+
+/**
+ * scope 'all' (everything), 'live' (not archived: what the panel needs first) or 'old' (the archived ones).
+ * since > 0: only the ads written after that version (a delta; the panel merges them, whatever their scope).
+ */
+function export_ads(string $scope = 'all', int $since = 0): array {
     $searches = kv_get('searches', []) ?: [];
     $bySearch = [];
     foreach ($searches as $key => $s) foreach (($s['tokens'] ?? []) as $t) $bySearch[$t][] = (string) $key;
     $ads = [];
-    foreach (db()->query('SELECT token, rec FROM radyab_ads')->fetchAll() as $row) {
+    $ver = (int) kv_get('seq', 0);
+    $life = life_cfg($searches);
+    $now = now_ms();
+    if ($since > 0) { $q = db()->prepare('SELECT token, rec FROM radyab_ads WHERE seq > ? AND seq <= ?'); $q->execute([$since, $ver]); $rows = $q->fetchAll(); }
+    else $rows = db()->query('SELECT token, rec FROM radyab_ads')->fetchAll();
+    foreach ($rows as $row) {
         $rec = jdec($row['rec']);
         if (empty($rec['post'])) continue;
+        if ($since <= 0 && $scope !== 'all' && ad_is_archived($rec, $now, $life) !== ($scope === 'old')) continue;
         $t = $row['token'];
         $ads[] = [
             'token' => $t, 'post' => $rec['post'], 'crm' => $rec['crm'] ?? null, 'removed' => $rec['removed'] ?? null,
@@ -60,7 +96,7 @@ function export_ads(): array {
         $list[] = ['key' => (string) $key, 'criteria' => $s['criteria'] ?? null, 'lastRunAt' => $s['lastRunAt'] ?? null,
             'createdAt' => $s['createdAt'] ?? null, 'count' => count($s['tokens'] ?? []), 'auto' => $s['auto'] ?? null, 'fill' => $s['fill'] ?? null];
     }
-    return ['version' => (int) kv_get('seq', 0), 'ads' => $ads, 'searches' => $list];
+    return ['version' => $ver, 'ads' => $ads, 'searches' => $list, 'scope' => $scope, 'delta' => $since > 0];
 }
 
 /**
