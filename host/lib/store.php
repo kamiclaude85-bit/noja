@@ -98,35 +98,178 @@ function ad_is_archived(array $rec, int $now, array $life): bool {
  * scope 'all' (everything), 'live' (not archived: what the panel needs first) or 'old' (the archived ones).
  * since > 0: only the ads written after that version (a delta; the panel merges them, whatever their scope).
  */
-function export_ads(string $scope = 'all', int $since = 0, bool $thin = false): array {
+function export_ads(string $scope = 'all', int $since = 0, bool $thin = false, int $limit = 0, string $after = ''): array {
+    searches_ready();
     $searches = kv_get('searches', []) ?: [];
-    $bySearch = [];
-    foreach ($searches as $key => $s) foreach (($s['tokens'] ?? []) as $t) $bySearch[$t][] = (string) $key;
+    $counts = [];
+    foreach (db()->query('SELECT skey, COUNT(*) AS c FROM radyab_search_tokens GROUP BY skey')->fetchAll() as $r) $counts[$r['skey']] = (int) $r['c'];
     $ads = [];
     $ver = (int) kv_get('seq', 0);
     $life = life_cfg($searches);
     $now = now_ms();
-    if ($since > 0) { $q = db()->prepare('SELECT token, rec FROM radyab_ads WHERE seq > ? AND seq <= ?'); $q->execute([$since, $ver]); $rows = $q->fetchAll(); }
-    else $rows = db()->query('SELECT token, rec FROM radyab_ads')->fetchAll();
-    foreach ($rows as $row) {
-        $rec = jdec($row['rec']);
-        if (empty($rec['post'])) continue;
-        if ($since <= 0 && $scope !== 'all' && ad_is_archived($rec, $now, $life) !== ($scope === 'old')) continue;
-        $t = $row['token'];
-        $ads[] = [
-            'token' => $t, 'post' => $thin ? thin_post($rec['post']) : $rec['post'], 'crm' => $rec['crm'] ?? null, 'removed' => $rec['removed'] ?? null,
-            'firstSeenAt' => $rec['firstSeenAt'] ?? null, 'lastReadAt' => $rec['lastReadAt'] ?? null,
-            // when the bot last saw it on its site; ads from before it was kept: when last read
-            'lastSeenAt' => $rec['lastSeenAt'] ?? ($rec['lastReadAt'] ?? ($rec['firstSeenAt'] ?? null)),
-            'priceHistory' => $rec['priceHistory'] ?? [], 'searches' => $bySearch[$t] ?? [],
-        ];
+    $skeys = [];
+    foreach ($searches as $key => $s) $skeys[st_key((string) $key)] = (string) $key;
+    $next = null;
+    // the ads are read a page at a time (never the whole table in memory at once)
+    $cur = $after;
+    $full = false;
+    while (!$full) {
+        $sql = 'SELECT token, rec FROM radyab_ads WHERE token > ?' . ($since > 0 ? ' AND seq > ? AND seq <= ?' : '') . ' ORDER BY token LIMIT 300';
+        $q = db()->prepare($sql);
+        $q->execute($since > 0 ? [$cur, $since, $ver] : [$cur]);
+        $rows = $q->fetchAll();
+        if (!$rows) break;
+        $bySearch = [];
+        $in = implode(',', array_fill(0, count($rows), '?'));
+        $tq = db()->prepare("SELECT token, skey FROM radyab_search_tokens WHERE token IN ($in)");
+        $tq->execute(array_column($rows, 'token'));
+        foreach ($tq->fetchAll() as $r) if (isset($skeys[$r['skey']])) $bySearch[$r['token']][] = $skeys[$r['skey']];
+        foreach ($rows as $row) {
+            $cur = $row['token'];
+            $rec = jdec($row['rec']);
+            if (empty($rec['post'])) continue;
+            if ($since <= 0 && $scope !== 'all' && ad_is_archived($rec, $now, $life) !== ($scope === 'old')) continue;
+            $t = $row['token'];
+            $ads[] = [
+                'token' => $t, 'post' => $thin ? thin_post($rec['post']) : $rec['post'], 'crm' => $rec['crm'] ?? null, 'removed' => $rec['removed'] ?? null,
+                'firstSeenAt' => $rec['firstSeenAt'] ?? null, 'lastReadAt' => $rec['lastReadAt'] ?? null,
+                // when the bot last saw it on its site; ads from before it was kept: when last read
+                'lastSeenAt' => $rec['lastSeenAt'] ?? ($rec['lastReadAt'] ?? ($rec['firstSeenAt'] ?? null)),
+                'priceHistory' => $rec['priceHistory'] ?? [], 'searches' => $bySearch[$t] ?? [],
+            ];
+            if ($limit > 0 && count($ads) >= $limit) { $next = $cur; $full = true; break; }
+        }
+        if (count($rows) < 300) break;
     }
     $list = [];
     foreach ($searches as $key => $s) {
         $list[] = ['key' => (string) $key, 'criteria' => $s['criteria'] ?? null, 'lastRunAt' => $s['lastRunAt'] ?? null,
-            'createdAt' => $s['createdAt'] ?? null, 'count' => count($s['tokens'] ?? []), 'auto' => $s['auto'] ?? null, 'fill' => $s['fill'] ?? null];
+            'createdAt' => $s['createdAt'] ?? null, 'count' => $counts[st_key((string) $key)] ?? 0, 'auto' => $s['auto'] ?? null, 'fill' => $s['fill'] ?? null];
     }
-    return ['version' => $ver, 'ads' => $ads, 'searches' => $list, 'scope' => $scope, 'delta' => $since > 0];
+    $out = ['version' => $ver, 'ads' => $ads, 'searches' => $list, 'scope' => $scope, 'delta' => $since > 0];
+    if ($limit > 0) $out['next'] = $next;
+    return $out;
+}
+
+// ---------- the saved searches: the blob holds the searches, their ad tokens live one row each ----------
+// (a search lists every ad it found: thousands of tokens in one JSON value made every request
+// decode and encode megabytes.) The bot still sends and receives the same shape.
+
+function st_key(string $k): string { return strlen($k) > 100 ? md5($k) : $k; }
+
+function st_table(): void {
+    $pdo = db();
+    $pdo->exec('CREATE TABLE IF NOT EXISTS radyab_search_tokens (skey VARCHAR(100) NOT NULL, token VARCHAR(32) NOT NULL, PRIMARY KEY (skey, token))' . (RADYAB_DB_DRIVER === 'sqlite' ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'));
+    try { $pdo->exec('CREATE INDEX radyab_st_token ON radyab_search_tokens (token)'); } catch (Throwable $e) { /* already there */ }
+}
+
+/** Replace one search's token rows; returns how many were stored. */
+function st_replace(string $key, array $tokens): int {
+    $pdo = db();
+    $k = st_key($key);
+    $pdo->prepare('DELETE FROM radyab_search_tokens WHERE skey = ?')->execute([$k]);
+    $seen = [];
+    foreach ($tokens as $t) if (is_string($t) && preg_match('/^[A-Za-z0-9_-]{1,32}$/', $t)) $seen[$t] = true;
+    foreach (array_chunk(array_keys($seen), 300) as $chunk) {
+        $args = [];
+        foreach ($chunk as $t) { $args[] = $k; $args[] = (string) $t; }
+        $pdo->prepare('INSERT INTO radyab_search_tokens (skey, token) VALUES ' . implode(',', array_fill(0, count($chunk), '(?, ?)')))->execute($args);
+    }
+    return count($seen);
+}
+
+function st_tokens(string $key): array {
+    $q = db()->prepare('SELECT token FROM radyab_search_tokens WHERE skey = ? ORDER BY token');
+    $q->execute([st_key($key)]);
+    return $q->fetchAll(PDO::FETCH_COLUMN);
+}
+
+function st_clean(array $tokens): array {
+    $out = [];
+    foreach ($tokens as $t) if (is_string($t) && preg_match('/^[A-Za-z0-9_-]{1,32}$/', $t)) $out[$t] = true;
+    $out = array_map('strval', array_keys($out));
+    sort($out, SORT_STRING);
+    return $out;
+}
+
+/**
+ * Save the whole searches map. A search with a 'tokens' list gets its rows replaced (only when the
+ * list changed); one without keeps its rows; one missing from the map loses them. The blob keeps no tokens.
+ */
+function searches_put(array $searches): void {
+    searches_ready();
+    $pdo = db();
+    $hashes = kv_get('search_tok_hash', []) ?: [];
+    $own = !$pdo->inTransaction();
+    if ($own) $pdo->beginTransaction();
+    try {
+        $clean = [];
+        $keep = [];
+        foreach ($searches as $key => $s) {
+            if (!is_array($s)) continue;
+            $k = st_key((string) $key);
+            if (array_key_exists('tokens', $s)) {
+                $tok = st_clean(is_array($s['tokens']) ? $s['tokens'] : []);
+                $h = md5(implode(',', $tok));
+                if (($hashes[$k] ?? '') !== $h) { st_replace((string) $key, $tok); $hashes[$k] = $h; }
+                unset($s['tokens']);
+            }
+            $keep[$k] = true;
+            $clean[$key] = $s;
+        }
+        foreach ($hashes as $k => $h) if (!isset($keep[$k])) { $pdo->prepare('DELETE FROM radyab_search_tokens WHERE skey = ?')->execute([$k]); unset($hashes[$k]); }
+        kv_set('search_tok_hash', $hashes);
+        kv_set('searches', $clean);
+        if ($own) $pdo->commit();
+    } catch (Throwable $e) {
+        if ($own && $pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
+}
+
+/**
+ * One-time, idempotent: the token lists of the old «searches» blob become rows. The old blob is
+ * copied untouched to «searches_legacy» first and the blob is cut down only once every count matches.
+ * Never touches an ad.
+ */
+function searches_migrate(): array {
+    $pdo = db();
+    st_table();
+    $old = kv_get('searches', []) ?: [];
+    $with = array_filter($old, function ($s) { return is_array($s) && array_key_exists('tokens', $s); });
+    $moved = 0;
+    if ($with) {
+        $pdo->exec("DELETE FROM radyab_kv WHERE k = 'searches_legacy'");
+        $pdo->exec("INSERT INTO radyab_kv (k, v) SELECT 'searches_legacy', v FROM radyab_kv WHERE k = 'searches'");
+        $hashes = kv_get('search_tok_hash', []) ?: [];
+        $own = !$pdo->inTransaction();
+        if ($own) $pdo->beginTransaction();
+        foreach ($with as $key => $s) {
+            $tok = st_clean(is_array($s['tokens']) ? $s['tokens'] : []);
+            st_replace((string) $key, $tok);
+            $c = $pdo->prepare('SELECT COUNT(*) FROM radyab_search_tokens WHERE skey = ?');
+            $c->execute([st_key((string) $key)]);
+            if ((int) $c->fetchColumn() !== count($tok)) {
+                if ($own) $pdo->rollBack();
+                throw new RuntimeException('searches migration: count mismatch for ' . $key);
+            }
+            $hashes[st_key((string) $key)] = md5(implode(',', $tok));
+            $moved += count($tok);
+        }
+        kv_set('search_tok_hash', $hashes);
+        foreach ($old as $key => $s) if (is_array($s)) unset($old[$key]['tokens']);
+        kv_set('searches', $old);
+        if ($own) $pdo->commit();
+    }
+    kv_set('searches_tok_v', 1);
+    return ['searches' => count($with), 'tokens' => $moved];
+}
+
+function searches_ready(): void {
+    static $done = false;
+    if ($done) return;
+    if ((int) kv_get('searches_tok_v', 0) !== 1) searches_migrate();
+    $done = true;
 }
 
 /**
@@ -137,7 +280,7 @@ function export_ads(string $scope = 'all', int $since = 0, bool $thin = false): 
 function delete_search(string $key): array {
     $searches = kv_get('searches', []) ?: [];
     unset($searches[$key]);
-    kv_set('searches', $searches);
+    searches_put($searches);
     next_seq();
     return [];
 }
@@ -159,7 +302,7 @@ function delete_all_searches(bool $withRuns, string $by): array {
     $searches = kv_get('searches', []) ?: [];
     $removed = 0;
     foreach ($searches as $k => $s) if (is_user_search($k, $s)) { unset($searches[$k]); $removed++; }
-    kv_set('searches', $searches);
+    searches_put($searches);
     kv_set('wiped_at', max((int) kv_get('wiped_at', 0), $at));
     $q = db()->prepare("DELETE FROM radyab_queue WHERE kind = 'scan' AND taken = 0");
     $q->execute();
@@ -339,7 +482,7 @@ function bot_sync(array $in): array {
         if ($botWiped < $wiped) {
             foreach ($searches as $k => $s) if (is_user_search($k, $s) && (int) ($s['createdAt'] ?? 0) <= $wiped) unset($searches[$k]);
         }
-        kv_set('searches', $searches);
+        searches_put($searches);
         next_seq();
     }
     foreach ((array) ($in['runs'] ?? []) as $run) if (is_array($run)) save_run($run);
@@ -393,11 +536,48 @@ function backup_now(bool $force, string $tag = ''): ?string {
         if (!$force) return null;
         $name = 'radyab-' . date('Y-m-d') . '-' . (now_ms() % 100000) . '.json.gz';
     }
-    $ads = [];
-    foreach (db()->query('SELECT token, rec FROM radyab_ads')->fetchAll() as $r) $ads[$r['token']] = jdec($r['rec']);
-    $payload = ['app' => 'radyab', 'kind' => 'backup', 'createdAt' => now_ms(), 'db' => ['ads' => $ads ?: new stdClass(), 'searches' => kv_get('searches', []) ?: new stdClass()]];
-    if (function_exists('leads_all')) $payload['leads'] = leads_all();
-    file_put_contents(backup_dir() . "/$name", gzencode(jenc($payload), 6));
+    // a backup that died (out of memory) is not tried again on every request: once an hour at most
+    if ($tag === '' && !$force) {
+        if (now_ms() - (int) kv_get('backup_try', 0) < 3600000) return null;
+        kv_set('backup_try', now_ms());
+    }
+    // streamed: one ad at a time into a temp file, so the size of the data never decides the memory
+    $dir = backup_dir();
+    $tmp = "$dir/$name.part";
+    $gz = gzopen($tmp, 'wb6');
+    if (!$gz) return null;
+    $w = function (string $s) use ($gz) { gzwrite($gz, $s); };
+    $w('{"app":"radyab","kind":"backup","createdAt":' . now_ms() . ',"db":{"ads":{');
+    $cur = '';
+    $first = true;
+    while (true) {
+        $q = db()->prepare('SELECT token, rec FROM radyab_ads WHERE token > ? ORDER BY token LIMIT 200');
+        $q->execute([$cur]);
+        $rows = $q->fetchAll();
+        if (!$rows) break;
+        foreach ($rows as $r) {
+            $cur = $r['token'];
+            $w(($first ? '' : ',') . jenc((string) $r['token']) . ':' . $r['rec']);
+            $first = false;
+        }
+        if (count($rows) < 200) break;
+    }
+    $w('},"searches":{');
+    searches_ready();
+    $first = true;
+    foreach ((kv_get('searches', []) ?: []) as $k => $s) {
+        if (!is_array($s)) continue;
+        $s['tokens'] = st_tokens((string) $k);
+        $w(($first ? '' : ',') . jenc((string) $k) . ':' . jenc($s));
+        $first = false;
+    }
+    $w('}}');
+    if (function_exists('leads_all')) $w(',"leads":' . jenc(leads_all()));
+    $w('}');
+    gzclose($gz);
+    @unlink("$dir/$name");
+    rename($tmp, "$dir/$name");
+    if ($tag === '' && !$force) kv_set('backup_try', 0);
     foreach (array_slice(backups_list(), 30) as $old) @unlink(backup_dir() . '/' . $old['name']);
     return $name;
 }
@@ -418,7 +598,7 @@ function backup_restore(array $obj): int {
         save_ad((string) $t, $rec, $seq, true);
         $n++;
     }
-    kv_set('searches', $db['searches']);
+    searches_put($db['searches']);
     // the leads, if the backup has them (a backup from before «پیگیری لید» leaves today's leads alone)
     if (isset($obj['leads']) && is_array($obj['leads']) && function_exists('leads_table')) {
         leads_table();

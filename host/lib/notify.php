@@ -255,8 +255,18 @@ function notify_tick(bool $force = false): int {
         if ($s['events']['needsYou']) notify_send("online:$out", '✅ ربات ردیاب دوباره به پنل وصل شد.');
     }
     $ev = $s['events'];
-    $rows = db()->query('SELECT token, rec FROM radyab_ads')->fetchAll();
-    foreach ($rows as $row) {
+    // only ads that carry follow-up data, a page at a time (never the whole table in memory)
+    $cur = '';
+    $page = [];
+    while (true) {
+        if (!$page) {
+            $pq = db()->prepare('SELECT token, rec FROM radyab_ads WHERE token > ? AND rec LIKE ? ORDER BY token LIMIT 200');
+            $pq->execute([$cur, '%"crm":{%']);
+            $page = $pq->fetchAll();
+            if (!$page) break;
+        }
+        $row = array_shift($page);
+        $cur = $row['token'];
         $rec = jdec($row['rec']);
         $c = $rec['crm'] ?? null;
         $p = $rec['post'] ?? null;

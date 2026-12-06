@@ -77,6 +77,11 @@ function body_json(int $limit = 50000000) {
 }
 
 function jenc($v): string { return json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES); }
+/** One line in the error log when a request/cron run peaked above 64 MB (so a leak shows before it kills a request). */
+function mem_guard(string $where): void {
+    $peak = memory_get_peak_usage();
+    if ($peak > 64 * 1048576) error_log(sprintf('radyab memory: %s peak %.1f MB (limit %s)', $where, $peak / 1048576, ini_get('memory_limit')));
+}
 function jdec(?string $s) { return $s === null ? null : json_decode($s, true); }
 
 function kv_get(string $k, $default = null) {

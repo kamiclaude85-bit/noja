@@ -104,6 +104,7 @@ try {
         }
     }
 
+    register_shutdown_function('mem_guard', 'api ' . $method . ' ' . $path);
     require_user();
     notify_tick(); // reminders also go out while the panel is open (cron.php does it every minute)
     leads_alert_tick(); // «۴ ساعت کاری بی‌تماس» (leads.php)
@@ -155,7 +156,7 @@ try {
         $scope = in_array($_GET['scope'] ?? '', ['live', 'old'], true) ? $_GET['scope'] : 'all';
         // a delta (only what changed) is for a panel that already holds the ads; 'old' is always whole
         $delta = ($since > 0 && $scope !== 'old') ? $since : 0;
-        json_out(200, export_ads($scope, $delta, true) + [
+        json_out(200, export_ads($scope, $delta, true, max(0, (int) ($_GET['limit'] ?? 0)), (string) ($_GET['after'] ?? '')) + [
             'stages' => CRM_STAGES, 'activeStages' => CRM_ACTIVE_STAGES, 'rejectReasons' => CRM_REJECT_REASONS, 'callResults' => CRM_CALL_RESULTS,
         ]);
     }
@@ -197,7 +198,7 @@ try {
             elseif (!isset($caps[$id])) $caps[$id] = 2000;
         }
         $searches['__caps'] = ['tokens' => [], 'createdAt' => now_ms(), 'criteria' => ['hidden' => true, 'caps' => $caps]];
-        kv_set('searches', $searches);
+        searches_put($searches);
         next_seq();
         queue_add('caps', $caps);
         act_log('settings_change', 'سقف روزانه', '');
@@ -213,7 +214,7 @@ try {
         $life = ['activeDays' => $a, 'oldDays' => $o];
         $searches = kv_get('searches', []) ?: [];
         $searches['__life'] = ['tokens' => [], 'createdAt' => now_ms(), 'criteria' => ['hidden' => true, 'life' => $life]];
-        kv_set('searches', $searches);
+        searches_put($searches);
         next_seq();
         queue_add('life', $life);
         act_log('settings_change', 'عمر آگهی', '');
@@ -234,7 +235,7 @@ try {
         $hour = (int) ($b['hour'] ?? 9);
         $auto = ['on' => !empty($b['on']), 'hour' => ($hour >= 0 && $hour <= 23) ? $hour : 9, 'full' => !empty($b['full'])];
         $searches[$key]['auto'] = $auto;
-        kv_set('searches', $searches);
+        searches_put($searches);
         next_seq();
         queue_add('auto', ['key' => $key] + $auto);
         act_log('search_edit', 'بررسی خودکار', '');

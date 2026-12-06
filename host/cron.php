@@ -23,6 +23,8 @@ require __DIR__ . '/lib/push.php';
 require __DIR__ . '/lib/alerts.php';
 
 radyab_config();
+// one-time: the saved searches' token lists become rows (idempotent; the old blob is kept as searches_legacy)
+try { searches_ready(); } catch (Throwable $e) { err_record('php', $e->getMessage(), basename($e->getFile()), $e->getLine(), ''); }
 $sent = notify_tick(true);
 leads_alert_tick();
 // per-expert alerts: new fits, price drops, sold; held ones after quiet hours; the phone queue.
@@ -30,4 +32,5 @@ leads_alert_tick();
 try { $al = alerts_tick(); } catch (Throwable $e) { err_record('php', $e->getMessage(), basename($e->getFile()), $e->getLine(), ''); $al = ['made' => 0, 'dry' => true]; }
 backup_now(false);
 err_purge(false); // the error log keeps 90 days
+mem_guard('cron');
 echo "ok, sent $sent, alerts " . $al['made'] . ($al['dry'] ? ' (dry run)' : '') . "\n";
