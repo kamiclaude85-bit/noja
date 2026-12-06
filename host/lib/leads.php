@@ -328,9 +328,11 @@ function lead_guard_patch(array $rec, array $patch): array {
     }
     // a stage after «منتظر پیش‌پرداخت» needs a confirmed payment or a signed contract (the stepper checks it too; the host does not trust it)
     unset($set['saleAt'], $set['lostAt']);
+    foreach (['stage', 'sellStage', 'prevStage'] as $sk) if (isset($set[$sk]) && !is_string($set[$sk])) unset($set[$sk]);
     $unset = array_values(array_diff($unset, ['saleAt', 'lostAt']));
     if (isset($set['stage'])) {
         $to = lead_stage_map($set['stage']);
+        if (in_array($rec['stage'] ?? 'new', FIN_DEAL_STAGES, true) && !in_array($to, FIN_DEAL_STAGES, true)) throw new CrmError('این لید به مبایعه‌نامه رسیده و به مرحلهٔ قبل برنمی‌گردد (ماه‌های بسته عوض می‌شود).');
         if ($to === 'lost' && ($rec['stage'] ?? '') !== 'lost') $set['lostAt'] = now_ms();
         if (in_array($to, FIN_DEAL_STAGES, true) && !in_array($rec['stage'] ?? 'new', FIN_DEAL_STAGES, true)) $set['saleAt'] = now_ms();
         fin_stage_gate($rec, $to); // sale needs the trade data, settled needs nothing owed (finance.php)
@@ -387,6 +389,7 @@ function lead_insert(array $rec): array {
     unset($store['version']);
     db()->prepare('INSERT INTO radyab_leads (id, rec, version, seq, phone, created) VALUES (?, ?, 1, ?, ?, ?)')
         ->execute([$rec['id'], jenc($store), next_seq(), lead_phone_key($rec['phone'] ?? ''), (int) ($rec['createdAt'] ?? now_ms())]);
+    if (function_exists('sm_on_lead')) sm_on_lead($rec);
     return $rec;
 }
 
@@ -398,7 +401,9 @@ function lead_update(array $rec, int $expect): ?array {
     unset($store['version']);
     $st = db()->prepare('UPDATE radyab_leads SET rec = ?, version = ?, seq = ?, phone = ? WHERE id = ? AND version = ?');
     $st->execute([jenc($store), $expect + 1, next_seq(), lead_phone_key($rec['phone'] ?? ''), $rec['id'], $expect]);
-    return $st->rowCount() === 1 ? $rec : null;
+    if ($st->rowCount() !== 1) return null;
+    if (function_exists('sm_on_lead')) sm_on_lead($rec);
+    return $rec;
 }
 
 // ---------- cleaning what comes in ----------
@@ -407,7 +412,7 @@ function lead_clean_value(string $rule, $v) {
     if ($rule === 'bool') return (bool) $v;
     if ($rule === 'int') return is_numeric($v) ? (int) $v : null;
     if ($rule === 'type') return in_array($v, LEAD_TYPES, true) ? $v : null;
-    if ($rule === 'stage') { $v = lead_stage_map($v); return in_array($v, LEAD_STAGES, true) ? $v : null; }
+    if ($rule === 'stage') { if (!is_string($v)) return null; $v = lead_stage_map($v); return in_array($v, LEAD_STAGES, true) ? $v : null; }
     if ($rule === 'phone') return mb_substr(trim(en_digits((string) $v)), 0, 20);
     if ($rule === 'list') return is_array($v) ? array_values(array_slice(array_map(function ($x) { return mb_substr(trim((string) $x), 0, 80); }, array_filter($v, 'is_scalar')), 0, 12)) : [];
     if ($rule === 'obj') {
@@ -440,6 +445,7 @@ function lead_apply_patch(array &$rec, array $patch, int $now): void {
     foreach ($set as $k => $v) {
         if (!isset(LEAD_FIELDS[$k])) continue;
         $c = lead_clean_value(LEAD_FIELDS[$k], $v);
+        if ($c === null && $v !== null && LEAD_FIELDS[$k] === 'stage') continue; // an unknown stage must not wipe the real one
         if ($k === 'phone') {
             $key = lead_phone_key($c);
             if ($key !== '' && ($dup = lead_by_phone($key, $rec['id']))) throw new CrmError(lead_dup_text($dup));
@@ -518,6 +524,14 @@ function lead_log_change(array $old, array $new): void {
     foreach ($old['notes'] ?? [] as $n) $have[$n['id'] ?? ''] = true;
     foreach ($new['notes'] ?? [] as $n) if (!isset($have[$n['id'] ?? ''])) $kinds[] = (string) ($n['kind'] ?? 'note');
     if ($kinds) { $parts = []; foreach (array_count_values($kinds) as $k => $c) $parts[] = $k . ($c > 1 ? '×' . $c : ''); act_log('lead_note', $label, implode('، ', $parts)); }
+}
+
+/** A lead with money, a deal, a contract number, a visit or deal costs is never hard-deleted: it would change closed months. */
+function lead_delete_blocked(array $l): bool {
+    if (!empty($l['payments']) || !empty($l['saleDate']) || !empty($l['saleAt']) || !empty($l['contractNo']) || !empty($l['expertSplit']) || !empty($l['directCosts'])) return true;
+    if (in_array($l['stage'] ?? '', ['sale', 'transfer', 'settled', 'deal', 'sold'], true)) return true;
+    if (function_exists('visit_rows') && visit_rows('lead_id = ?', [(string) ($l['id'] ?? '')])) return true;
+    return false;
 }
 
 function lead_delete(string $id): void {
@@ -935,6 +949,7 @@ function leads_alert_tick(bool $force = false): int {
     leads_table();
     lead_deadline_tick($now);
     visits_tick($now);
+    if (function_exists('sm_tick')) sm_tick($now);
     $w = lead_work();
     $n = 0;
     foreach (leads_all() as $l) {
@@ -1042,6 +1057,7 @@ function leads_route(string $path, string $method): void {
         if ($method === 'DELETE') {
             $l = lead_load($m[1]);
             if (!$l || !lead_can_see($l)) json_out(404, ['error' => 'این لید پیدا نشد (شاید حذف شده).']);
+            if (lead_delete_blocked($l)) json_out(409, ['error' => 'این لید پرداخت یا معامله دارد و حذف نمی‌شود؛ برای کنار گذاشتنش مرحله را «از دست رفته» بگذارید.']);
             lead_delete($m[1]);
             act_log('lead_delete', (string) (($l['name'] ?? '') ?: 'لید'), '');
             json_out(200, ['ok' => true]);

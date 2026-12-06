@@ -15,6 +15,7 @@ require __DIR__ . '/lib/leadpay.php';
 require __DIR__ . '/lib/jalali.php';
 require __DIR__ . '/lib/leadvisit.php';
 require __DIR__ . '/lib/finance.php';
+require __DIR__ . '/lib/sellmatch.php';
 
 $path = '/' . ltrim((string) ($_GET['p'] ?? ''), '/');
 if ($path === '/') $path = '/' . ltrim(preg_replace('#^.*?/api/#', '', parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: ''), '/');
@@ -66,6 +67,7 @@ try {
 
     // ---------- «پیگیری لید»: the online panel (session), the PC panel (bot key), machines (intake key) ----------
     if ($path === '/lead-intake' || $path === '/leads' || strpos($path, '/leads/') === 0) leads_route($path, $method);
+    if ($path === '/seller-matches' || strpos($path, '/seller-matches/') === 0) sm_route($path, $method);
 
     // ---------- sign-in ----------
     if ($path === '/session') {
@@ -108,7 +110,7 @@ try {
 
     // ---------- money: trades, funds, ledger, receivables, report (lib/finance.php; finance.* permissions) ----------
     if (preg_match('#^/finance(/|$)#', $path)) finance_route($path, $method);
-    if ($path === '/dashboard/manager' && $method === 'GET') json_out(200, fin_dashboard());
+    if ($path === '/dashboard/manager' && $method === 'GET') json_out(200, fin_dashboard() + ['sellMatch' => sm_summary()]);
 
     // ---------- error log (lib/errors.php) ----------
     if ($path === '/log-error' && $method === 'POST') {

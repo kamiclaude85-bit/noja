@@ -340,6 +340,10 @@ async function mountManagerCards(view) {
         tile('معامله‌های باز', fa(d.openDeals), 'مبایعه‌نامه شده، هنوز تسویه نه', '#/receivables', 'finance.view'),
         tile('بازدید امروز', fa(d.visitsToday), 'برنامه‌ریزی‌شده', '#/visits', 'leads.view'),
         tile('طلب عقب‌افتاده', fnT(d.lateReceivables.total), `${fa(d.lateReceivables.count)} مورد`, '#/receivables', 'finance.view', d.lateReceivables.count ? 'bad' : '')),
+      d.sellMatch ? h('div', { class: 'fn-kpis' },
+        tile('پیشنهاد ماشین امروز', fa(d.sellMatch.newToday), 'جور شدن فروشنده با خریدار', '#/leads?tab=inventory', 'leads.view'),
+        tile('پیشنهادشده به خریدار', fa(d.sellMatch.offeredToday), `${fa(d.sellMatch.unseen)} مورد هنوز تازه`, '#/leads?tab=inventory', 'leads.view'),
+        tile('بازدید از روی پیشنهاد', fa(d.sellMatch.visitsToday), 'امروز ثبت شد', '#/visits', 'leads.view')) : null,
       rows.length ? h('div', { class: 'tablewrap' }, h('table', { class: 'fn-tb' }, h('thead', null, h('tr', null, ['کارشناس', 'لید تازهٔ این ماه', 'به معامله رسید', 'تبدیل', 'تماس امروز'].map((x) => h('th', null, x)))),
         h('tbody', null, rows.map((x) => h('tr', null, h('td', null, x.name), h('td', { class: 'num' }, fa(x.leads)), h('td', { class: 'num' }, fa(x.deals)), h('td', { class: 'num' }, `${fa(x.percent)}٪`), h('td', { class: 'num' }, fa(x.calls))))))) : null));
   };

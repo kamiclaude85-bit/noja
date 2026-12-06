@@ -179,9 +179,16 @@ function lead_pay_add(string $id, array $b): array
     $by = lead_actor_name();
     $pay = null;
     [, $saved] = lead_mutate($id, function (&$rec) use ($b, $kind, $method, $now, $by, &$pay) {
-        $amount = (int) en_digits((string) ($b['amount'] ?? 0));
+        if (($rec['type'] ?? '') === 'seller') return 'برای فروشنده پرداخت و معامله ثبت نمی‌شود.';
+        $amount = fin_amount($b['amount'] ?? 0);
+        if ($amount === null) return 'مبلغ را فقط با رقم بنویسید (بدون اعشار و حرف).';
+        if (trim((string) ($b['date'] ?? '')) !== '' && fin_date($b['date']) === '') return 'تاریخ باید مثل ۱۴۰۵/۰۹/۱۶ و واقعی باشد.';
         if ($amount <= 0 && $kind === 'prepay') $amount = lead_prepay_amount($rec);
         if ($amount <= 0) return 'مبلغ را بنویسید.';
+        foreach ((is_array($rec['payments'] ?? null) ? $rec['payments'] : []) as $q) {
+            if (is_array($q) && ($q['kind'] ?? '') === $kind && (int) ($q['amount'] ?? 0) === $amount && ($q['method'] ?? '') === $method && (string) ($q['date'] ?? '') === mb_substr(trim((string) ($b['date'] ?? '')), 0, 20)
+                && (string) ($q['ref'] ?? '') === mb_substr(trim((string) ($b['ref'] ?? '')), 0, 60) && $now - (int) ($q['at'] ?? 0) < 15000) return 'همین پرداخت چند لحظه پیش ثبت شد (ثبت دوباره نشد).';
+        }
         $pay = ['id' => rand_id(4), 'kind' => $kind, 'amount' => $amount, 'date' => mb_substr(trim((string) ($b['date'] ?? '')), 0, 20), 'method' => $method,
             'gateway' => mb_substr(trim((string) ($b['gateway'] ?? '')), 0, 40), 'ref' => mb_substr(trim((string) ($b['ref'] ?? '')), 0, 60), 'by' => $by, 'at' => $now, 'status' => 'pending'];
         $rec['payments'] = array_merge(is_array($rec['payments'] ?? null) ? $rec['payments'] : [], [$pay]);

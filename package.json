@@ -11,7 +11,9 @@
     "test:host": "node tests/host.e2e.js",
     "test:update": "node tests/update.e2e.js",
     "test:roles": "node tests/roles.e2e.js",
-    "build:host": "node tools/build-host.js"
+    "build:host": "node tools/build-host.js",
+    "test:audit": "node tests/audit.test.js",
+    "test:match4": "node tests/match4.test.js"
   },
   "dependencies": {
     "playwright-core": "1.63.0"

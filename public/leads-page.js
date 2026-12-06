@@ -131,7 +131,7 @@ async function renderLeads(view, params) {
   if (!App.host) return renderLeadsDoor(view);
   LD.view = view;
   const t = params && params.get('tab');
-  if (t && ['today', 'all', 'partners', 'under2b', 'health', 'report', 'settings'].includes(t)) LD.tab = t;
+  if (t && ['today', 'all', 'partners', 'inventory', 'under2b', 'health', 'report', 'settings'].includes(t)) LD.tab = t;
   if (params && params.get('id')) LD.cur = params.get('id');
   if (!LD.loaded) view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'list' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' }))));
   await ldLoad();
@@ -177,7 +177,7 @@ function ldDraw() {
   const tab = (k, label, n) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(LD.tab === k), onclick: () => { LD.tab = k; ldDraw(); } }, label, n != null ? h('small', { class: 'num' }, fa(n)) : null);
   const ro = ldRO();
   const head = h('div', { class: 'ld-head' },
-    h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, tab('today', 'امروز', due.length), tab('all', 'همهٔ لیدها', LD.data.leads.filter((l) => l.type !== 'partner').length), tab('partners', 'همکارها', partners), tab('under2b', 'زیر ۲ میلیارد'), tab('health', 'سلامت'), tab('report', 'گزارش'), h('a', { class: 'ld-tablink', role: 'tab', href: '#/settings?tab=leads' }, 'تنظیمات')),
+    h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, tab('today', 'امروز', due.length), tab('all', 'همهٔ لیدها', LD.data.leads.filter((l) => l.type !== 'partner').length), tab('partners', 'همکارها', partners), tab('inventory', 'انبار فروشنده‌ها', LD.data.leads.filter((l) => l.type === 'seller').length), tab('under2b', 'زیر ۲ میلیارد'), tab('health', 'سلامت'), tab('report', 'گزارش'), h('a', { class: 'ld-tablink', role: 'tab', href: '#/settings?tab=leads' }, 'تنظیمات')),
     h('div', { class: 'ld-tools' },
       h('label', { class: 'ld-search' }, icon('search', 'sm'), h('input', { type: 'search', placeholder: 'نام، شماره یا مدل', value: LD.q, 'aria-label': 'جستجوی لید', oninput: (e) => { LD.q = e.target.value; if (LD.tab !== 'all') LD.tab = 'all'; ldDrawBody(); } })),
       ro ? null : h('button', { class: 'btn sm', type: 'button', onclick: ldImportDialog }, icon('upload', 'sm'), 'ورود از اکسل'),
@@ -194,6 +194,7 @@ function ldDrawBody(due, wait) {
   if (!due) ({ due, wait } = L.queue(LD.data.leads, LD.plans, ldNow()));
   if (LD.tab === 'settings') return ldSettings(body);
   if (LD.tab === 'partners') return body.replaceChildren(ldPartners());
+  if (LD.tab === 'inventory') return body.replaceChildren(ldInventory());
   if (LD.tab === 'under2b') return body.replaceChildren(ldUnder2b());
   if (LD.tab === 'health') return body.replaceChildren(ldHealth());
   if (LD.tab === 'report') return body.replaceChildren(ldReport());
@@ -270,7 +271,7 @@ function ldWantBlock(l) {
   if (l.own && (l.type === 'seller' || l.type === 'trade')) {
     const o = l.own;
     rows.push(h('div', { class: 'ld-own' }, h('span', { class: 'muted' }, 'ماشین خودش: '),
-      [o.model, o.year ? `مدل ${L.fa(o.year)}` : '', o.km ? `${L.fa(Math.round(o.km / 1000))} هزار کیلومتر` : '', o.body].filter(Boolean).join(' · ') || '—'));
+      [o.model, o.year ? `مدل ${L.fa(o.year)}` : '', o.km ? `${L.fa(Math.round(o.km / 1000))} هزار کیلومتر` : '', o.body, o.price ? `${L.fa(Math.round(o.price / 1e6))} میلیون` : ''].filter(Boolean).join(' · ') || '—'));
   }
   if (l.incomplete && l.incomplete.length) rows.push(h('div', { class: 'ld-inc' }, icon('alert', 'sm'), h('span', null, h('b', null, 'نیازسنجی ناقص: '), l.incomplete.join('، '))));
   return rows;
@@ -327,6 +328,7 @@ function ldCard(l) {
     h('div', { class: 'ld-need' }, ldWantBlock(l)),
     l.request ? h('blockquote', { class: 'ld-req' }, l.request) : null,
     open ? ldMatches(l) : null,
+    typeof ldSellerCars === 'function' ? ldSellerCars(l) : null,
     h('div', { class: 'ld-facts' }, cells.map(([k, v]) => h('div', null, h('span', null, k), h('b', null, v)))),
     l.type !== 'partner' && open ? ldStepper(l, false) : null,
     l.type === 'trade' && open ? ldStepper(l, true) : null,
@@ -568,7 +570,9 @@ function ldEditForm(l) {
     h('div', { class: 'chips' }, chk('w.noChinese', w.noChinese, 'بدون چینی'), chk('w.installment', w.installment, 'قسطی')),
     l.type === 'seller' || l.type === 'trade' ? [h('h3', { class: 'd-h' }, 'ماشین خودش'),
       h('div', { class: 'ld-eg' }, f('مدل', inp('o.model', o.model)), f('سال', inp('o.year', o.year, { inputmode: 'numeric' })),
-        f('کارکرد (هزار)', inp('o.km', o.km ? Math.round(o.km / 1000) : '', { inputmode: 'numeric' })), f('وضعیت بدنه', inp('o.body', o.body)))] : null,
+        f('کارکرد (هزار)', inp('o.km', o.km ? Math.round(o.km / 1000) : '', { inputmode: 'numeric' })), f('وضعیت بدنه', inp('o.body', o.body)),
+        l.type === 'seller' ? f('قیمت درخواستی (تومان)', moneyInput({ 'data-k': 'o.price', value: o.price || '' })) : null,
+        l.type === 'seller' ? f('وضعیت ماشین', sel('o.status', o.status || 'available', [['available', 'آمادهٔ فروش'], ['reserved', 'رزرو'], ['sold', 'فروخته شد'], ['withdrawn', 'پس گرفته شد']])) : null)] : null,
     f('متن درخواست اصلی', h('textarea', { 'data-k': 'request', rows: 3, value: l.request || '' }), 'wide'),
     h('div', { class: 'ld-edit-a' },
       h('button', { class: 'btn ghost sm', type: 'button', onclick: async () => {
@@ -576,7 +580,7 @@ function ldEditForm(l) {
         delete set.urgent; delete set.nextCall; delete set.nextLabel;
         if (await ldSend(l, { set, unset: [], notes: [{ id: L.noteId(), t: ldNow(), kind: 'event', text: 'مشخصات دوباره از متن خوانده شد' }] }, 'از متن دوباره خوانده شد')) ldRefreshCard(l.id);
       } }, icon('refresh', 'sm'), 'بازخوانی از متن'),
-      h('button', { class: 'btn ghost sm ld-del', type: 'button', onclick: async () => {
+      ((l.payments || []).length || l.saleDate || l.saleAt || l.contractNo || ['sale', 'transfer', 'settled', 'deal', 'sold'].includes(l.stage)) ? null : h('button', { class: 'btn ghost sm ld-del', type: 'button', onclick: async () => {
         if (!confirm(`لید «${ldName(l)}» برای همیشه حذف شود؟`)) return;
         try { await api(`/api/leads/${l.id}`, { method: 'DELETE' }); LD.data.leads = LD.data.leads.filter((x) => x.id !== l.id); toast('لید حذف شد'); closeOverlay(); ldDraw(); } catch (e) { toast(e.message, 'err'); }
       } }, icon('trash', 'sm'), 'حذف'),
@@ -612,7 +616,8 @@ async function ldSaveEdit(l, form) {
   if (form.querySelector('[data-k="o.model"]')) {
     const km = ldNum(v('o.km'));
     const om = String(v('o.model') || '').trim();
-    set.own = { model: om, keys: ldModels(om)[0] ? ldModels(om)[0].keys : [], year: ldNum(v('o.year')) ? P.normalizeYear(ldNum(v('o.year'))) : null, km: km != null ? km * 1000 : null, body: String(v('o.body') || '').trim() };
+    set.own = { model: om, keys: ldModels(om)[0] ? ldModels(om)[0].keys : [], year: ldNum(v('o.year')) ? P.normalizeYear(ldNum(v('o.year'))) : null, km: km != null ? km * 1000 : null, body: String(v('o.body') || '').trim(),
+      ...(set.type === 'seller' ? { price: Number(String(L.en(v('o.price') || '')).replace(/[^0-9]/g, '')) || 0, status: v('o.status') || 'available' } : {}) };
   }
   // a person has looked at it: «ناقص» only for what is really still missing
   const inc = [];

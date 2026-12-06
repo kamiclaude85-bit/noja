@@ -44,9 +44,9 @@ function vsAdVisits() {
 
 // ---------- dialogs ----------
 /** Plan (or edit) a visit. The car comes from the lead's matched ads, or is typed by hand. */
-function ldVisitDialog(l, visit) {
-  const v = visit || {};
-  const m = visit ? null : ldMatchOf(l);
+function ldVisitDialog(l, visit, preset) {
+  const v = visit || preset || {};
+  const m = visit || preset ? null : ldMatchOf(l);
   const items = m && m.items ? m.items.slice(0, 12) : [];
   const title = h('input', { value: v.carTitle || '', placeholder: 'مثلاً پژو ۲۰۶ تیپ ۲ مدل ۱۳۹۷' });
   const url = h('input', { dir: 'ltr', value: v.carUrl || '', placeholder: 'لینک آگهی (اختیاری)' });
@@ -83,7 +83,7 @@ function ldVisitDialog(l, visit) {
       e.currentTarget.disabled = true;
       try {
         if (visit) await api(`/api/leads/visits/${visit.id}`, { method: 'POST', body });
-        else await api('/api/leads/visits', { method: 'POST', body: { ...body, leadId: l.id } });
+        else await api('/api/leads/visits', { method: 'POST', body: { ...body, leadId: l.id, fromMatch: preset && preset.fromMatch ? preset.fromMatch : '' } });
         close(); toast('بازدید ثبت شد.');
         await Promise.all([vsLoad(), ldLoad()]);
         if (VS.view && document.body.contains(VS.view)) vsDraw();
@@ -227,4 +227,50 @@ async function renderVisits(view) {
   await Promise.all([vsLoad(), LD.loaded ? null : ldLoad()]);
   if (VS.view !== view) return; // the page changed while waiting
   vsDraw();
+}
+
+// ---------- phase 4: seller inventory (tab «انبار فروشنده‌ها») and the matches between seller cars and paid buyers ----------
+const CAR_ST = { available: 'آمادهٔ فروش', reserved: 'رزرو', sold: 'فروخته شد', withdrawn: 'پس گرفته شد' };
+const MATCH_ST = { new: 'تازه', seen: 'دیده شد', offered: 'پیشنهاد شد', dismissed: 'رد شد' };
+const INV = { f: 'available' };
+const carStatus = (l) => (l.own && l.own.status) || 'available';
+const carTitle = (c) => [c.model, c.year ? `مدل ${fa(c.year)}` : '', c.km ? `${fa(Math.round(c.km / 1000))} هزار کیلومتر` : ''].filter(Boolean).join(' · ');
+
+/** The seller leads as cars for sale. Add and edit go through the lead form (type «فروشنده»); a seller pays nothing. */
+function ldInventory() {
+  const all = LD.data.leads.filter((l) => l.type === 'seller');
+  const count = (k) => (k === 'all' ? all.length : all.filter((l) => carStatus(l) === k).length);
+  const list = all.filter((l) => INV.f === 'all' || carStatus(l) === INV.f).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const chip = (k, t) => h('button', { type: 'button', class: `chip${INV.f === k ? ' on' : ''}`, onclick: () => { INV.f = k; ldDraw(); } }, `${t} · ${fa(count(k))}`);
+  const th = (t) => h('th', null, t);
+  return h('div', { class: 'ld-inv' },
+    h('div', { class: 'chips' }, chip('available', CAR_ST.available), chip('reserved', CAR_ST.reserved), chip('sold', CAR_ST.sold), chip('withdrawn', CAR_ST.withdrawn), chip('all', 'همه')),
+    list.length ? h('div', { class: 'tablewrap' }, h('table', { class: 'fn-tb' },
+      h('thead', null, h('tr', null, ['ماشین', 'سال', 'کارکرد', 'قیمت درخواستی', 'شهر', 'مسئول', 'وضعیت', 'ثبت'].map(th))),
+      h('tbody', null, list.map((l) => { const o = l.own || {}; return h('tr', { class: 'ld-inv-row', tabindex: 0, onclick: () => ldDrawer(l.id) },
+        h('td', null, o.model || ldName(l)), h('td', { class: 'num' }, o.year ? fa(o.year) : '—'), h('td', { class: 'num' }, o.km ? `${fa(Math.round(o.km / 1000))} هزار` : '—'),
+        h('td', { class: 'num' }, o.price ? ldFaPrice(o.price) : '—'), h('td', null, l.city || '—'), h('td', null, l.assignedToName || '—'), h('td', null, CAR_ST[carStatus(l)] || '—'), h('td', null, agoFa(l.createdAt))); })))) : h('p', { class: 'muted' }, 'ماشینی در این وضعیت نیست. «لید تازه» با نوع «فروشنده» و قیمت درخواستی بسازید.'));
+}
+
+/** On a buyer card: the seller cars that fit him (only when his work has started); on a seller card: the buyers that fit the car. */
+function ldSellerCars(l) {
+  const buyer = (l.type || 'buyer') === 'buyer';
+  if (!App.perms || !can('leads.view') || (buyer && !l.paid) || (!buyer && l.type !== 'seller') || (l.type === 'seller' && carStatus(l) !== 'available')) return null;
+  const box = h('section', { class: 'ld-mt ld-cars' }, h('h3', { class: 'd-h' }, buyer ? 'ماشین‌های آمادهٔ فروش' : 'خریداران مناسب'), h('div', { class: 'skeleton' }));
+  const draw = (rows) => {
+    if (!box.isConnected) return;
+    const show = rows.filter((m) => m.status !== 'dismissed');
+    const body = !show.length ? h('p', { class: 'muted' }, buyer ? 'فعلاً ماشین جوری در انبار نیست.' : 'خریدار جوری پیدا نشد.') : h('div', { class: 'ld-rows' }, show.map((m) => {
+      const set = async (status) => { try { draw((await api(`/api/seller-matches/${m.buyerId}/${m.sellerId}`, { method: 'POST', body: { status } })).matches); } catch (e) { toast(e.message, 'err'); } };
+      return h('div', { class: 'ld-row card' },
+        h('span', { class: 'ld-row-m' }, h('b', null, buyer ? carTitle(m.car) : m.buyerName), h('span', { class: 'muted' }, `${ldFaPrice(m.car.price)}${m.car.city ? ` · ${m.car.city}` : ''}${buyer ? '' : ` · ${m.car.model}`} · امتیاز ${fa(m.score)}${m.reopened ? ' · قیمت کم شد' : ''} · ${MATCH_ST[m.status]}`)),
+        ldRO() ? null : h('span', { class: 'ld-acts' },
+          buyer ? h('button', { class: 'btn sm', type: 'button', onclick: () => ldVisitDialog(l, null, { carTitle: carTitle(m.car), price: m.car.price, place: m.car.city, fromMatch: m.sellerId }) }, 'برنامه‌ریزی بازدید') : null,
+          m.status === 'offered' ? null : h('button', { class: 'btn ghost sm', type: 'button', onclick: () => set('offered') }, 'پیشنهاد شد'),
+          h('button', { class: 'btn ghost sm', type: 'button', onclick: () => set('dismissed') }, 'رد')));
+    }));
+    box.lastChild.replaceWith(body);
+  };
+  api(`/api/seller-matches?${buyer ? 'buyer' : 'seller'}=${encodeURIComponent(l.id)}`).then((r) => draw(r.matches)).catch(() => { if (box.isConnected) box.lastChild.replaceWith(h('p', { class: 'muted' }, 'خوانده نشد.')); });
+  return box;
 }

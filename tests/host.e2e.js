@@ -636,6 +636,12 @@ async function main() {
       const made = await api('/api/leads', { method: 'POST', body: { set: { name: 'دستی', phone: '09990002222', type: 'seller' } } });
       assert.equal(made.lead.source, 'دستی');
       await api(`/api/leads/${made.lead.id}`, { method: 'DELETE' });
+      // a lead with a payment is never hard-deleted (it would change closed months); a plain one still is
+      const paid = await api('/api/leads', { method: 'POST', body: { set: { name: 'پرداخت‌دار', phone: '09990009991', type: 'buyer' } } });
+      await api(`/api/leads/${paid.lead.id}/pay`, { method: 'POST', body: { kind: 'prepay', amount: 1000000, method: 'cash', date: '1405/09/16' } });
+      const refused = await fetch(`${BASE}api/leads/${paid.lead.id}`, { method: 'DELETE', headers: { cookie } });
+      assert.equal(refused.status, 409, 'paid lead: delete refused');
+      assert.ok((await api('/api/leads')).leads.some((l) => l.id === paid.lead.id), 'the paid lead is still there');
 
       // the sample export, twice: the second time adds nothing
       const xrows = Xx.rowsToObjects(await Xx.readXlsx(fs.readFileSync(path.join(__dirname, 'fixtures', 'contacts_report.sample.xlsx'))));
@@ -647,7 +653,7 @@ async function main() {
       const imp2 = await api('/api/leads/import', { method: 'POST', body });
       assert.deepEqual([imp2.created, imp2.merged, imp2.same], [0, 0, 70], 'the same file again adds nothing');
       all = (await api('/api/leads')).leads;
-      assert.equal(all.length, 68);
+      assert.equal(all.length, 69); // 68 + the paid lead that cannot be deleted
       const first = all.find((l) => (l.extIds || []).includes(`id:${xrows[0].id}`));
       assert.equal(first.createdAt, Xx.excelTime(xrows[0].created_at), 'created_at of the file is the time of the lead');
       assert.equal(first.imported, true, 'imported: no «۴ ساعت بی‌تماس» alert of its own');

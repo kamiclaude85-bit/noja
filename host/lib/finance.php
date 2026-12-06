@@ -35,16 +35,34 @@ const FIN_LEDGER_CATS = ['تبلیغات', 'اجاره', 'حقوق و دستمز
 // ---------- dates ----------
 function fin_digits($s): string
 {
+    if (!is_scalar($s)) return '';
     return strtr((string) $s, ['۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4', '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9',
         '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4', '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9']);
 }
 
 /** 'YYYY/MM/DD' (Latin digits) from a Jalali date typed in any digits, or ''. */
+/** Days in a Jalali month (Esfand has 30 in a leap year). */
+function fin_month_len(int $y, int $m): int
+{
+    if ($m < 7) return 31;
+    if ($m < 12) return 30;
+    return jalali_days($y + 1, 1, 1) - jalali_days($y, 1, 1) === 366 ? 30 : 29;
+}
+
+/** A money amount written with digits only (any digits; thousands separators allowed): int, or null for anything else (decimals, letters, an array, over 15 digits). '' = 0. */
+function fin_amount($v): ?int
+{
+    if (!is_string($v) && !is_int($v)) return null;
+    $s = (string) preg_replace('~[\s,،٬]~u', '', fin_digits((string) $v));
+    if ($s === '') return 0;
+    return preg_match('~^\d{1,15}$~', $s) ? (int) $s : null;
+}
+
 function fin_date($s): string
 {
     if (!preg_match('~^\s*(1[34]\d\d)[/\-.](\d{1,2})[/\-.](\d{1,2})\s*$~', fin_digits($s), $m)) return '';
     $mo = (int) $m[2]; $d = (int) $m[3];
-    if ($mo < 1 || $mo > 12 || $d < 1 || $d > 31) return '';
+    if ($mo < 1 || $mo > 12 || $d < 1 || $d > fin_month_len((int) $m[1], $mo)) return '';
     return sprintf('%04d/%02d/%02d', (int) $m[1], $mo, $d);
 }
 
@@ -504,7 +522,10 @@ function fin_ledger_clean(array $b, array $base): array
 {
     $r = $base;
     foreach (['type', 'fundId', 'toFundId', 'userId', 'partner', 'paidBy', 'cat', 'desc'] as $k) if (array_key_exists($k, $b)) $r[$k] = mb_substr(trim((string) $b[$k]), 0, $k === 'desc' ? 300 : 60);
-    if (array_key_exists('amount', $b)) $r['amount'] = (int) fin_digits((string) $b['amount']);
+    if (array_key_exists('amount', $b)) {
+        $r['amount'] = fin_amount($b['amount']);
+        if ($r['amount'] === null) throw new CrmError('مبلغ را فقط با رقم بنویسید (بدون اعشار و حرف).');
+    }
     if (array_key_exists('date', $b)) $r['date'] = fin_date($b['date']);
     if (!in_array($r['type'] ?? '', FIN_LEDGER_TYPES, true)) throw new CrmError('نوع ردیف را انتخاب کنید.');
     if ((int) ($r['amount'] ?? 0) <= 0) throw new CrmError('مبلغ را فقط با رقم بنویسید و بیشتر از صفر باشد.');
@@ -552,15 +573,20 @@ function fin_trade_set(string $id, array $b): array
 {
     $now = now_ms();
     [, $saved] = lead_mutate($id, function (&$rec) use ($b, $now) {
-        if (array_key_exists('finalPrice', $b)) $rec['finalPrice'] = max(0, (int) fin_digits((string) $b['finalPrice']));
-        if (array_key_exists('reducedAmount', $b)) $rec['reducedAmount'] = max(0, (int) fin_digits((string) $b['reducedAmount']));
+        if (($rec['type'] ?? '') === 'seller') return 'برای فروشنده پرداخت و معامله ثبت نمی‌شود.';
+        foreach (['finalPrice', 'reducedAmount'] as $mk) if (array_key_exists($mk, $b)) {
+            $v = fin_amount($b[$mk]);
+            if ($v === null) return 'مبلغ را فقط با رقم بنویسید (بدون اعشار و حرف).';
+            $rec[$mk] = $v;
+        }
         if (array_key_exists('saleDate', $b)) { $d = fin_date($b['saleDate']); if ($d === '' && trim((string) $b['saleDate']) !== '') return 'تاریخ مبایعه‌نامه را به شکل ۱۴۰۵/۰۹/۱۶ بنویسید.'; $rec['saleDate'] = $d; }
         if (empty($rec['saleDate']) && !empty($rec['finalPrice'])) $rec['saleDate'] = jalali_date($now); // the sale date defaults to today
         if (array_key_exists('directCosts', $b)) {
             $list = [];
             foreach (array_slice(is_array($b['directCosts']) ? $b['directCosts'] : [], 0, 30) as $c) {
                 if (!is_array($c)) continue;
-                $amt = (int) fin_digits((string) ($c['amount'] ?? 0));
+                $amt = fin_amount($c['amount'] ?? 0);
+                if ($amt === null) return 'مبلغ هزینه را فقط با رقم بنویسید.';
                 if ($amt <= 0) continue;
                 $list[] = ['title' => mb_substr(trim((string) ($c['title'] ?? '')), 0, 80), 'amount' => $amt, 'date' => fin_date($c['date'] ?? '') ?: jalali_date($now)];
             }
@@ -592,6 +618,7 @@ function fin_settle(string $id, bool $manual): array
 {
     $now = now_ms();
     [, $saved] = lead_mutate($id, function (&$rec) use ($manual, $now) {
+        if (($rec['type'] ?? '') === 'seller') return 'برای فروشنده پرداخت و معامله ثبت نمی‌شود.';
         if (!fin_is_deal($rec)) return 'اول قیمت نهایی و مبایعه‌نامه را در بخش «معامله» ثبت کنید.';
         $r = fin_receivable_of($rec);
         if ($r && $r['remaining'] > 0 && !$manual) return 'هنوز ' . fa_num($r['remaining']) . ' تومان طلب مانده؛ برای بستن، «تسویهٔ دستی» را تأیید کنید.';
@@ -789,8 +816,11 @@ function finance_route(string $path, string $method): void
     }
     if ($path === '/finance/ledger' && $method === 'POST') {
         $r = fin_ledger_clean(body_json(10000), ['id' => rand_id(4), 'at' => now_ms(), 'by' => lead_actor_name()]);
-        fin_ledger_save($r, true);
-        act_log('ledger_add', $r['type'], fa_num($r['amount']) . ' — ' . $r['date'] . ($r['desc'] !== '' ? ' — ' . $r['desc'] : ''));
+        // the same row sent twice within ~15 s (a double click, a retry) has the same id: the second insert is refused
+        $fp = $r; unset($fp['id'], $fp['at'], $fp['by']);
+        $r['id'] = substr(md5(jenc($fp) . '|' . intdiv(now_ms(), 15000)), 0, 8);
+        try { fin_ledger_save($r, true); } catch (Throwable $e) { json_out(409, ['error' => 'همین ردیف چند لحظه پیش ثبت شد (ثبت دوباره نشد).']); }
+        act_log('ledger_add', $r['type'], fa_num($r['amount']) . ' — ' . $r['date'] . (($r['desc'] ?? '') !== '' ? ' — ' . $r['desc'] : ''));
         json_out(200, ['row' => $r]);
     }
     if (preg_match('#^/finance/ledger/([a-f0-9]{8})$#', $path, $m)) {

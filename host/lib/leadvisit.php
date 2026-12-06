@@ -60,6 +60,7 @@ function visit_clean(array $b, array $base): array
     $url = $s('carUrl', 300);
     $v['carUrl'] = preg_match('#^https?://#i', $url) ? $url : '';
     $v['place'] = $s('place', 200);
+    $v['fromMatch'] = $s('fromMatch', 40); // the seller car this visit came from (phase 4)
     $v['note'] = $s('note', 500);
     $v['expertId'] = $s('expertId', 40);
     if (array_key_exists('price', $b)) $v['price'] = max(0, (int) en_digits((string) $b['price']));
@@ -145,7 +146,7 @@ function visits_tick(int $now): void
     try {
         foreach (leads_all() as $l) {
             $dl = (int) ($l['decisionDeadline'] ?? 0);
-            if ($dl <= 0 || $dl > $now || !empty($l['decisionNoted']) || in_array($l['stage'] ?? 'new', LEAD_CLOSED_STAGES, true)) continue;
+            if ($dl <= 0 || $dl > $now || (int) ($l['decisionNoted'] ?? 0) >= $dl || in_array($l['stage'] ?? 'new', LEAD_CLOSED_STAGES, true)) continue;
             notify_send('decision-' . $l['id'] . '-' . $dl, '⏰ مهلت ۴۸ ساعتهٔ تصمیم خریدار گذشت: «' . (($l['name'] ?? '') ?: ($l['phone'] ?? '')) . '»' . (!empty($l['assignedToName']) ? ' (کارشناس: ' . $l['assignedToName'] . ')' : ''), true);
             lead_mutate((string) $l['id'], function (&$rec) use ($now) { $rec['decisionNoted'] = $now; return null; });
         }

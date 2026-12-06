@@ -17,6 +17,7 @@ require __DIR__ . '/lib/leadpay.php';
 require __DIR__ . '/lib/jalali.php';
 require __DIR__ . '/lib/leadvisit.php';
 require __DIR__ . '/lib/finance.php';
+require __DIR__ . '/lib/sellmatch.php';
 
 radyab_config();
 $sent = notify_tick(true);

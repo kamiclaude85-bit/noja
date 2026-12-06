@@ -120,8 +120,9 @@
    * Only a top: [max − tol, max + tol]; a bottom and a top: [min − tol, max + tol]. No top: { lo: min, hi: null }.
    */
   function priceBand(w) {
-    const max = Number(w && w.priceMax) || 0;
-    const min = Number(w && w.priceMin) || 0;
+    let max = Math.max(Number(w && w.priceMax) || 0, 0); // a negative budget is no budget
+    let min = Math.max(Number(w && w.priceMin) || 0, 0);
+    if (max && min > max) [min, max] = [max, min]; // typed the other way round
     if (!max) return { lo: min, hi: null, tol: 0 };
     const tol = Math.min(Math.max(0.02 * max, 10e6), 100e6);
     return { lo: Math.max((min || max) - tol, 0), hi: max + tol, tol };
