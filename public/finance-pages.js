@@ -8,7 +8,7 @@
 const FN = { users: null, funds: null, partners: null, cats: null, today: '', recv: null };
 const fnT = (n) => `${fa(Math.round(Number(n) || 0))} تومان`;
 const fnN = (n) => fa(Math.round(Number(n) || 0));
-const FN_TYPES = { expense: 'هزینهٔ سربار', draw: 'برداشت شریک', contribution: 'آوردهٔ شریک', transfer: 'انتقال بین صندوق‌ها', expert_payout: 'پرداخت به کارشناس' };
+const FN_TYPES = { expense: 'هزینهٔ سربار', draw: 'برداشت شریک', contribution: 'آوردهٔ شریک', transfer: 'انتقال بین صندوق‌ها', expert_payout: 'پرداخت به کارشناس', source_payout: 'پرداخت به منبع' };
 const FN_KIND = { deal: 'معامله', lost: 'منصرف (پیش‌پرداخت ماند)' };
 const fnMonthFa = (m) => { const [y, mo] = String(m || '').split('/').map(Number); return y ? `${L.MN[mo - 1]} ${faDigits(y)}` : ''; };
 const fnCan = (p) => !!App.host && (!App.perms || can(p));
@@ -17,7 +17,7 @@ const fnCan = (p) => !!App.host && (!App.perms || can(p));
 async function fnLists(force) {
   if (FN.users && !force) return;
   const r = await api('/api/finance/ledger');
-  Object.assign(FN, { users: r.users, funds: r.funds, partners: r.partners, cats: r.cats, today: r.today, rows: r.rows, myPartner: r.myPartner || '' });
+  Object.assign(FN, { users: r.users, funds: r.funds, partners: r.partners, cats: r.cats, sources: r.sources || [], today: r.today, rows: r.rows, myPartner: r.myPartner || '' });
 }
 
 function fnMonthPicker(months, cur, go) {
@@ -87,6 +87,7 @@ function fnLedgerDialog(row, preset, done) {
   const fundOpts = (sel) => FN.funds.map((x) => h('option', { value: x.id, selected: x.id === sel || null }, x.name + (x.retiredFrom ? ' (غیرفعال)' : '')));
   const fund = h('select', null, fundOpts(r.fundId));
   const toFund = h('select', null, fundOpts(r.toFundId));
+  const src = h('select', null, (FN.sources || []).map((x) => h('option', { value: x.id, selected: x.id === r.sourceId || null }, x.name + (x.active ? '' : ' (غیرفعال)'))));
   const user = h('select', null, FN.users.map((u) => h('option', { value: u.id, selected: u.id === r.userId || null }, u.name)));
   const partner = h('select', null, FN.partners.map((p) => h('option', { value: p, selected: p === r.partner || null }, p)));
   const paidSel = row ? (r.paidBy || '') : (FN.myPartner || '');
@@ -98,10 +99,11 @@ function fnLedgerDialog(row, preset, done) {
   cat.addEventListener('change', catFund);
   if (!row && !(preset && preset.fundId)) catFund();
   const desc = h('input', { value: r.desc || '', placeholder: 'شرح' });
-  const rows = { fund: f('از صندوق', fund), toFund: f('به صندوق', toFund), user: f('کارشناس', user), partner: f('شریک', partner), paidBy: f('پرداخت‌کننده', paidBy), cat: f('دسته', cat) };
+  const rows = { fund: f('از صندوق', fund), toFund: f('به صندوق', toFund), user: f('کارشناس', user), src: f('منبع', src), partner: f('شریک', partner), paidBy: f('پرداخت‌کننده', paidBy), cat: f('دسته', cat) };
   const sync = () => {
     const t = type.value;
-    rows.fund.hidden = t === 'expert_payout';
+    rows.fund.hidden = t === 'expert_payout' || t === 'source_payout';
+    rows.src.hidden = t !== 'source_payout';
     rows.fund.querySelector('span').textContent = t === 'contribution' ? 'به صندوق' : 'از صندوق';
     rows.toFund.hidden = t !== 'transfer';
     rows.user.hidden = t !== 'expert_payout';
@@ -112,7 +114,7 @@ function fnLedgerDialog(row, preset, done) {
   type.addEventListener('change', sync); sync();
   const err = h('p', { class: 'form-error', role: 'alert' });
   openDialog(row ? 'ویرایش ردیف دفتر' : 'ردیف تازهٔ دفتر', h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
-    f('نوع', type), rows.fund, rows.toFund, rows.user, rows.partner, rows.paidBy, f('مبلغ (تومان)', amount), f('تاریخ', date.el), rows.cat, f('شرح', desc), err), (close) => [
+    f('نوع', type), rows.fund, rows.toFund, rows.user, rows.src, rows.partner, rows.paidBy, f('مبلغ (تومان)', amount), f('تاریخ', date.el), rows.cat, f('شرح', desc), err), (close) => [
     h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
     h('button', { class: 'btn primary', type: 'button', onclick: async (e) => {
       err.textContent = '';
@@ -120,7 +122,8 @@ function fnLedgerDialog(row, preset, done) {
       // only the fields that are visible for this type go out
       const t = type.value;
       const body = { type: t, amount: moneyDigits(amount.value), date: date.input.value, desc: desc.value };
-      if (t !== 'expert_payout') body.fundId = fund.value;
+      if (t !== 'expert_payout' && t !== 'source_payout') body.fundId = fund.value;
+      if (t === 'source_payout') body.sourceId = src.value;
       if (t === 'transfer') body.toFundId = toFund.value;
       if (t === 'expert_payout') body.userId = user.value;
       if (t === 'draw' || t === 'contribution') body.partner = partner.value;
@@ -144,6 +147,7 @@ async function renderLedger(view, params) {
   const rows = FN.rows.filter((r) => !month || r.date.startsWith(month)).slice().reverse();
   const fundName = (id) => (FN.funds.find((x) => x.id === id) || {}).name || '';
   const userName = (id) => (FN.users.find((x) => x.id === id) || {}).name || '';
+  const sourceName = (id) => ((FN.sources || []).find((x) => x.id === id) || {}).name || '';
   const edit = fnCan('finance.edit');
   const reload = () => renderLedger(view, params);
   view.replaceChildren(h('div', { class: 'page fn-page' },
@@ -154,7 +158,7 @@ async function renderLedger(view, params) {
     rows.length ? h('section', { class: 'card' }, h('ul', { class: 'fn-list' }, rows.map((r) => h('li', { class: 'fn-row' },
       h('div', { class: 'fn-main' },
         h('b', null, FN_TYPES[r.type] || r.type, r.cat ? ldChip(r.cat, '') : null),
-        h('small', { class: 'muted' }, [faDigits(r.date), r.type === 'transfer' ? `${fundName(r.fundId)} ← ${fundName(r.toFundId)}` : r.type === 'expert_payout' ? userName(r.userId) : fundName(r.fundId), r.type === 'draw' || r.type === 'contribution' ? r.partner : '', r.type === 'expense' && r.paidBy ? `پرداخت: ${r.paidBy}` : '', r.desc, r.by ? `ثبت: ${r.by}` : ''].filter(Boolean).join(' · '))),
+        h('small', { class: 'muted' }, [faDigits(r.date), r.type === 'transfer' ? `${fundName(r.fundId)} ← ${fundName(r.toFundId)}` : r.type === 'expert_payout' ? userName(r.userId) : r.type === 'source_payout' ? sourceName(r.sourceId) : fundName(r.fundId), r.type === 'draw' || r.type === 'contribution' ? r.partner : '', r.type === 'expense' && r.paidBy ? `پرداخت: ${r.paidBy}` : '', r.desc, r.by ? `ثبت: ${r.by}` : ''].filter(Boolean).join(' · '))),
       h('div', { class: 'fn-nums' }, h('b', { class: r.type === 'contribution' ? 'good' : '' }, fnT(r.amount)),
         edit ? h('span', { class: 'fn-act' },
           h('button', { class: 'btn ghost sm', type: 'button', onclick: () => fnLedgerDialog(r, null, reload) }, 'ویرایش'),
@@ -197,7 +201,7 @@ async function renderFinanceReport(view, params) {
     pageHead(`گزارش ماهانه — ${fnMonthFa(r.month)}`, 'بر پایهٔ پول رسیده (نقدی): درآمد، سهم کارشناس و سود هر معامله در ماهی می‌نشیند که پولش رسیده. حساب‌ها از ۱۴۰۵/۰۹/۰۱.',
       [fnMonthPicker(r.months, r.month, go), h('button', { class: 'btn fn-noprint', type: 'button', onclick: () => { document.body.classList.add('fn-printing'); window.addEventListener('afterprint', () => document.body.classList.remove('fn-printing'), { once: true }); window.print(); } }, icon('download', 'sm'), 'چاپ')]),
     h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'خلاصه')),
-      h('div', { class: 'fn-kpis' }, fnKpi('درآمد', s.income), fnKpi('هزینهٔ مستقیم', s.directCosts), fnKpi('سهم کارشناس‌ها', s.expertShares), fnKpi('هزینهٔ سربار', s.overhead), fnKpi('سود خالص', s.netProfit, s.netProfit < 0 ? 'bad' : 'good'))),
+      h('div', { class: 'fn-kpis' }, fnKpi('درآمد', s.income), fnKpi('هزینهٔ مستقیم', s.directCosts), fnKpi('سهم کارشناس‌ها', s.expertShares), s.sourceShares || r.sources.length ? fnKpi('سهم منبع‌ها', s.sourceShares) : null, fnKpi('هزینهٔ سربار', s.overhead), fnKpi('سود خالص', s.netProfit, s.netProfit < 0 ? 'bad' : 'good'))),
     h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'پیش‌پرداخت‌های امانی'), h('small', { class: 'muted' }, `${fa(r.held.count)} لید`)),
       h('p', { class: 'muted' }, 'پیش‌پرداختی که تا پایان این ماه هنوز نتیجه‌اش معلوم نیست (نه مبایعه‌نامه، نه منصرف). درآمد نیست و در صندوق‌ها هم نیست؛ در ماهی که لید به مبایعه‌نامه برسد یا منصرف شود، درآمد می‌شود.'),
       h('div', { class: 'fn-kpis' }, fnKpi('جمع امانی در پایان ماه', r.held.total)),
@@ -210,10 +214,14 @@ async function renderFinanceReport(view, params) {
       h('div', { class: 'fn-kpis' }, fnKpi('جمع طلب (امروز)', r.receivables.total), h('div', { class: `fn-kpi${r.receivables.late ? ' bad' : ''}` }, h('span', null, 'عقب‌افتاده'), h('b', { class: 'num' }, fa(r.receivables.late))))),
     h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'کارشناس‌ها')),
       table(['کارشناس', 'سهم این ماه', 'پرداخت این ماه', 'ماندهٔ کل'], r.experts.map((x) => h('tr', null, h('td', null, x.name), h('td', { class: 'num' }, fnN(x.earned)), h('td', { class: 'num' }, fnN(x.paid)), h('td', { class: 'num' }, fnN(x.balance)))))),
+    r.sources.length ? h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'منبع‌های لید')),
+      h('p', { class: 'muted' }, 'سهم منبع = درصد منبع × درآمد خدمات غیر از کارنامه، با همان زمان‌بندی سهم کارشناس؛ از سود کم می‌شود. «پرداخت» با ردیف «پرداخت به منبع» در دفتر ثبت می‌شود.'),
+      table(['منبع', 'سهم این ماه', 'پرداخت این ماه', 'ماندهٔ کل', ''], r.sources.map((x) => h('tr', null, h('td', null, x.name, x.deals.length ? h('small', { class: 'muted' }, ` · ${fa(x.deals.length)} معامله`) : null), h('td', { class: 'num' }, fnN(x.earned)), h('td', { class: 'num' }, fnN(x.paid)), h('td', { class: 'num' }, fnN(x.balance)),
+        h('td', { class: 'fn-noprint' }, fnCan('finance.edit') ? h('button', { class: 'btn sm', type: 'button', onclick: async () => { try { await fnLists(true); } catch (e) { toast(e.message, 'err'); return; } fnLedgerDialog(null, { type: 'source_payout', sourceId: x.sourceId, amount: Math.max(0, x.balance) }, () => renderFinanceReport(view, params)); } }, 'ثبت پرداخت') : null))))) : null,
     h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'شریک‌ها')), h('p', { class: 'muted' }, 'آورده و برداشت از ابتدا تا پایان این ماه؛ «طلب شریک» = آورده − برداشت. بازپرداخت خودکار نیست.'),
       table(['شریک', 'آورده', 'برداشت', 'طلب شریک'], r.partners.map((p) => h('tr', null, h('td', null, p.partner), h('td', { class: 'num' }, fnN(p.contributions)), h('td', { class: 'num' }, fnN(p.draws)), h('td', { class: 'num' }, fnN(p.owed)))))),
     h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'معامله‌های این ماه')),
-      table(['لید', 'نوع', 'پول رسیده', 'سهم کارشناس', 'هزینهٔ مستقیم', 'سود'], r.deals.map((d) => h('tr', null, h('td', null, d.leadName), h('td', null, FN_KIND[d.kind] || d.kind), h('td', { class: 'num' }, fnN(d.income)), h('td', { class: 'num' }, fnN(d.expert)), h('td', { class: 'num' }, fnN(d.cost)), h('td', { class: 'num' }, fnN(d.profit))))))));
+      table(['لید', 'نوع', 'پول رسیده', 'سهم کارشناس', 'سهم منبع', 'هزینهٔ مستقیم', 'سود'], r.deals.map((d) => h('tr', null, h('td', null, d.leadName), h('td', null, FN_KIND[d.kind] || d.kind), h('td', { class: 'num' }, fnN(d.income)), h('td', { class: 'num' }, fnN(d.expert)), h('td', { class: 'num' }, fnN(d.source)), h('td', { class: 'num' }, fnN(d.cost)), h('td', { class: 'num' }, fnN(d.profit))))))));
 }
 
 // ---------- settings: funds and the experts' pcts ----------
@@ -256,6 +264,32 @@ async function drawFunds(box) {
     h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'درصد کارشناس‌ها')),
       h('p', { class: 'muted' }, 'سهم کارشناس = این درصد × درآمد خدمات غیر از کارنامه (K1). درصد از همین ماه حساب می‌شود؛ معامله با درصد ماه مبایعه‌نامه‌اش حساب می‌شود.'),
       expRows));
+}
+
+// ---------- settings: the external lead sources (name, phone, pct from a month, active) ----------
+async function drawSources(box) {
+  if (!box) return;
+  box.replaceChildren(h('div', { class: 'skeleton' }));
+  let st;
+  try { st = await api('/api/finance/sources'); } catch (e) { if (box.isConnected) box.replaceChildren(h('div', { class: 'empty' }, e.message)); return; }
+  if (!box.isConnected) return;
+  const list = st.sources.map((x) => ({ ...x }));
+  const rows = h('div', { class: 'ld-svc' });
+  const draw = () => rows.replaceChildren(...list.map((x, i) => h('div', { class: 'crm-row price-row' },
+    h('input', { value: x.name, placeholder: 'نام منبع', 'aria-label': 'نام', oninput: (e) => { x.name = e.target.value; } }),
+    h('input', { value: x.phone || '', dir: 'ltr', inputmode: 'tel', placeholder: 'شماره (اختیاری)', style: 'width:130px', 'aria-label': 'شماره', oninput: (e) => { x.phone = e.target.value; } }),
+    h('input', { value: x.pct, dir: 'ltr', inputmode: 'decimal', style: 'width:70px', 'aria-label': 'درصد', oninput: (e) => { x.pct = e.target.value; } }), h('span', null, '٪'),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: x.active || null, onchange: (e) => { x.active = e.target.checked; } }), 'فعال'),
+    x.id ? (x.hist && x.hist.length > 1 ? h('small', { class: 'muted' }, x.hist.map((z) => `${fnMonthFa(z.from)}: ${fa(z.pct)}٪`).join(' · ')) : null) : h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'حذف', onclick: () => { list.splice(i, 1); draw(); } }, icon('x', 'sm')))));
+  draw();
+  box.replaceChildren(h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'منبع‌های لید (سهم درصدی)')),
+    h('p', { class: 'muted' }, `هر لید می‌تواند یک منبع بیرونی داشته باشد. در هر معاملهٔ آن لید، منبع «درصد × درآمد خدمات غیر از کارنامه» می‌گیرد (همان زمان‌بندی و قاعدهٔ سهم کارشناس) و از سود کم می‌شود. درصد پیش‌فرض ۰ است. تغییر درصد از همین ماه (${fnMonthFa(st.month)}) حساب می‌شود و ماه‌های گذشته عوض نمی‌شوند. پرداخت به منبع را در «دفتر» با نوع «پرداخت به منبع» ثبت کنید.`),
+    rows,
+    h('div', { class: 'card-actions' },
+      h('button', { class: 'btn sm', type: 'button', onclick: () => { list.push({ name: '', phone: '', pct: 0, active: true }); draw(); } }, icon('plus', 'sm'), 'منبع تازه'),
+      h('button', { class: 'btn primary sm', type: 'button', onclick: async () => {
+        try { await api('/api/finance/sources', { method: 'POST', body: { sources: list.map((x) => ({ id: x.id, name: x.name, phone: x.phone, pct: L.en(String(x.pct)), active: x.active })) } }); toast('ذخیره شد.'); drawSources(box); } catch (e) { toast(e.message, 'err'); }
+      } }, 'ذخیره'))));
 }
 
 // ---------- the «معامله» part of the lead drawer ----------

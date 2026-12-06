@@ -29,7 +29,7 @@ if (!defined('RADYAB')) { http_response_code(403); exit('Forbidden'); }
 const FIN_START = '1405/09';
 const FIN_DEAL_STAGES = ['sale', 'transfer', 'settled'];
 const FIN_LATE_DAYS = 3;
-const FIN_LEDGER_TYPES = ['expense', 'draw', 'contribution', 'transfer', 'expert_payout'];
+const FIN_LEDGER_TYPES = ['expense', 'draw', 'contribution', 'transfer', 'expert_payout', 'source_payout'];
 const FIN_LEDGER_CATS = ['تبلیغات', 'اجاره', 'حقوق و دستمزد', 'پیامک و نرم‌افزار', 'رفت‌وآمد', 'کارشناسی', 'سایر'];
 
 // ---------- dates ----------
@@ -224,30 +224,37 @@ function fin_expert_rates(array $lead, string $month, callable $pctOf): array
  * A buyer deal (sale or later, with a final price), or a lost lead with kept money; anything else has none yet.
  * Amounts are whole toman: each running total is rounded, so the months add up exactly to the deal.
  */
-function fin_deal(array $lead, array $items, callable $pctOf): array
+function fin_deal(array $lead, array $items, callable $pctOf, ?callable $srcPctOf = null): array
 {
     $cash = fin_cash($lead);
     $costs = fin_direct_costs($lead);
-    $kind = null; $income = 0; $base = 0; $rates = [];
+    $kind = null; $income = 0; $base = 0; $rates = []; $srcRate = 0.0; $srcId = '';
     if (fin_is_deal($lead)) {
         $b = fin_billed($lead, $items);
         $kind = 'deal'; $income = $b['billed']; $base = $b['base'];
         $rates = fin_expert_rates($lead, fin_sale_month($lead), $pctOf);
+        // phase 5: the external source of the lead gets its pct (of the sale month) of the same base as the expert (pass-through left out)
+        $srcId = (string) ($lead['leadSource'] ?? '');
+        if ($srcPctOf && $srcId !== '') $srcRate = max(0.0, (float) $srcPctOf($srcId, fin_sale_month($lead))) / 100;
     } elseif (($lead['stage'] ?? '') === 'lost') {
         $kept = array_sum(array_column($cash, 'amount'));
         if ($kept > 0) { $kind = 'lost'; $income = $kept; }
     }
-    $sum = ['kind' => $kind, 'income' => $income, 'expert' => 0, 'cost' => $costs, 'profit' => 0, 'events' => []];
+    $sum = ['kind' => $kind, 'income' => $income, 'expert' => 0, 'source' => 0, 'sourceId' => '', 'cost' => $costs, 'profit' => 0, 'events' => []];
     if ($kind === null || $income <= 0) return $sum;
     $expertTotal = $base * array_sum($rates);
-    $profitTotal = $income - $expertTotal - $costs;
+    $srcTotal = $base * $srcRate;
+    $profitTotal = $income - $expertTotal - $srcTotal - $costs;
     $sum['expert'] = (int) round($expertTotal);
-    $sum['profit'] = (int) round($income - $sum['expert'] - $costs);
+    $sum['source'] = (int) round($srcTotal);
+    $sum['sourceId'] = $srcTotal > 0 ? $srcId : '';
+    $sum['profit'] = (int) round($income - $sum['expert'] - $sum['source'] - $costs);
     $inc = function (float $x) use ($income) { return min(max($x, 0), $income); };
     $exp = function (float $x) use ($income, $expertTotal) { return $expertTotal * $x / $income; };
-    $prof = function (float $x) use ($income, $expertTotal, $costs, $profitTotal) {
+    $src = function (float $x) use ($income, $srcTotal) { return $srcTotal * $x / $income; };
+    $prof = function (float $x) use ($income, $expertTotal, $srcTotal, $costs, $profitTotal) {
         if ($profitTotal < 0) return $x >= $income ? $profitTotal : 0.0; // a loss: in the month the deal is fully paid
-        return min(max($x - $expertTotal * $x / $income - $costs, 0), $profitTotal);
+        return min(max($x - $expertTotal * $x / $income - $srcTotal * $x / $income - $costs, 0), $profitTotal);
     };
     // money before the outcome is recognised on the outcome day, in the order it came
     $at = fin_outcome_date($lead);
@@ -261,10 +268,11 @@ function fin_deal(array $lead, array $items, callable $pctOf): array
         $i = (int) round($after) - (int) round($before);
         $e = (int) round($exp($after)) - (int) round($exp($before));
         $p = (int) round($prof($after)) - (int) round($prof($before));
-        if ($i === 0 && $e === 0 && $p === 0) continue;
+        $s = (int) round($src($after)) - (int) round($src($before));
+        if ($i === 0 && $e === 0 && $p === 0 && $s === 0) continue;
         $ex = [];
         if ($e !== 0 && $rates) { $parts = fin_split($e, array_map(function ($r) { return $r * 1e6; }, $rates)); foreach ($parts as $u => $v) if ($v !== 0) $ex[$u] = $v; }
-        $sum['events'][] = ['month' => $c['month'], 'date' => $c['date'], 'income' => $i, 'expert' => $e, 'cost' => $i - $e - $p, 'profit' => $p, 'experts' => $ex];
+        $sum['events'][] = ['month' => $c['month'], 'date' => $c['date'], 'income' => $i, 'expert' => $e, 'source' => $s, 'cost' => $i - $e - $s - $p, 'profit' => $p, 'experts' => $ex, 'sources' => $s !== 0 ? [$srcId => $s] : []];
     }
     // nothing before the start date is computed
     $sum['events'] = array_values(array_filter($sum['events'], function ($ev) { return $ev['month'] >= FIN_START; }));
@@ -352,7 +360,7 @@ function fin_report_data(array $data, string $month): array
     $funds = $data['funds']; $items = $data['items']; $ledger = $data['ledger']; $users = $data['users'] ?? [];
     $deals = []; $events = [];
     foreach ($data['leads'] as $l) {
-        $d = fin_deal($l, $items, $data['pctOf']);
+        $d = fin_deal($l, $items, $data['pctOf'], $data['srcPctOf'] ?? null);
         if ($d['kind'] === null) continue;
         foreach ($d['events'] as $ev) $events[] = $ev + ['leadId' => (string) $l['id'], 'leadName' => (string) (($l['name'] ?? '') ?: 'لید'), 'kind' => $d['kind']];
         $deals[(string) $l['id']] = $d;
@@ -380,8 +388,8 @@ function fin_report_data(array $data, string $month): array
 
     // summary
     $mine = array_values(array_filter($events, function ($ev) use ($month) { return $ev['month'] === $month; }));
-    $sum = ['income' => 0, 'directCosts' => 0, 'expertShares' => 0, 'grossProfit' => 0, 'overhead' => 0];
-    foreach ($mine as $ev) { $sum['income'] += $ev['income']; $sum['directCosts'] += $ev['cost']; $sum['expertShares'] += $ev['expert']; $sum['grossProfit'] += $ev['profit']; }
+    $sum = ['income' => 0, 'directCosts' => 0, 'expertShares' => 0, 'sourceShares' => 0, 'grossProfit' => 0, 'overhead' => 0];
+    foreach ($mine as $ev) { $sum['income'] += $ev['income']; $sum['directCosts'] += $ev['cost']; $sum['expertShares'] += $ev['expert']; $sum['sourceShares'] += $ev['source']; $sum['grossProfit'] += $ev['profit']; }
     foreach ($ledger as $r) if ($r['type'] === 'expense' && fin_month((string) $r['date']) === $month) $sum['overhead'] += (int) $r['amount'];
     $sum['netProfit'] = $sum['grossProfit'] - $sum['overhead'];
 
@@ -418,6 +426,25 @@ function fin_report_data(array $data, string $month): array
     }
     foreach ($ex as $u => $x) $ex[$u]['balance'] = $x['earnedAll'] - $x['paidAll'];
 
+    // external sources (phase 5): the share earned (this month with its deals, and all months to this one), paid (source_payout rows), still owed
+    $sources = [];
+    $stouch = function ($id) use (&$sources, $data) { if (!isset($sources[$id])) $sources[$id] = ['sourceId' => $id, 'name' => (string) (($data['sources'] ?? [])[$id] ?? $id), 'earned' => 0, 'paid' => 0, 'earnedAll' => 0, 'paidAll' => 0, 'deals' => []]; };
+    foreach ($events as $ev) foreach ($ev['sources'] as $sid => $v) {
+        if ($ev['month'] > $month) continue;
+        $stouch($sid);
+        $sources[$sid]['earnedAll'] += $v;
+        if ($ev['month'] === $month) { $sources[$sid]['earned'] += $v; $sources[$sid]['deals'][] = ['leadId' => $ev['leadId'], 'leadName' => $ev['leadName'], 'date' => $ev['date'], 'income' => $ev['income'], 'share' => $v]; }
+    }
+    foreach ($ledger as $r) {
+        if ($r['type'] !== 'source_payout' || ($r['sourceId'] ?? '') === '') continue;
+        $m = fin_month((string) $r['date']);
+        if ($m < FIN_START || $m > $month) continue;
+        $stouch((string) $r['sourceId']);
+        $sources[$r['sourceId']]['paidAll'] += (int) $r['amount'];
+        if ($m === $month) $sources[$r['sourceId']]['paid'] += (int) $r['amount'];
+    }
+    foreach ($sources as $k => $x) $sources[$k]['balance'] = $x['earnedAll'] - $x['paidAll'];
+
     // partners: contributions, draws, net still owed (all months to the end of this one; no automatic repayment)
     $partners = [];
     foreach ($funds as $f) if (!empty($f['partner'])) $partners[(string) $f['partner']] = ['partner' => (string) $f['partner'], 'contributions' => 0, 'draws' => 0];
@@ -447,8 +474,8 @@ function fin_report_data(array $data, string $month): array
     $byLead = [];
     foreach ($mine as $ev) {
         $k = $ev['leadId'];
-        if (!isset($byLead[$k])) $byLead[$k] = ['leadId' => $k, 'leadName' => $ev['leadName'], 'kind' => $ev['kind'], 'income' => 0, 'expert' => 0, 'cost' => 0, 'profit' => 0];
-        foreach (['income', 'expert', 'cost', 'profit'] as $f) $byLead[$k][$f] += $ev[$f];
+        if (!isset($byLead[$k])) $byLead[$k] = ['leadId' => $k, 'leadName' => $ev['leadName'], 'kind' => $ev['kind'], 'income' => 0, 'expert' => 0, 'source' => 0, 'cost' => 0, 'profit' => 0];
+        foreach (['income', 'expert', 'source', 'cost', 'profit'] as $f) $byLead[$k][$f] += $ev[$f];
     }
 
     // held deposits (امانی) at the end of the month: apart from income and the funds
@@ -460,7 +487,7 @@ function fin_report_data(array $data, string $month): array
         $held['list'][] = ['leadId' => (string) $l['id'], 'leadName' => (string) (($l['name'] ?? '') ?: 'لید'), 'amount' => $hv];
     }
 
-    return ['month' => $month, 'summary' => $sum, 'held' => $held, 'funds' => $fundRows, 'experts' => array_values($ex), 'partners' => array_values($partners),
+    return ['month' => $month, 'summary' => $sum, 'held' => $held, 'funds' => $fundRows, 'experts' => array_values($ex), 'sources' => array_values($sources), 'partners' => array_values($partners),
         'receivables' => ['total' => array_sum(array_column($recv, 'remaining')), 'late' => count(array_filter($recv, function ($r) { return $r['late']; })), 'list' => $recv],
         'deals' => array_values($byLead)];
 }
@@ -521,7 +548,7 @@ function fin_ledger(): array
 function fin_ledger_clean(array $b, array $base): array
 {
     $r = $base;
-    foreach (['type', 'fundId', 'toFundId', 'userId', 'partner', 'paidBy', 'cat', 'desc'] as $k) if (array_key_exists($k, $b)) $r[$k] = mb_substr(trim((string) $b[$k]), 0, $k === 'desc' ? 300 : 60);
+    foreach (['type', 'fundId', 'toFundId', 'userId', 'sourceId', 'partner', 'paidBy', 'cat', 'desc'] as $k) if (array_key_exists($k, $b)) $r[$k] = mb_substr(trim((string) $b[$k]), 0, $k === 'desc' ? 300 : 60);
     if (array_key_exists('amount', $b)) {
         $r['amount'] = fin_amount($b['amount']);
         if ($r['amount'] === null) throw new CrmError('مبلغ را فقط با رقم بنویسید (بدون اعشار و حرف).');
@@ -533,9 +560,10 @@ function fin_ledger_clean(array $b, array $base): array
     if (fin_month($r['date']) < FIN_START) throw new CrmError('این تاریخ قبل از شروع حساب‌هاست؛ از ۱۴۰۵/۰۹/۰۱ به بعد وارد کنید.');
     $ids = array_map(function ($f) { return (string) $f['id']; }, fin_funds());
     $t = $r['type'];
-    if ($t !== 'expert_payout' && !in_array($r['fundId'] ?? '', $ids, true)) throw new CrmError('صندوق را انتخاب کنید.');
+    if ($t !== 'expert_payout' && $t !== 'source_payout' && !in_array($r['fundId'] ?? '', $ids, true)) throw new CrmError('صندوق را انتخاب کنید.');
     if ($t === 'transfer' && (!in_array($r['toFundId'] ?? '', $ids, true) || $r['toFundId'] === $r['fundId'])) throw new CrmError('صندوق مقصد را انتخاب کنید؛ مقصد نباید با مبدأ یکی باشد.');
     if ($t === 'expert_payout' && (($r['userId'] ?? '') === '' || !user_by_id((string) $r['userId']))) throw new CrmError('کارشناس را انتخاب کنید.');
+    if ($t === 'source_payout' && !in_array((string) ($r['sourceId'] ?? ''), array_column(fin_sources(), 'id'), true)) throw new CrmError('منبع را انتخاب کنید.');
     if (($t === 'draw' || $t === 'contribution') && trim((string) ($r['partner'] ?? '')) === '') throw new CrmError('شریک را انتخاب کنید.');
     if ($t !== 'draw' && $t !== 'contribution') unset($r['partner']); // only a draw / contribution belongs to a partner
     if ($t === 'expense') {
@@ -545,7 +573,8 @@ function fin_ledger_clean(array $b, array $base): array
     } else unset($r['paidBy']);
     if ($t !== 'transfer') unset($r['toFundId']);
     if ($t !== 'expert_payout') unset($r['userId']);
-    if ($t === 'expert_payout') $r['fundId'] = '';
+    if ($t === 'expert_payout' || $t === 'source_payout') $r['fundId'] = '';
+    if ($t !== 'source_payout') unset($r['sourceId']);
     if (!in_array($r['cat'] ?? '', FIN_LEDGER_CATS, true)) $r['cat'] = $t === 'expense' ? 'سایر' : '';
     return $r;
 }
@@ -563,10 +592,78 @@ function fin_data(): array
     $users = [];
     foreach (users_all() as $u) $users[$u['id']] = $u['name'];
     $leads = array_values(array_filter(leads_all(), function ($l) { return !in_array($l['type'] ?? 'buyer', ['seller', 'partner'], true); }));
-    return ['leads' => $leads, 'items' => pay_settings()['items'], 'funds' => fin_funds(), 'pctOf' => fin_pct_of(fin_expert_pcts()), 'ledger' => fin_ledger(), 'users' => $users, 'today' => jalali_date(now_ms())];
+    return ['leads' => $leads, 'items' => pay_settings()['items'], 'funds' => fin_funds(), 'pctOf' => fin_pct_of(fin_expert_pcts()), 'srcPctOf' => fin_src_pct_of(), 'sources' => array_column(fin_sources(), 'name', 'id'), 'ledger' => fin_ledger(), 'users' => $users, 'today' => jalali_date(now_ms())];
 }
 
 function fin_receivable_of(array $lead): ?array { return fin_receivable($lead, pay_settings()['items'], jalali_date(now_ms())); }
+
+// ---------- external lead sources (phase 5): a name, an optional phone, an active flag and a month-bound pct history like the experts' ----------
+/** [{id, name, phone, active, pctHist:[{from, pct}]}] */
+function fin_sources(): array
+{
+    $s = kv_get('lead_sources');
+    return is_array($s) ? array_values(array_filter($s, 'is_array')) : [];
+}
+
+/** The pct of a source in a month (0..100): the newest history entry that started by then; none = 0 (so nothing changes until a pct is set). */
+function fin_src_pct_of(?array $list = null): callable
+{
+    $by = [];
+    foreach ($list ?? fin_sources() as $x) $by[(string) $x['id']] = is_array($x['pctHist'] ?? null) ? $x['pctHist'] : [];
+    return function (string $id, string $m) use ($by): float {
+        $best = null;
+        foreach ((array) ($by[$id] ?? []) as $h) if (is_array($h) && (string) $h['from'] <= $m && ($best === null || strcmp((string) $h['from'], (string) $best['from']) >= 0)) $best = $h;
+        return $best ? (float) $best['pct'] : 0.0;
+    };
+}
+
+/** Save the sources: a pct change is recorded from this month on (the history keeps the past); removing is «inactive» (a source with deals is never deleted). */
+function fin_sources_save(array $list): array
+{
+    $now = fin_this_month();
+    $old = [];
+    foreach (fin_sources() as $x) $old[(string) $x['id']] = $x;
+    $out = []; $names = [];
+    foreach (array_slice($list, 0, 50) as $x) {
+        if (!is_array($x)) continue;
+        $id = preg_match('/^[a-z0-9]{1,12}$/', (string) ($x['id'] ?? '')) && isset($old[(string) $x['id']]) ? (string) $x['id'] : 's' . rand_id(4);
+        $name = mb_substr(trim((string) ($x['name'] ?? '')), 0, 60);
+        if ($name === '') throw new CrmError('نام منبع را بنویسید.');
+        if (isset($names[mb_strtolower($name)])) throw new CrmError('نام منبع تکراری است: ' . $name);
+        $names[mb_strtolower($name)] = true;
+        $pct = (float) fin_digits((string) ($x['pct'] ?? 0));
+        if ($pct < 0 || $pct > 100) throw new CrmError('درصد منبع باید بین ۰ و ۱۰۰ باشد.');
+        $f = $old[$id] ?? ['id' => $id, 'pctHist' => []];
+        $f['name'] = $name;
+        $ph = trim((string) ($x['phone'] ?? ''));
+        $f['phone'] = $ph === '' ? '' : lead_phone_key($ph);
+        if ($ph !== '' && $f['phone'] === '') throw new CrmError('شمارهٔ منبع درست نیست.');
+        $f['active'] = !array_key_exists('active', $x) || !empty($x['active']);
+        if (abs(fin_src_pct_of([$f])($id, $now) - $pct) > 0.0001) {
+            $hist = array_values(array_filter((array) $f['pctHist'], function ($h) use ($now) { return (string) $h['from'] !== $now; }));
+            $hist[] = ['from' => $now, 'pct' => $pct];
+            usort($hist, function ($a, $b) { return strcmp((string) $a['from'], (string) $b['from']); });
+            $f['pctHist'] = $hist;
+        }
+        $out[] = $f;
+    }
+    foreach ($old as $id => $x) if (!in_array($id, array_column($out, 'id'), true)) { $x['active'] = false; $out[] = $x; } // left out of the list = switched off, never lost
+    kv_set('lead_sources', $out);
+    return $out;
+}
+
+function fin_sources_public(): array
+{
+    $now = fin_this_month();
+    $pf = fin_src_pct_of();
+    return array_map(function ($x) use ($now, $pf) { return ['id' => (string) $x['id'], 'name' => (string) $x['name'], 'phone' => (string) ($x['phone'] ?? ''), 'active' => !empty($x['active']), 'pct' => $pf((string) $x['id'], $now), 'hist' => $x['pctHist'] ?? []]; }, fin_sources());
+}
+
+/** id + name + active only (no pct): for the lead form of who may assign. */
+function fin_sources_brief(): array
+{
+    return array_map(function ($x) { return ['id' => (string) $x['id'], 'name' => (string) $x['name'], 'active' => !empty($x['active'])]; }, fin_sources());
+}
 
 // ---------- trade data on a lead (finance.edit) ----------
 function fin_trade_set(string $id, array $b): array
@@ -650,7 +747,7 @@ function fin_lead_view(string $id): array
     $l = lead_load($id);
     if (!$l || !lead_can_see($l)) throw new CrmError('این لید پیدا نشد.');
     $items = pay_settings()['items'];
-    $d = fin_deal($l, $items, fin_pct_of(fin_expert_pcts()));
+    $d = fin_deal($l, $items, fin_pct_of(fin_expert_pcts()), fin_src_pct_of());
     return ['billed' => fin_billed($l, $items), 'receivable' => fin_receivable_of($l), 'deal' => $d,
         'trade' => ['finalPrice' => (int) ($l['finalPrice'] ?? 0), 'reducedAmount' => (int) ($l['reducedAmount'] ?? 0), 'saleDate' => (string) ($l['saleDate'] ?? ''),
             'directCosts' => $l['directCosts'] ?? [], 'expertSplit' => $l['expertSplit'] ?? null, 'manualSettled' => !empty($l['manualSettled'])]];
@@ -811,7 +908,7 @@ function finance_route(string $path, string $method): void
         $users = [];
         foreach (users_all() as $u) $users[] = ['id' => $u['id'], 'name' => $u['name']];
         $partners = array_values(array_unique(array_filter(array_map(function ($f) { return (string) ($f['partner'] ?? ''); }, $funds))));
-        json_out(200, ['rows' => fin_ledger(), 'funds' => $funds, 'users' => $users, 'partners' => $partners, 'cats' => FIN_LEDGER_CATS, 'today' => jalali_date(now_ms()),
+        json_out(200, ['rows' => fin_ledger(), 'funds' => $funds, 'users' => $users, 'partners' => $partners, 'cats' => FIN_LEDGER_CATS, 'sources' => fin_sources_brief(), 'today' => jalali_date(now_ms()),
             'myPartner' => ($me = perm_user()) ? user_partner_of((string) $me['id']) : '']);
     }
     if ($path === '/finance/ledger' && $method === 'POST') {
@@ -839,6 +936,13 @@ function finance_route(string $path, string $method): void
             act_log('ledger_edit', $r['type'], fa_num($old['amount']) . ' → ' . fa_num($r['amount']) . ' — ' . $r['date']);
             json_out(200, ['row' => $r]);
         }
+    }
+    if ($path === '/finance/sources' && $method === 'GET') json_out(200, ['sources' => fin_sources_public(), 'month' => fin_this_month()]);
+    if ($path === '/finance/sources' && $method === 'POST') {
+        $b = body_json(40000);
+        fin_sources_save(is_array($b['sources'] ?? null) ? $b['sources'] : []);
+        act_log('settings_change', 'منبع‌های لید', '');
+        json_out(200, ['sources' => fin_sources_public(), 'month' => fin_this_month()]);
     }
     if ($path === '/finance/settings' && $method === 'GET') json_out(200, fin_settings_public());
     if ($path === '/finance/settings' && $method === 'POST') {

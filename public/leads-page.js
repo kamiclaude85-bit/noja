@@ -553,7 +553,8 @@ function ldEditForm(l) {
       f('نام', inp('name', l.name)), f('شماره', inp('phone', l.phone, { dir: 'ltr', inputmode: 'tel' })),
       f('اینستاگرام', inp('instagram', l.instagram, { dir: 'ltr' })), f('شهر', inp('city', l.city)),
       f('کد ملی (برای قرارداد)', inp('nationalId', l.nationalId, { dir: 'ltr', inputmode: 'numeric', maxlength: 20 })), f('نشانی (برای قرارداد)', inp('address', l.address)),
-      f('منبع', h('span', null, inp('source', l.source, { list: 'ldSources' }), h('datalist', { id: 'ldSources' }, SOURCES.map((s) => h('option', { value: s })))))),
+      f('منبع', h('span', null, inp('source', l.source, { list: 'ldSources' }), h('datalist', { id: 'ldSources' }, SOURCES.map((s) => h('option', { value: s}))))),
+      (LD.data.sources || []).length ? f('منبع خارجی (سهم‌دار)', sel('leadSource', l.leadSource || '', [['', '— ندارد —'], ...LD.data.sources.filter((s) => s.active || s.id === l.leadSource).map((s) => [s.id, s.name])])) : null),
     h('div', { class: 'chips' }, chk('urgent', l.urgent, 'فوری'), chk('smsOnly', l.smsOnly, 'فقط پیامک')),
     h('h3', { class: 'd-h' }, 'ماشینی که می‌خواهد'),
     h('div', { class: 'ld-eg' },
@@ -599,6 +600,7 @@ async function ldSaveEdit(l, form) {
   const set = {};
   for (const k of ['type', 'name', 'phone', 'instagram', 'city', 'source', 'request', 'nationalId', 'address']) set[k] = String(v(k) || '').trim();
   set.nationalId = L.en(set.nationalId);
+  if (form.querySelector('[data-k="leadSource"]') && String(v('leadSource') || '') !== String(l.leadSource || '')) set.leadSource = String(v('leadSource') || '');
   set.urgent = !!v('urgent');
   set.smsOnly = !!v('smsOnly');
   if (!set.urgent) set.urgentWhy = '';
@@ -937,6 +939,8 @@ function ldImportDialog() {
   const file = h('input', { type: 'file', accept: '.xlsx' });
   const source = h('input', { list: 'ldSources3', value: 'اینستاگرام کارگزین' });
   const info = h('div', { class: 'ld-imp-info' });
+  const srcs = ((LD.data && LD.data.sources) || []).filter((s) => s.active);
+  const extSrc = srcs.length ? h('select', null, h('option', { value: '' }, '— ندارد —'), srcs.map((s) => h('option', { value: s.name }, s.name))) : null;
   const err = h('div', { class: 'form-error', role: 'alert' });
   const go = h('button', { class: 'btn primary', type: 'button', disabled: true }, 'وارد کن');
   let rows = null;
@@ -962,7 +966,7 @@ function ldImportDialog() {
     go.disabled = true;
     go.textContent = 'در حال ورود…';
     try {
-      const body = { file: (file.files[0] && file.files[0].name) || '', rows: rows.map((r) => ldRowOf(r, source.value.trim() || 'اینستاگرام کارگزین')) };
+      const body = { file: (file.files[0] && file.files[0].name) || '', rows: rows.map((r) => { const o = ldRowOf(r, source.value.trim() || 'اینستاگرام کارگزین'); const sn = String(r.lead_source || (extSrc && extSrc.value) || '').trim(); return sn ? { ...o, sourceName: sn } : o; }) };
       const r = await api('/api/leads/import', { method: 'POST', body });
       closeOverlay();
       toast(`${fa(r.created)} لید تازه · ${fa(r.merged)} ادغام · ${fa(r.same)} تکراری بود · ${fa(r.uncalled || 0)} بی‌تماس`);
@@ -977,6 +981,7 @@ function ldImportDialog() {
     h('p', { class: 'muted ld-help' }, 'فایل خروجی پیام‌ها (ستون‌های full_name، username، phone_number، comment، id، contact_id و created_at). زمان ثبت هر لید همان created_at فایل است. اگر همین فایل را دوباره وارد کنی، چیزی تکراری نمی‌شود.'),
     h('label', { class: 'field' }, h('span', null, 'فایل'), file),
     h('label', { class: 'field' }, h('span', null, 'منبع لیدها'), h('span', null, source, h('datalist', { id: 'ldSources3' }, SOURCES.map((s) => h('option', { value: s }))))),
+    extSrc ? h('label', { class: 'field' }, h('span', null, 'منبع خارجی (درصدی)'), extSrc, h('span', { class: 'help' }, 'یا ستونی به نام lead_source در فایل؛ فقط نام‌هایی که در تنظیمات هستند کار می‌کنند.')) : null,
     info, err,
     h('div', { class: 'dialog-actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: closeOverlay }, 'انصراف'), go));
   openOverlay([scrim, box], null, { kind: 'dialog' });

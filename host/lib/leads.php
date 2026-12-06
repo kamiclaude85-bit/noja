@@ -34,6 +34,8 @@ const LEAD_FIELDS = [
     'nationalId' => 's20', 'address' => 's300', 'inspections' => 'obj', 'decisionDeadline' => 'int',
     // phase 3A: when the lead entered «sale» / was lost — set by the host only (lead_guard_patch), the month a held prepay becomes income
     'saleAt' => 'int', 'lostAt' => 'int',
+    // phase 5: the external lead source (an id of fin_sources; only who may assign sets it, and never after the deal started)
+    'leadSource' => 's40',
 ];
 const LEAD_SMS_DEFAULT = [
     'enabled' => true,
@@ -266,6 +268,7 @@ function lead_for_api(array $rec): array {
     $rec['paid'] = lead_is_paid($rec);
     // the trade numbers are finance data: only for finance.view
     if (perm_user() && !radyab_can('finance.view')) foreach (['finalPrice', 'reducedAmount', 'directCosts', 'expertSplit', 'manualSettledAt'] as $k) unset($rec[$k]);
+    if (perm_user() && !radyab_can('leads.assign')) unset($rec['leadSource']);
     $sc = lead_scope();
     if (!$sc || $sc['phone']) return $rec;
     foreach ($rec as $k => $v) {
@@ -325,6 +328,17 @@ function lead_guard_patch(array $rec, array $patch): array {
         $t = isset($set['assignedTo']) ? user_by_id((string) $set['assignedTo']) : null;
         if (!$sc['assign'] || !$t || !$t['active']) { unset($set['assignedTo'], $set['assignedToName']); $unset = array_values(array_diff($unset, ['assignedTo', 'assignedToName'])); }
         else $set['assignedToName'] = $t['name'];
+    }
+    // the external source: only who may assign; an unknown id is dropped; a lead that reached «مبایعه‌نامه» keeps its source (the closed months must not change)
+    if (array_key_exists('leadSource', $set) || in_array('leadSource', $unset, true)) {
+        $new = isset($set['leadSource']) && is_string($set['leadSource']) ? trim($set['leadSource']) : '';
+        $unset = array_values(array_diff($unset, ['leadSource']));
+        unset($set['leadSource']);
+        if ($new !== '' && !in_array($new, array_column(fin_sources(), 'id'), true)) $new = (string) ($rec['leadSource'] ?? '');
+        if ($new !== (string) ($rec['leadSource'] ?? '') && $sc['assign']) {
+            if (in_array($rec['stage'] ?? 'new', FIN_DEAL_STAGES, true)) throw new CrmError('این لید به مبایعه‌نامه رسیده و منبعش عوض نمی‌شود (ماه‌های بسته عوض می‌شود).');
+            if ($new === '') $unset[] = 'leadSource'; else $set['leadSource'] = $new;
+        }
     }
     // a stage after «منتظر پیش‌پرداخت» needs a confirmed payment or a signed contract (the stepper checks it too; the host does not trust it)
     unset($set['saleAt'], $set['lostAt']);
@@ -609,6 +623,16 @@ function lead_incoming(array $in, bool $imported, int $now): array {
     throw new CrmError('ذخیرهٔ لید به‌خاطر تغییر هم‌زمان ممکن نشد؛ دوباره بفرست.');
 }
 
+/** An imported row with a source name: the lead gets that external source if the name is one of the settings (no new source is made from a file). */
+function lead_import_source(string $id, string $name): void {
+    foreach (fin_sources() as $x) {
+        if (!empty($x['active']) && mb_strtolower(trim((string) $x['name'])) === mb_strtolower(trim($name))) {
+            try { lead_mutate($id, function (&$rec) use ($x) { $rec['leadSource'] = (string) $x['id']; return null; }); } catch (Throwable $e) { /* the lead is saved without it */ }
+            return;
+        }
+    }
+}
+
 /** Rows read from an Excel file on the panel (oldest first, so a second message merges into the first). */
 function leads_import(array $b): array {
     $rows = is_array($b['rows'] ?? null) ? array_slice($b['rows'], 0, 3000) : [];
@@ -621,6 +645,7 @@ function leads_import(array $b): array {
         if (!is_array($r)) { $out['skipped']++; continue; }
         try {
             $res = lead_incoming($r, true, $now);
+            if ($res['status'] === 'created' && trim((string) ($r['sourceName'] ?? '')) !== '') lead_import_source($res['id'], (string) $r['sourceName']);
             $out[$res['status']]++;
             if ($res['status'] !== 'same') $touched[$res['id']] = true;
         } catch (CrmError $e) {
@@ -950,6 +975,7 @@ function leads_alert_tick(bool $force = false): int {
     lead_deadline_tick($now);
     visits_tick($now);
     if (function_exists('sm_tick')) sm_tick($now);
+    if (function_exists('ct_tick')) ct_tick($now);
     $w = lead_work();
     $n = 0;
     foreach (leads_all() as $l) {
@@ -991,7 +1017,7 @@ function leads_route(string $path, string $method): void {
         $mt = lead_matches_all();
         foreach ($leads as &$l) if (isset($mt[$l['id']])) $l['matches'] = ['tokens' => $mt[$l['id']]['tokens'] ?? [], 'good' => $mt[$l['id']]['good'] ?? [], 'at' => $mt[$l['id']]['at'] ?? null];
         unset($l);
-        json_out(200, ['leads' => $leads, 'now' => now_ms(), 'seq' => lead_list_seq($leads), 'sms' => lead_sms_for_user(), 'owner' => lead_owner(), 'work' => lead_work(), 'chinese' => lead_chinese(), 'priceList' => pay_items_public(), 'linkSms' => lead_link_sms_state(), 'canPay' => radyab_can('leads.pay_confirm')]);
+        json_out(200, ['leads' => $leads, 'now' => now_ms(), 'seq' => lead_list_seq($leads), 'sms' => lead_sms_for_user(), 'owner' => lead_owner(), 'work' => lead_work(), 'chinese' => lead_chinese(), 'priceList' => pay_items_public(), 'linkSms' => lead_link_sms_state(), 'canPay' => radyab_can('leads.pay_confirm')] + (radyab_can('leads.assign') ? ['sources' => fin_sources_brief()] : []));
     }
     // the bot only: what it needs to match each open buyer — no name, phone or Instagram (src/leadbot.js)
     if ($path === '/leads/match-feed' && $method === 'GET') {

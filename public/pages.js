@@ -1965,6 +1965,7 @@ const SETTINGS_SECTIONS = [
   ['leads', 'پیگیری لید', 'user', ['leads.settings'], 'host'],
   ['pricing', 'نرخ‌نامه و پرداخت', 'database', ['leads.settings'], 'host'],
   ['funds', 'صندوق‌ها', 'gauge', ['finance.settings'], 'host'],
+  ['sources', 'منبع‌های لید', 'user', ['finance.settings'], 'host'],
   ['sms', 'پیامک', 'phone', ['settings.manage']],
   ['notify', 'یادآور گوشی', 'bell', ['settings.manage']],
   ['bot', 'ربات و جستجو', 'sliders', ['market.bot']],
@@ -1989,6 +1990,7 @@ async function renderSettings(view, params = new URLSearchParams()) {
   else if (tab === 'leads') ldSettings(body);
   else if (tab === 'pricing') drawPricing(body);
   else if (tab === 'funds') drawFunds(body);
+  else if (tab === 'sources') drawSources(body);
   else if (tab === 'sms') renderNotify(body, 'sms');
   else if (tab === 'notify') renderNotify(body);
   else if (tab === 'bot') {

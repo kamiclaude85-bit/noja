@@ -98,6 +98,17 @@ function route_rules(): array {
         [['POST'], '#^/finance/ledger$#', 'perm', 'finance.edit'],
         [['POST', 'DELETE'], '#^/finance/ledger/([a-f0-9]{8})$#', 'perm', 'finance.edit'],
         [['GET', 'POST'], '#^/finance/settings$#', 'perm', 'finance.settings'],
+        [['GET', 'POST'], '#^/finance/sources$#', 'perm', 'finance.settings'],
+        // phase 5: contacts bank and bulk SMS (lib/contacts.php)
+        [['GET'], '#^/contacts$#', 'perm', 'contacts.manage'],
+        [['POST'], '#^/contacts/(preview|import)$#', 'perm', 'contacts.manage'],
+        [['POST', 'DELETE'], '#^/contacts/(C[a-f0-9]{14})$#', 'perm', 'contacts.manage'],
+        [['POST'], '#^/contacts/(C[a-f0-9]{14})/lead$#', 'perm', 'contacts.manage'],
+        [['GET', 'POST'], '#^/sms/settings$#', 'perm', 'sms.bulk'],
+        [['POST'], '#^/sms/audience$#', 'perm', 'sms.bulk'],
+        [['GET', 'POST'], '#^/sms/campaigns$#', 'perm', 'sms.bulk'],
+        [['GET'], '#^/sms/campaigns/(S[a-f0-9]{10})$#', 'perm', 'sms.bulk'],
+        [['POST'], '#^/sms/campaigns/(S[a-f0-9]{10})/run$#', 'perm', 'sms.bulk'],
         [['GET'], '#^/errors$#', 'perm', 'errors.view'],
         [['POST'], '#^/errors/clear$#', 'perm', 'errors.clear'],
     ];

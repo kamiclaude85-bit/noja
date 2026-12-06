@@ -53,6 +53,7 @@ function perm_catalog(): array {
         'finance.settings'=> ['تنظیم صندوق‌ها و درصد کارشناس‌ها', 'مالی'],
         'sms.send'        => ['ارسال پیامک', 'پیامک'],
         'sms.bulk'        => ['ارسال پیامک انبوه', 'پیامک'],
+        'contacts.manage' => ['بانک مخاطبین (واردکردن، برچسب، تبدیل به لید)', 'پیامک'],
         'sms.contacts'    => ['دیدن مخاطبان پیامک', 'پیامک'],
         'sms.settings'    => ['تنظیمات پیامک', 'پیامک'],
         'users.manage'    => ['مدیریت کاربران و نقش‌ها', 'مدیریت'],
@@ -70,12 +71,12 @@ function perm_default_roles(): array {
         'manager' => ['name' => 'مدیر', 'perms' => [
             'dash.view', 'leads.view', 'leads.add', 'leads.edit', 'leads.delete', 'leads.assign', 'leads.phone_full', 'leads.export', 'leads.import', 'leads.settings', 'leads.pay_confirm',
             'market.ads', 'market.ads_edit', 'market.prices', 'market.searches', 'market.bot', 'deals.view', 'deals.edit', 'commission.view', 'reports.view',
-            'sms.send', 'sms.bulk', 'sms.contacts', 'activity.view', 'dash.manager', 'account.own']],
+            'sms.send', 'sms.bulk', 'sms.contacts', 'contacts.manage', 'activity.view', 'dash.manager', 'account.own']],
         // a partner: everything a manager has, and the money
         'partner' => ['name' => 'شریک', 'perms' => [
             'dash.view', 'leads.view', 'leads.add', 'leads.edit', 'leads.delete', 'leads.assign', 'leads.phone_full', 'leads.export', 'leads.import', 'leads.settings', 'leads.pay_confirm',
             'market.ads', 'market.ads_edit', 'market.prices', 'market.searches', 'market.bot', 'deals.view', 'deals.edit', 'commission.view', 'reports.view',
-            'sms.send', 'sms.bulk', 'sms.contacts', 'activity.view', 'dash.manager', 'account.own', 'finance.view', 'finance.edit', 'finance.settings']],
+            'sms.send', 'sms.bulk', 'sms.contacts', 'contacts.manage', 'activity.view', 'dash.manager', 'account.own', 'finance.view', 'finance.edit', 'finance.settings']],
         'sales' => ['name' => 'کارشناس فروش', 'perms' => [
             'dash.view', 'leads.view', 'leads.add', 'leads.edit', 'leads.own_only', 'market.ads', 'market.prices', 'sms.send', 'account.own']],
         'market' => ['name' => 'کارشناس بازار', 'perms' => [
@@ -133,6 +134,17 @@ function perm_seed(): void {
                 if (is_array($pl)) $pdo->prepare('UPDATE radyab_roles SET perms = ? WHERE id = ?')->execute([jenc(array_values(array_unique(array_merge($pl, $add)))), $rid]);
             }
             kv_set('perm_3b_seeded', 1);
+        }
+        // phase 5: the manager and partner roles made before «contacts.manage» / «sms.bulk» get them once (an edited role is never touched again)
+        if (!kv_get('perm_p5_seeded')) {
+            foreach (['manager', 'partner'] as $rid) {
+                $st = $pdo->prepare('SELECT perms FROM radyab_roles WHERE id = ?');
+                $st->execute([$rid]);
+                $pl = $st->fetchColumn();
+                $pl = $pl ? jdec((string) $pl) : null;
+                if (is_array($pl)) $pdo->prepare('UPDATE radyab_roles SET perms = ? WHERE id = ?')->execute([jenc(array_values(array_unique(array_merge($pl, ['contacts.manage', 'sms.bulk'])))), $rid]);
+            }
+            kv_set('perm_p5_seeded', 1);
         }
         // the one user of before: the owner, with the same name and password (nobody is locked out)
         if ((int) $pdo->query('SELECT COUNT(*) FROM radyab_users')->fetchColumn() === 0) {
