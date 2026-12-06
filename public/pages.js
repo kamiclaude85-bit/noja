@@ -1691,7 +1691,7 @@ async function drawCloud(box) {
     const status = !c.url ? 'وصل نیست'
       : c.lastError ? `خطا: ${c.lastError}`
         : c.lastSyncAt ? `وصل است · آخرین همگام‌سازی ${agoFa(c.lastSyncAt)}` : 'در حال اتصال…';
-    const url = h('input', { name: 'url', dir: 'ltr', placeholder: 'https://radyab.nojakasht.com', value: c.url || '' });
+    const url = h('input', { name: 'url', dir: 'ltr', placeholder: 'https://radyab.car-gozin.com', value: c.url || '' });
     const key = h('input', { name: 'key', dir: 'ltr', placeholder: c.hasKey ? c.key : 'rk_…', autocomplete: 'off' });
     const btn = h('button', { class: 'btn primary', type: 'submit' }, icon('check', 'sm'), c.url ? 'ذخیره و همگام‌سازی' : 'وصل کن');
     const form = h('form', { class: 'card', style: 'margin-bottom:16px' },

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /*
  * Build the online-panel packages for the host:
- *   dist/radyab-host/        the files to put on radyab.nojakasht.com
+ *   dist/radyab-host/        the files to put on radyab.car-gozin.com
  *   dist/radyab-host.zip     first install (cPanel → File Manager → Extract)
  *   dist/ردیاب-آپدیت.zip      later updates, from inside the panel («پشتیبان» → «به‌روزرسانی ردیاب»)
  * The panel files (public/) are the same ones the PC uses.

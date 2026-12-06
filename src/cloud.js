@@ -1,5 +1,5 @@
 /*
- * Connection to the online panel (e.g. https://radyab.nojakasht.com).
+ * Connection to the online panel (e.g. https://radyab.car-gozin.com).
  *
  * Every ~20 seconds the bot on this PC checks in with the host:
  *   - sends what changed here: ads it read (and their follow-up, if changed here),
