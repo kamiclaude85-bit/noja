@@ -40,11 +40,11 @@ const M206 = [{ label: 'پژو 206', keys: ['پژو 206'] }];
 
 test('a buyer gets only active ads of the models, years and budget asked for, best offer first', () => {
   const { posts, deals } = setup();
-  const m = M.matchLead(lead({ models: M206, priceMax: 760e6, yearMin: 1397, yearMax: 1397 }), posts, deals, { now: NOW, life: LIFE });
+  const m = M.matchLead(lead({ models: M206, priceMin: 1, priceMax: 760e6, yearMin: 1397, yearMax: 1397 }), posts, deals, { now: NOW, life: LIFE });
   const tokens = m.items.map((x) => x.token);
   assert.equal(m.mode, 'models');
   for (const t of ['oldAd', 'staleAd', 'gone']) assert.ok(!tokens.includes(t), `${t}: old and archived ads never come, even if cheaper`);
-  assert.ok(m.items.every((x) => x.post.price <= 760e6 && x.post.brand.startsWith('پژو 206')));
+  assert.ok(m.items.every((x) => x.post.price <= 775.2e6 && x.post.brand.startsWith('پژو 206')));
   assert.equal(tokens[0], 'cheapNew', 'the best offer first');
   assert.ok(m.items[0].pct < -0.05, 'its price against the usual one (deals.js)');
   assert.equal(m.items[0].good, true);
@@ -58,19 +58,19 @@ test('a buyer gets only active ads of the models, years and budget asked for, be
 test('the buyer\'s conditions: gearbox, colour, body condition, excluded models, «بدون چینی»', () => {
   const { posts, deals } = setup();
   const get = (w) => M.matchLead(lead(w), posts, deals, { now: NOW, life: LIFE, limit: 50 }).items.map((x) => x.token);
-  assert.ok(get({ models: M206, priceMax: 9e8, gearbox: 'اتوماتیک' }).every((t) => t === 'auto206'));
-  assert.ok(!get({ models: M206, priceMax: 9e8, gearbox: 'دنده‌ای' }).includes('auto206'));
-  assert.ok(!get({ models: M206, priceMax: 9e8, colors: ['سفید'] }).includes('red206'));
-  assert.ok(!get({ models: M206, priceMax: 9e8, bodyCond: 'clean' }).includes('painted'), '«بی‌رنگ»: no painted body');
+  assert.ok(get({ models: M206, priceMin: 1, priceMax: 9e8, gearbox: 'اتوماتیک' }).every((t) => t === 'auto206'));
+  assert.ok(!get({ models: M206, priceMin: 1, priceMax: 9e8, gearbox: 'دنده‌ای' }).includes('auto206'));
+  assert.ok(!get({ models: M206, priceMin: 1, priceMax: 9e8, colors: ['سفید'] }).includes('red206'));
+  assert.ok(!get({ models: M206, priceMin: 1, priceMax: 9e8, bodyCond: 'clean' }).includes('painted'), '«بی‌رنگ»: no painted body');
   // no model: «خرید با بودجه» over every model in the budget
-  const any = get({ priceMax: 1e9 });
+  const any = get({ priceMin: 1, priceMax: 1e9 });
   assert.ok(any.some((t) => posts.find((p) => p.token === t).brand === 'چری تیگو 5'));
   assert.ok(any.some((t) => posts.find((p) => p.token === t).brand === 'دنا پلاس'));
-  assert.ok(!get({ priceMax: 1e9, noChinese: true }).some((t) => posts.find((p) => p.token === t).brand === 'چری تیگو 5'), '«بدون چینی»');
-  assert.ok(!get({ priceMax: 1e9, exclude: M206 }).some((t) => posts.find((p) => p.token === t).brand.startsWith('پژو 206')), 'excluded model');
-  assert.equal(M.matchLead(lead({ priceMax: 1e9 }), posts, deals, { now: NOW, life: LIFE }).mode, 'budget');
+  assert.ok(!get({ priceMin: 1, priceMax: 1e9, noChinese: true }).some((t) => posts.find((p) => p.token === t).brand === 'چری تیگو 5'), '«بدون چینی»');
+  assert.ok(!get({ priceMin: 1, priceMax: 1e9, exclude: M206 }).some((t) => posts.find((p) => p.token === t).brand.startsWith('پژو 206')), 'excluded model');
+  assert.equal(M.matchLead(lead({ priceMin: 1, priceMax: 1e9 }), posts, deals, { now: NOW, life: LIFE }).mode, 'budget');
   assert.equal(M.matchLead(lead({}), posts, deals, { now: NOW, life: LIFE }), null, 'no model and no budget: nothing to match');
-  assert.equal(M.matchLead(lead({ priceMax: 1e9 }, { type: 'seller' }), posts, deals, { now: NOW, life: LIFE }), null);
+  assert.equal(M.matchLead(lead({ priceMin: 1, priceMax: 1e9 }, { type: 'seller' }), posts, deals, { now: NOW, life: LIFE }), null);
 });
 
 test('«بودجه ناکافی»: no active ad in the budget and the usual price is above it', () => {
@@ -80,7 +80,7 @@ test('«بودجه ناکافی»: no active ad in the budget and the usual pric
   assert.ok(m.insufficient, 'labelled');
   assert.equal(m.noActive, false, 'only one of the two labels');
   assert.ok(m.insufficient.price > 650e6 && m.insufficient.price < 800e6, 'with the usual price of the model next to it');
-  const ok = M.matchLead(lead({ models: M206, priceMax: 760e6 }), posts, deals, { now: NOW, life: LIFE });
+  const ok = M.matchLead(lead({ models: M206, priceMin: 1, priceMax: 760e6 }), posts, deals, { now: NOW, life: LIFE });
   assert.equal(ok.insufficient, null);
   assert.equal(ok.noActive, false, 'there are ads: no label');
 });
@@ -105,7 +105,7 @@ test('the city of the visit: ads of other cities are left out (an ad with no pla
   const { posts } = setup();
   const more = posts.concat([car(700, { token: 'inMashhad', subtitle: 'مشهد، احمدآباد' }), car(700, { token: 'inTehran', subtitle: 'تهران، صادقیه' })]);
   const deals = D.computeDeals(more, { now: NOW, life: LIFE });
-  const get = (city) => M.matchLead(lead({ models: M206, priceMax: 9e8, visitCity: city }), more, deals, { now: NOW, life: LIFE, limit: 50 }).items.map((x) => x.token);
+  const get = (city) => M.matchLead(lead({ models: M206, priceMin: 1, priceMax: 9e8, visitCity: city }), more, deals, { now: NOW, life: LIFE, limit: 50 }).items.map((x) => x.token);
   assert.ok(get('مشهد').includes('inMashhad'));
   assert.ok(!get('مشهد').includes('inTehran'));
   assert.ok(get('هرمزگان، فارس').includes('inTehran'), 'a province is not a city: no filter');
@@ -113,7 +113,7 @@ test('the city of the visit: ads of other cities are left out (an ad with no pla
 
 test('what the bot sends: matched and good ads with when each was first seen; the text for the customer', () => {
   const { posts, deals } = setup();
-  const leads = [lead({ models: M206, priceMax: 760e6 }), lead({ priceMax: 1e9 }, { id: 'L00000000000002' }), lead({ models: M206, priceMax: 9e8 }, { id: 'L00000000000003', stage: 'lost' })];
+  const leads = [lead({ models: M206, priceMin: 1, priceMax: 760e6 }), lead({ priceMin: 1, priceMax: 1e9 }, { id: 'L00000000000002' }), lead({ models: M206, priceMin: 1, priceMax: 9e8 }, { id: 'L00000000000003', stage: 'lost' })];
   const pay = M.matchesPayload(leads, posts, deals, { now: NOW, life: LIFE });
   assert.deepEqual(Object.keys(pay).sort(), ['L00000000000001', 'L00000000000002'], 'closed leads are left out');
   const g = pay.L00000000000001.good.find((x) => x.t === 'cheapNew');
@@ -191,4 +191,19 @@ test('working hours, health and reports', () => {
   assert.deepEqual(dm.models[0], { label: 'پژو 206', n: 2 });
   assert.equal(dm.bands.find((x) => x.label === '۵۰۰ م تا ۱ میلیارد').n, 1);
   assert.equal(dm.noModel, 1);
+});
+
+test('price band and the «under 2B ⇒ no auto-search» rule', () => {
+  const M2 = require('../src/leadmatch');
+  const B = require('../src/leadbot');
+  assert.deepEqual(M2.priceBand({ priceMax: 3e9 }), { lo: 3e9 - 60e6, hi: 3e9 + 60e6, tol: 60e6 });
+  assert.equal(M2.priceBand({ priceMax: 10e9 }).tol, 100e6); // capped
+  assert.equal(M2.priceBand({ priceMax: 1e8 }).tol, 10e6);  // floor
+  const b = M2.priceBand({ priceMin: 2e9, priceMax: 3e9 });
+  assert.equal(b.lo, 2e9 - 60e6);
+  assert.equal(b.hi, 3e9 + 60e6);
+  const lead = (id, max, extra = {}) => ({ id, type: 'buyer', want: { priceMax: max, models: [{ label: 'پژو ۲۰۶', keys: ['x'] }] }, ...extra });
+  assert.equal(B.autoSearchesFor([lead('a', 1.9e9), lead('b', 5e8)]).length, 0);
+  const s = B.autoSearchesFor([lead('a', 3e9), lead('b', 3e9), lead('c', 1e9)]);
+  assert.equal(s.length, 1); // same model and band: one search
 });

@@ -18,10 +18,15 @@
   const HOUR = 36e5;
 
   const TYPES = { buyer: 'خریدار', seller: 'فروشنده / قیمت‌گذاری', trade: 'معاوضه', partner: 'همکار' };
-  const BUY_STAGES = [['new', 'تازه'], ['needs', 'نیازسنجی کامل'], ['sent', 'گزینه فرستاده شد'], ['visit', 'بازدید / کارشناسی'], ['deal', 'معامله شد']];
+  // the buyer path (Cargozin is the buyer's agent): work starts only after a confirmed prepayment or a signed contract
+  const BUY_STAGES = [['new', 'تازه'], ['feasibility', 'امکان‌سنجی'], ['await_pay', 'منتظر پیش‌پرداخت/قرارداد'], ['active', 'فعال'], ['visit', 'بازدید'],
+    ['inspect', 'کارشناسی'], ['sale', 'مبایعه‌نامه'], ['transfer', 'انتقال سند و تحویل'], ['settled', 'تسویه شد']];
+  const PAID_STAGES = ['active', 'visit', 'inspect', 'sale', 'transfer', 'settled']; // these need a payment or a contract
+  const STAGE_MAP = { needs: 'feasibility', sent: 'active', deal: 'settled' }; // old keys, mapped on read; stored data is never rewritten in bulk
+  const normStage = (st) => STAGE_MAP[st] || st;
   const SELL_STAGES = [['new', 'تازه'], ['priced', 'قیمت‌گذاری شد'], ['listed', 'فایل شد'], ['sold', 'فروخته شد']];
   const LOST = 'lost';
-  const CLOSED = ['deal', 'sold', LOST];
+  const CLOSED = ['settled', 'deal', 'sold', LOST];
 
   // «جواب نداد»: 6 tries in 7 days — the same day, 3 hours later the same day, then day 1, 2, 4 and 7
   // after the first unanswered call; then once a month. (Noja: 6 tries in 2 weeks; the car market is faster.)
@@ -30,7 +35,7 @@
   const SMS_AT = [2, 4];          // an SMS to the lead after the 2nd and the 4th unanswered call
   const MONTHLY = 30;
   const PER_DAY = 8;              // old overdue leads come back to the queue this many a day
-  const INTERVAL = { new: 1, needs: 2, sent: 1, visit: 1, priced: 2, listed: 3 }; // days to the next step after a talk, by stage
+  const INTERVAL = { new: 1, feasibility: 2, await_pay: 1, active: 1, visit: 1, inspect: 1, sale: 2, transfer: 2, needs: 2, sent: 1, priced: 2, listed: 3 }; // days to the next step after a talk, by stage
   const RANK = { urgent: 0, timed: 1, new: 1, na: 2, set: 3, later: 3, stage: 4, recall: 5 };
   const NA_RE = /(^|\s)ج\s*\.?\s*ن(\s|\.|$)|جواب\s*ن(داد|میده|می‌ده)|پاسخ\s*نداد|خاموش|در\s*دسترس\s*نیست|اشغال/;
   const WD = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
@@ -137,14 +142,63 @@
   // ---------- stages ----------
   const stagesOf = (type, sell) => (type === 'seller' || sell ? SELL_STAGES : BUY_STAGES);
   function stageLabel(lead, sell) {
-    const st = sell ? lead.sellStage || 'new' : lead.stage || 'new';
+    const st = sell ? normStage(lead.sellStage || 'new') : stageOf(lead);
     if (st === LOST) return 'منصرف';
     const s = stagesOf(lead.type, sell).find((x) => x[0] === st);
     return s ? s[1] : st;
   }
   const isPartner = (lead) => lead && lead.type === 'partner';
-  const isClosed = (lead) => !!lead && CLOSED.includes(lead.stage || 'new');
+  const isClosed = (lead) => !!lead && CLOSED.includes(normStage(lead.stage || 'new'));
+  /** A confirmed prepayment (or fee), or a signed in-person contract. */
+  const isPaid = (lead) => !!lead && (!!lead.contractSigned || (Array.isArray(lead.payments) && lead.payments.some((p) => p && p.status === 'confirmed' && (p.kind === 'prepay' || p.kind === 'fee'))));
+  /**
+   * Before phase 2A a buyer could be «active» or later with no payment: such a lead is shown and treated as «await_pay»
+   * (settled / lost stay). The host does the same on read and sets lead.legacyUnpaid; this works on any copy.
+   */
+  const LEGACY_STAGES = ['active', 'visit', 'inspect', 'sale', 'transfer'];
+  const legacyUnpaid = (lead) => !!lead && lead.type !== 'seller' && lead.type !== 'partner' && !isPaid(lead)
+    && (lead.legacyUnpaid === true || LEGACY_STAGES.includes(normStage(lead.stage || 'new')));
+  /** The buyer stage as it counts now: old keys mapped, unpaid «active or later» = await_pay. */
+  const stageOf = (lead) => (legacyUnpaid(lead) ? 'await_pay' : normStage((lead && lead.stage) || 'new'));
+  const PAY_BLOCK = 'برای رفتن به این مرحله پیش‌پرداخت تأییدشده یا قرارداد حضوری امضاشده لازم است.';
+  /**
+   * What may still be given back: confirmed prepay/fee − confirmed refunds − the value of the services already done
+   * (its own cost, else the fixed price of the item in the price list; never below 0). Shown only; no automatic action.
+   */
+  function refundable(lead, items = []) {
+    const sum = (kinds) => (lead.payments || []).filter((p) => p && p.status === 'confirmed' && kinds.includes(p.kind)).reduce((a, p) => a + (Number(p.amount) || 0), 0);
+    const done = (lead.servicesDone || []).reduce((a, d) => {
+      if (Number.isFinite(Number(d.cost)) && d.cost !== '' && d.cost != null) return a + Number(d.cost);
+      const it = items.find((x) => x.code === d.code);
+      return a + (it && it.kind === 'fixed' && Number(it.value) > 0 ? Number(it.value) : 0);
+    }, 0);
+    return Math.max(0, sum(['prepay', 'fee']) - sum(['refund']) - done);
+  }
   const isOpen = (lead) => !!lead && !isPartner(lead) && !isClosed(lead) && !lead.deleted;
+
+  // ---------- inspection (کارشناسی کارنامه) ----------
+  const DECISION_MS = 48 * HOUR; // contract clause 5-2: the buyer decides within 48 hours of the report
+  /**
+   * Saving an inspection: the inspection itself, a done service K1 (so the refundable amount goes down), the stage «inspect»
+   * and the decision deadline (report given + 48 h). { set, unset, notes } for the lead patch; { blocked, msg } if unpaid.
+   * i: { carTitle, visitId?, at, cost?, reportUrl, result: ok|issues|reject, reportGivenAt?, note }; items: the price list.
+   */
+  function inspectionPatch(lead, i, items = [], now = Date.now()) {
+    if (!isPaid(lead)) return { blocked: true, msg: PAY_BLOCK };
+    const k1 = items.find((x) => x.code === 'K1');
+    const given = Number(i.reportGivenAt) > 0 ? Number(i.reportGivenAt) : null;
+    const cost = i.cost !== '' && i.cost != null && Number.isFinite(Number(i.cost)) ? Number(i.cost) : (k1 && k1.kind === 'fixed' && Number(k1.value) > 0 ? Number(k1.value) : 0);
+    const at = Number(i.at) > 0 ? Number(i.at) : now;
+    const insp = { id: `I${now.toString(36)}`, carTitle: String(i.carTitle || ''), at, cost, reportUrl: String(i.reportUrl || ''), result: ['ok', 'issues', 'reject'].includes(i.result) ? i.result : 'ok', note: String(i.note || '') };
+    if (i.visitId) insp.visitId = i.visitId;
+    if (given) { insp.reportGivenAt = given; insp.decisionDeadline = given + DECISION_MS; }
+    const set = { inspections: [...(lead.inspections || []), insp], servicesDone: [...(lead.servicesDone || []), { code: 'K1', at, cost }] };
+    const order = BUY_STAGES.map((x) => x[0]);
+    if (order.indexOf(stageOf(lead)) < order.indexOf('inspect')) set.stage = 'inspect';
+    if (insp.decisionDeadline) set.decisionDeadline = insp.decisionDeadline;
+    const label = { ok: 'سالم', issues: 'دارای ایراد', reject: 'رد شد' }[insp.result];
+    return { set, unset: [], notes: [{ id: noteId(), t: now, kind: 'event', text: `کارشناسی «${insp.carTitle}» ثبت شد — ${label}` }], inspection: insp };
+  }
 
   // ---------- the next step of a lead ----------
   /** Contact attempts and talks, oldest first. */
@@ -209,7 +263,7 @@
       P.set(l.id, pl);
       if (pl.day < T - 7 && pl.kind !== 'urgent') old.push(l);
     }
-    const prog = (l) => { const i = BUY_STAGES.findIndex((s) => s[0] === (l.stage || 'new')); return i < 0 ? 0 : i; };
+    const prog = (l) => { const i = BUY_STAGES.findIndex((s) => s[0] === stageOf(l)); return i < 0 ? 0 : i; };
     old.sort((a, b) => prog(b) - prog(a) || P.get(a.id).at - P.get(b.id).at);
     old.forEach((l, i) => { const pl = P.get(l.id); pl.was = pl.at; pl.day = T + Math.floor(i / PER_DAY); pl.at = dayStart(pl.day); pl.spread = true; });
     return P;
@@ -225,10 +279,12 @@
       if (!pl || pl.day > T) continue;
       (pl.wait ? wait : due).push(l);
     }
+    // cash buyers first, then trades, then the rest; the order inside each group stays
+    const grp = (l) => (l.want && l.want.cash ? 0 : l.type === 'trade' ? 1 : 2);
     due.sort((a, b) => {
       const x = plans.get(a.id);
       const y = plans.get(b.id);
-      return (RANK[x.kind] - RANK[y.kind]) || (x.at - y.at);
+      return (grp(a) - grp(b)) || (RANK[x.kind] - RANK[y.kind]) || (x.at - y.at);
     });
     wait.sort((a, b) => (a.callRetryAt || 0) - (b.callRetryAt || 0));
     return { due, wait };
@@ -269,7 +325,7 @@
     };
     const when = (r) => (r.at ? `ساعت ${clock(r.at)} امروز` : relDay(dayOf(now) + r.d, now));
     const path = stagesOf(lead.type, sell);
-    const cur = sell ? lead.sellStage || 'new' : lead.stage || 'new';
+    const cur = sell ? normStage(lead.sellStage || 'new') : stageOf(lead);
     const stageKey = sell ? 'sellStage' : 'stage';
     let msg = '';
 
@@ -306,6 +362,7 @@
     }
     if (kind === 'stage') {
       if (!stage || stage === cur) return { patch: null, msg: '' };
+      if (!sell && PAID_STAGES.includes(stage) && !PAID_STAGES.includes(cur) && !isPaid(lead)) return { patch: null, msg: PAY_BLOCK, blocked: true };
       patch.set[stageKey] = stage;
       event(`مرحله: ${(path.find((s) => s[0] === stage) || [0, stage])[1]}`);
       return { patch, msg: `مرحله: ${(path.find((s) => s[0] === stage) || [0, stage])[1]}` };
@@ -319,14 +376,15 @@
       const i = path.findIndex((s) => s[0] === cur);
       const ns = path[i + 1];
       if (!ns) return { patch: null, msg: '' };
+      if (!sell && PAID_STAGES.includes(ns[0]) && !PAID_STAGES.includes(cur) && !isPaid(lead)) return { patch: null, msg: PAY_BLOCK, blocked: true };
       toStage = ns[0];
       label = `رفت به مرحلهٔ «${ns[1]}»`;
     } else if (kind === 'sent') {
       label = 'گزینه فرستاده شد';
-      if (path.findIndex((s) => s[0] === cur) < path.findIndex((s) => s[0] === 'sent')) toStage = 'sent';
+      if (isPaid(lead) && path.findIndex((s) => s[0] === cur) < path.findIndex((s) => s[0] === 'active')) toStage = 'active'; // unpaid: only the note
     } else if (kind === 'visit') {
       label = 'قرار بازدید';
-      if (path.findIndex((s) => s[0] === cur) < path.findIndex((s) => s[0] === 'visit')) toStage = 'visit';
+      if (isPaid(lead) && path.findIndex((s) => s[0] === cur) < path.findIndex((s) => s[0] === 'visit')) toStage = 'visit';
     } else return { patch: null, msg: '' };
     const r = nextOf(lead, { text: extra, pick, stage: toStage || cur }, now);
     add(r.at ? `${label} · تماس دوباره ساعت ${clock(r.at)}` : label);
@@ -413,7 +471,7 @@
         const r = m.get(k) || { key: k, n: 0, called: 0, deal: 0, lost: 0 };
         r.n++;
         if (callsOf(l).length) r.called++;
-        if (['deal', 'sold'].includes(l.stage)) r.deal++;
+        if (['settled', 'deal', 'sold'].includes(normStage(l.stage))) r.deal++;
         if (l.stage === LOST) r.lost++;
         m.set(k, r);
       }
@@ -442,7 +500,7 @@
     TYPES, BUY_STAGES, SELL_STAGES, LOST, CLOSED, CAD, RETRY_HOURS, SMS_AT, MONTHLY, PER_DAY, INTERVAL, RANK, WD, MN, CHIPS, HCHIPS, NA_RE,
     DAY, HOUR, dayOf, dayStart, atHour, jalali, jd, relDay, ago, clock, fa, en,
     parseDays, parseHour, atOf, nextOf, nextAfterNa, naStreak, callsOf, isNa,
-    stagesOf, stageLabel, isOpen, isClosed, isPartner, plan, buildPlans, queue, act, applyPatch, phoneKey, noteId,
+    stagesOf, stageLabel, normStage, stageOf, legacyUnpaid, inspectionPatch, DECISION_MS, isPaid, refundable, PAID_STAGES, isOpen, isClosed, isPartner, plan, buildPlans, queue, act, applyPatch, phoneKey, noteId,
   };
   root.NojaLeads = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

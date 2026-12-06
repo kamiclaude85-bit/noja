@@ -73,9 +73,9 @@ function indexAndDaysCards() {
   const box = h('div');
   const draw = (key) => {
     const s = idx.series(`m:${key}`);
-    box.replaceChildren(s && s.length > 1 ? [
+    box.replaceChildren(...(s && s.length > 1 ? [
       h('p', { class: 'big num' }, pctFa(s[s.length - 1].v / s[0].v - 1), h('small', { class: 'muted' }, ' در ۶۰ روز اخیر')),
-      marketSpark(s.map((x) => ({ v: x.v / 100 })), 560, 120)] : h('p', { class: 'muted' }, 'داده کم است.'));
+      marketSpark(s.map((x) => ({ v: x.v / 100 })), 560, 120)] : [h('p', { class: 'muted' }, 'داده کم است.')]));
   };
   const sel = h('select', { 'aria-label': 'مدل', onchange: (e) => draw(e.target.value) }, models.map((m) => h('option', { value: m.model }, `${names.get(m.model) || m.model} (${fa(m.n)})`)));
   if (models.length) draw(models[0].model);

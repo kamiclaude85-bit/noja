@@ -70,7 +70,7 @@ function dashBotCard() {
 
 /** Puts the cards under the page head of the dashboard (online panel only; each card by permission). */
 async function mountDashCards(view) {
-  if (!App.host || !App.perms) return;
+  if (!view || !App.host || !App.perms) return;
   const page = view.firstElementChild;
   if (!page) return;
   let box = page.querySelector('#dashCards');

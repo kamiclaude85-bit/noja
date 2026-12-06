@@ -55,14 +55,30 @@ function users_route(string $path, string $method): void {
     $u = perm_user();
     if ($path === '/me' && $method === 'GET') {
         $role = role_load($u['role']);
-        json_out(200, ['user' => user_public($u), 'perms' => $u['perms'], 'role' => $role ? ['id' => $role['id'], 'name' => $role['name']] : null, 'mustChange' => $u['mustChange'], 'now' => now_ms()]);
+        json_out(200, ['user' => user_public($u), 'perms' => $u['perms'], 'role' => $role ? ['id' => $role['id'], 'name' => $role['name']] : null, 'mustChange' => $u['mustChange'], 'broker' => broker_public(), 'now' => now_ms()]);
+    }
+    if ($path === '/me/broker' && $method === 'POST') {
+        $b = body_json(400000);
+        $cur = broker_public();
+        $name = array_key_exists('name', $b) ? mb_substr(trim((string) $b['name']), 0, 60) : $cur['name'];
+        $link = array_key_exists('link', $b) ? trim((string) $b['link']) : $cur['link'];
+        if ($link !== '' && !preg_match('#^https?://[^\s<>"\']{3,200}$#i', $link)) json_out(400, ['error' => 'نشانی صفحهٔ لینک باید با http یا https شروع شود.']);
+        $logo = array_key_exists('logo', $b) ? (string) $b['logo'] : $cur['logo'];
+        if ($logo !== '' && (!preg_match('#^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$#', $logo) || strlen($logo) > 300000)) json_out(400, ['error' => 'لوگو باید تصویر png، jpg یا webp و کمتر از ۲۰۰ کیلوبایت باشد.']);
+        kv_set('broker', ['name' => $name, 'link' => $link, 'logo' => $logo]);
+        act_log('settings_change', 'اطلاعات کارگزین', '');
+        json_out(200, ['broker' => broker_public()]);
     }
     if ($path === '/me/password' && $method === 'POST') {
         $b = body_json(5000);
-        if (!password_verify((string) ($b['old'] ?? ''), $u['hash'])) {
+        // the same lock as the sign-in: a stolen open session must not guess the current password
+        if (($left = login_locked($u['username'], login_ip())) > 0) json_out(429, ['error' => 'چند بار رمز را اشتباه زدید؛ ' . ceil($left / 60) . ' دقیقهٔ دیگر دوباره امتحان کنید.', 'retry' => $left]);
+        if (!perm_password_ok((string) ($b['old'] ?? ''), $u['hash'])) {
+            login_failed($u['username'], login_ip());
             act_log('password_fail', '', '');
             json_out(400, ['error' => 'رمز فعلی درست نیست.']);
         }
+        login_cleared($u['username']);
         $new = (string) ($b['new'] ?? '');
         if (($why = perm_password_error($new, $u['username'])) !== null) json_out(400, ['error' => $why]);
         if (password_verify($new, $u['hash'])) json_out(400, ['error' => 'رمز تازه باید با رمز قبلی فرق داشته باشد.']);
@@ -182,6 +198,13 @@ function users_route(string $path, string $method): void {
             + ['users' => array_map(function ($x) { return ['id' => $x['id'], 'name' => $x['name'], 'lastSeen' => $x['lastSeen'], 'online' => $x['lastSeen'] > now_ms() - PERM_ONLINE_MS]; }, users_all())]);
     }
     json_out(404, ['error' => 'not found']);
+}
+
+/** The brokerage's own name, logo (a small data URI) and link-page URL; empty = the Cargozin default. */
+function broker_public(): array {
+    $b = kv_get('broker');
+    $b = is_array($b) ? $b : [];
+    return ['name' => (string) ($b['name'] ?? ''), 'link' => (string) ($b['link'] ?? 'https://car-gozin.com/link'), 'logo' => (string) ($b['logo'] ?? '')];
 }
 
 /** Only an owner may give the owner role; nobody gives a role holding permissions he lacks. */

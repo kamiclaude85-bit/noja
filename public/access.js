@@ -19,8 +19,9 @@ const PAGE_PERMS = {
   dash: ['dash.view'], ads: ['market.ads'], deals: ['market.ads'], story: ['market.ads'],
   prices: ['market.prices'], market: ['market.prices', 'market.ads'], search: ['market.searches'],
   runs: ['market.searches', 'market.bot'], run: ['market.searches', 'market.bot'],
-  settings: ['settings.manage', 'market.bot'], backup: ['backup.manage'],
-  leads: ['leads.view', 'leads.add'], users: ['users.manage'], activity: ['activity.view'], errors: ['errors.view'],
+  settings: ['settings.manage', 'market.bot', 'leads.settings'], backup: ['backup.manage'],
+  leads: ['leads.view', 'leads.add'], visits: ['leads.view'], contracts: ['leads.edit'], myAccount: ['account.own'],
+  receivables: ['finance.view'], ledger: ['finance.view'], expertsAcc: ['finance.view'], financeReport: ['finance.view'], users: ['users.manage'], activity: ['activity.view'], errors: ['errors.view'],
 };
 const pageAllowed = (name) => !PAGE_PERMS[name] || canAny(PAGE_PERMS[name]);
 /** The first page this user may open (his home). */
@@ -36,6 +37,7 @@ async function loadMe() {
     App.me = r.user;
     App.perms = Array.isArray(r.perms) ? r.perms : null;
     App.mustChange = !!r.mustChange;
+    App.broker = r.broker || null;
   } catch (e) {
     if (e.status === 401) return false; // api() has shown the sign-in
     App.perms = null; // the PC panel: no users
@@ -46,6 +48,14 @@ async function loadMe() {
   return true;
 }
 
+/** The name and logo in the menu header: the brokerage's own (settings) or the Cargozin default. */
+function applyBrand() {
+  const b = App.broker || {};
+  const n = $('#brandName'); const img = $('#brandLogo');
+  if (n) n.textContent = (b.name || '').trim() || 'کارگزین';
+  if (img) img.src = /^data:image\/(png|jpeg|webp);base64,/.test(b.logo || '') ? b.logo : 'icons/cargozin-logo.png';
+}
+
 /** The menu: an item without a permission is hidden, and so is a heading with nothing under it. */
 function applyPerms() {
   for (const a of $$('[data-perm]')) a.dataset.denied = canAny(a.dataset.perm) ? '' : '1';
@@ -54,11 +64,14 @@ function applyPerms() {
     let group = null; let any = false;
     const close = () => { if (group) group.hidden = !any; };
     for (const el of Array.from(nav.children)) {
-      if (el.classList.contains('nav-group')) { close(); group = el; any = false; } else if (!el.hidden) any = true;
+      if (el.classList.contains('nav-sec')) { close(); group = el; any = false; }
+      else if (el.classList.contains('nav-group')) { close(); group = null; el.hidden = !el.querySelector('a:not([hidden])'); } // a collapsible group hides itself when empty
+      else if (!el.hidden) any = true;
     }
     close();
   }
   const who = $('#whoami');
+  applyBrand();
   if (who) who.textContent = App.me ? `${App.me.name}${App.me.roleName ? ` · ${App.me.roleName}` : ''}` : '';
 }
 

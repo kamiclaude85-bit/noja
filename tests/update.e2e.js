@@ -72,7 +72,7 @@ async function main() {
   fs.rmSync(path.join(site, 'preflight.json'), { force: true });
   const server = spawn(php, ['-d', 'display_errors=1', '-d', 'opcache.enable=0', '-d', 'opcache.enable_cli=0', '-d', `session.save_path=${sessions}`, '-S', `127.0.0.1:${PORT}`, '-t', site, path.join(ROOT, 'host', 'dev-router.php')], { stdio: 'ignore' });
   try {
-    for (let i = 0; i < 50; i++) { try { await fetch(BASE); break; } catch (_) { await sleep(100); } }
+    for (let i = 0; i < 50; i++) { try { await (await fetch(BASE)).text(); break; } /* read to the end: Node 24 fails on an unread large body */ catch (_) { await sleep(100); } }
     await fetch(`${BASE}setup.php`, { method: 'POST', body: new URLSearchParams({ user: 'owner', pass: 'test-pass-123', pass2: 'test-pass-123' }) });
     const login = await fetch(`${BASE}api/session`, { method: 'POST', body: JSON.stringify({ user: 'owner', pass: 'test-pass-123' }) });
     assert.equal(login.status, 200);

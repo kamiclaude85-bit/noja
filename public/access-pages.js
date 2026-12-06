@@ -5,7 +5,7 @@
 
 const ACT_LABEL = {
   login: 'ورود', logout: 'خروج', login_fail: 'ورود ناموفق', password_change: 'تغییر رمز', password_fail: 'رمز فعلی اشتباه',
-  lead_add: 'ثبت لید', lead_edit: 'ویرایش لید', lead_note: 'یادداشت لید', lead_assign: 'واگذاری لید', lead_delete: 'حذف لید', lead_import: 'ورود لید از اکسل', lead_export: 'خروجی لیدها',
+  lead_add: 'ثبت لید', lead_edit: 'ویرایش لید', lead_note: 'یادداشت لید', lead_assign: 'واگذاری لید', lead_transfer: 'انتقال لیدها', lead_delete: 'حذف لید', lead_import: 'ورود لید از اکسل', lead_export: 'خروجی لیدها',
   user_add: 'کاربر تازه', user_edit: 'ویرایش کاربر', user_disable: 'غیرفعال‌سازی کاربر', user_enable: 'فعال‌سازی کاربر', user_reset: 'رمز موقت تازه',
   role_add: 'نقش تازه', role_edit: 'ویرایش نقش', role_delete: 'حذف نقش',
   search_add: 'جستجوی تازه', search_edit: 'ویرایش جستجو', search_delete: 'حذف جستجو', search_delete_all: 'حذف همهٔ جستجوها', bot_control: 'کنترل ربات',
@@ -24,8 +24,60 @@ function showTempPassword(user, temp) {
     h('button', { class: 'btn primary', type: 'button', onclick: close }, 'بستم')]);
 }
 
+/**
+ * «انتقال لیدها»: the OPEN leads of one user go to another user, or are split by the weights (preview → apply).
+ * Closed leads (deal / sold / lost) stay with the old owner; each moved lead gets a note and the log one entry.
+ */
+function transferDialog(from, users, after) {
+  const targets = users.filter((x) => x.active && x.id !== from.id);
+  const to = h('select', { 'aria-label': 'کاربر مقصد' }, targets.map((x) => h('option', { value: x.id }, x.name)), h('option', { value: '' }, 'تقسیم بر اساس وزن‌ها'));
+  const info = h('p', { class: 'muted', 'aria-live': 'polite' }, '…');
+  const apply = h('button', { class: 'btn primary', type: 'button', disabled: true }, 'انتقال');
+  let busy = false;
+  const preview = async () => {
+    apply.disabled = true; info.textContent = '…';
+    try {
+      const r = await api('/api/leads/transfer', { method: 'POST', body: { from: from.id, to: to.value } });
+      info.replaceChildren(r.count ? `${fa(r.count)} لید باز از «${from.name}» منتقل می‌شود${r.split.length > 1 || !to.value ? ': ' + r.split.map((x) => `${x.name} (${fa(x.n)})`).join('، ') : ''}. لیدهای بسته (معامله، فروخته‌شده، ازدست‌رفته) پیش خود او می‌مانند.` : 'این کاربر لید بازی ندارد.');
+      apply.disabled = !r.count;
+    } catch (e) { info.textContent = e.message; }
+  };
+  to.addEventListener('change', preview);
+  openDialog(`انتقال لیدهای «${from.name}»`, h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
+    h('label', { class: 'field' }, h('span', null, 'انتقال به'), to), info), (close) => [
+    h('button', { class: 'btn', type: 'button', onclick: close }, 'بعداً'),
+    Object.assign(apply, { onclick: async () => {
+      if (busy) return;
+      busy = true; apply.disabled = true;
+      try {
+        const r = await api('/api/leads/transfer', { method: 'POST', body: { from: from.id, to: to.value, confirm: true } });
+        close(); toast(`${fa(r.done)} لید منتقل شد.`);
+        if (after) await after();
+      } catch (e) { toast(e.message, 'err'); apply.disabled = false; }
+      busy = false;
+    } })]);
+  if (targets.length) preview(); else info.textContent = 'کاربر فعال دیگری برای انتقال نیست.';
+}
+
+/** «تغییر رمز من»: the current password and the new one twice. */
+function passwordDialog() {
+  const inp = (n, ac) => h('input', { name: n, type: 'password', dir: 'ltr', autocomplete: ac, required: true });
+  const old = inp('old', 'current-password'); const n1 = inp('new1', 'new-password'); const n2 = inp('new2', 'new-password');
+  const err = h('p', { class: 'form-error', role: 'alert' });
+  const f = (l, el) => h('label', { class: 'field' }, h('span', null, l), el);
+  openDialog('تغییر رمز من', h('div', { style: 'display:flex;flex-direction:column;gap:10px' }, f('رمز فعلی', old), f('رمز تازه (دست‌کم ۸ حرف)', n1), f('تکرار رمز تازه', n2), err), (close) => [
+    h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
+    h('button', { class: 'btn primary', type: 'button', onclick: async (e) => {
+      err.textContent = '';
+      if (n1.value !== n2.value) { err.textContent = 'دو رمز تازه یکی نیستند.'; return; }
+      e.currentTarget.disabled = true;
+      try { await api('/api/me/password', { method: 'POST', body: { old: old.value, new: n1.value } }); close(); toast('رمز عوض شد.'); } catch (ex) { err.textContent = ex.message; e.currentTarget.disabled = false; }
+    } }, 'ذخیره')]);
+}
+
 let USERS_TAB = 'users';
 async function renderUsers(view) {
+  if (!view) return;
   if (!App.host) { view.replaceChildren(h('div', { class: 'page narrow-ish' }, pageHead('کاربران و نقش‌ها', 'کاربران در پنل آنلاین‌اند.'))); return; }
   const body = h('div');
   const tabBtn = (id, label) => h('button', { class: `btn sm${USERS_TAB === id ? ' on' : ''}`, type: 'button', onclick: () => { USERS_TAB = id; draw(); } }, label);
@@ -49,7 +101,9 @@ async function renderUsers(view) {
         try {
           if (u) {
             await api(`/api/users/${encodeURIComponent(u.id)}`, { method: 'POST', body: { name: name.value, phone: phone.value, role: role.value, active: active.checked } });
+            const deactivated = u.active && !active.checked;
             close(); toast('ذخیره شد.');
+            if (deactivated && can('leads.assign')) { await load(); draw(); transferDialog(u, data.users, async () => { await load(); draw(); }); return; } // his open leads need a new owner
           } else {
             const r = await api('/api/users', { method: 'POST', body: { username: username.value, name: name.value, phone: phone.value, role: role.value } });
             close(); showTempPassword(r.user, r.tempPassword);
@@ -91,6 +145,7 @@ async function renderUsers(view) {
         h('small', null, `${u.username} · ${roleName(u.role)} · ${u.online ? 'آنلاین' : u.lastSeen ? `آخرین فعالیت ${whenShort(u.lastSeen)}` : 'هنوز وارد نشده'}${u.mustChange ? ' · رمز موقت' : ''}`)),
       h('div', { class: 'item-actions' },
         h('button', { class: 'btn sm', type: 'button', onclick: () => userDialog(u) }, 'ویرایش'),
+        can('leads.assign') ? h('button', { class: 'btn sm', type: 'button', onclick: () => transferDialog(u, data.users, async () => { await load(); draw(); }) }, 'انتقال لیدها') : null,
         h('button', { class: 'btn sm', type: 'button', onclick: async () => {
           if (!window.confirm(`رمز «${u.name}» عوض شود؟ رمز قبلی کار نمی‌کند.`)) return;
           try { const r = await api(`/api/users/${encodeURIComponent(u.id)}/reset`, { method: 'POST', body: {} }); showTempPassword(r.user, r.tempPassword); await load(); draw(); } catch (e) { toast(e.message, 'err'); }
@@ -116,6 +171,7 @@ async function renderUsers(view) {
 }
 
 async function renderActivity(view) {
+  if (!view) return;
   if (!App.host) { view.replaceChildren(h('div', { class: 'page narrow-ish' }, pageHead('لاگ فعالیت', 'لاگ فعالیت در پنل آنلاین است.'))); return; }
   const actor = h('select', { 'aria-label': 'کاربر' });
   const action = h('select', { 'aria-label': 'کار' }, [['', 'همهٔ کارها'], ...Object.entries(ACT_LABEL)].map(([v, t]) => h('option', { value: v }, t)));

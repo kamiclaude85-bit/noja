@@ -66,33 +66,59 @@
   <div class="shell">
     <aside class="side" id="side" aria-label="منو">
       <button class="btn ghost icon-only side-close" id="sideClose" type="button" aria-label="بستن منو"><svg class="icon"><use href="#i-x"/></svg></button>
-      <a class="logo" href="#/"><img src="icons/icon48.png" alt="" width="34" height="34"><span>ردیاب<small>پیگیری آگهی‌های خودرو</small></span></a>
-      <nav class="nav">
-        <div class="nav-group">کار روزانه</div>
+      <a class="side-brand" href="#/"><span class="brand-logo"><img id="brandLogo" src="icons/cargozin-logo.png" alt="" width="64" height="34"></span><span class="brand-name"><b id="brandName">کارگزین</b><small>ردیاب · پیگیری خودرو</small></span></a>
+      <nav class="nav" id="nav">
+        <div class="nav-sec">کار روزانه</div>
         <a href="#/" data-nav="dash" data-perm="dash.view"><svg class="icon"><use href="#i-home"/></svg>پیشخوان</a>
-        <a href="#/leads" data-nav="leads" data-perm="leads.view leads.add"><svg class="icon"><use href="#i-user"/></svg>پیگیری لید<span class="nav-badge red" data-badge="leads" hidden></span></a>
+        <a href="#/leads" data-nav="leads" data-perm="leads.view leads.add"><svg class="icon"><use href="#i-user"/></svg>پیگیری لید<span class="nav-badge soft" data-badge="leadsUrgent" hidden></span><span class="nav-badge red" data-badge="leads" hidden></span></a>
+        <a href="#/visits" data-nav="visits" data-perm="leads.view" data-host-only hidden><svg class="icon"><use href="#i-calendar"/></svg>بازدیدها<span class="nav-badge" data-badge="visits" hidden></span></a>
+        <a href="#/contracts" data-nav="contracts" data-perm="leads.edit" data-host-only hidden><svg class="icon"><use href="#i-note"/></svg>قراردادها</a>
+        <a href="#/my-account" data-nav="myAccount" data-perm="account.own" data-host-only hidden><svg class="icon"><use href="#i-user"/></svg>حساب من</a>
         <a href="#/ads?view=calls" data-nav="calls" data-perm="market.ads"><svg class="icon"><use href="#i-phone"/></svg>تماس‌های امروز<span class="nav-badge red" data-badge="calls" hidden></span></a>
-        <div class="nav-group">بازار</div>
-        <a href="#/ads" data-nav="ads" data-perm="market.ads"><svg class="icon"><use href="#i-list"/></svg>آگهی‌ها (پیگیری)<span class="nav-badge" data-badge="new" hidden></span></a>
+        <div class="nav-sec">بازار</div>
+        <a href="#/ads" data-nav="ads" data-perm="market.ads"><svg class="icon"><use href="#i-list"/></svg>آگهی‌ها<span class="nav-badge" data-badge="new" hidden></span></a>
         <a href="#/deals" data-nav="deals" data-perm="market.ads"><svg class="icon"><use href="#i-flame"/></svg>پیشنهاد ویژه<span class="nav-badge deal" data-badge="deals" hidden></span></a>
-        <a href="#/prices" data-nav="prices" data-perm="market.prices"><svg class="icon"><use href="#i-trend"/></svg>قیمت‌یاب و «ماشین خودم چند؟»</a>
+        <a href="#/prices" data-nav="prices" data-perm="market.prices"><svg class="icon"><use href="#i-trend"/></svg>قیمت‌یاب</a>
         <a href="#/market" data-nav="market" data-perm="market.prices market.ads"><svg class="icon"><use href="#i-gauge"/></svg>تحلیل بازار</a>
-        <a href="#/search" data-nav="search" data-perm="market.searches"><svg class="icon"><use href="#i-search"/></svg>جستجوی ماشین</a>
-        <a href="#/runs" data-nav="runs" data-perm="market.searches market.bot"><svg class="icon"><use href="#i-history"/></svg>جستجوها و وضعیت ربات<span class="live-dot" data-live hidden title="ربات در حال کار است"></span></a>
         <a href="#/story" data-nav="story" data-perm="market.ads"><svg class="icon"><use href="#i-image"/></svg>استوری روزانه</a>
-        <div class="nav-group">گزارش</div>
-        <a href="#/leads?tab=report" data-nav="report" data-perm="reports.view"><svg class="icon"><use href="#i-gauge"/></svg>گزارش لیدها</a>
-        <div class="nav-group">مدیریت</div>
-        <a href="#/users" data-nav="users" data-perm="users.manage" data-host-only hidden><svg class="icon"><use href="#i-user"/></svg>کاربران و نقش‌ها</a>
-        <a href="#/settings" data-nav="settings" data-perm="settings.manage market.bot"><svg class="icon"><use href="#i-sliders"/></svg>تنظیمات</a>
-        <a href="#/activity" data-nav="activity" data-perm="activity.view" data-host-only hidden><svg class="icon"><use href="#i-history"/></svg>لاگ فعالیت</a>
-        <a href="#/errors" data-nav="errors" data-perm="errors.view" data-host-only hidden><svg class="icon"><use href="#i-alert"/></svg>لاگ خطا</a>
-        <a href="#/backup" data-nav="backup" data-perm="backup.manage"><svg class="icon"><use href="#i-more"/></svg>آپدیت و پشتیبان</a>
+        <div class="nav-group" data-group="bot">
+          <button class="nav-group-h" type="button" aria-expanded="true"><svg class="icon"><use href="#i-search"/></svg><span>ربات</span><svg class="icon chev"><use href="#i-down"/></svg></button>
+          <div class="nav-submenu">
+            <a href="#/search" data-nav="search" data-perm="market.searches"><svg class="icon"><use href="#i-search"/></svg>جستجوی ماشین</a>
+            <a href="#/runs" data-nav="runs" data-perm="market.searches market.bot"><svg class="icon"><use href="#i-history"/></svg>جستجوها و وضعیت ربات<span class="live-dot" data-live hidden title="ربات در حال کار است"></span></a>
+          </div>
+        </div>
+        <div class="nav-group" data-group="reports">
+          <button class="nav-group-h" type="button" aria-expanded="true"><svg class="icon"><use href="#i-gauge"/></svg><span>گزارش‌ها</span><svg class="icon chev"><use href="#i-down"/></svg></button>
+          <div class="nav-submenu">
+            <a href="#/leads?tab=report" data-nav="report" data-perm="reports.view"><svg class="icon"><use href="#i-gauge"/></svg>گزارش لیدها</a>
+          </div>
+        </div>
+        <div class="nav-group" data-group="money">
+          <button class="nav-group-h" type="button" aria-expanded="true"><svg class="icon"><use href="#i-database"/></svg><span>مالی</span><svg class="icon chev"><use href="#i-down"/></svg></button>
+          <div class="nav-submenu">
+            <a href="#/receivables" data-nav="receivables" data-perm="finance.view" data-host-only hidden><svg class="icon"><use href="#i-funnel"/></svg>معاملات و طلب‌ها<span class="nav-badge red" data-badge="recv" hidden></span></a>
+            <a href="#/ledger" data-nav="ledger" data-perm="finance.view" data-host-only hidden><svg class="icon"><use href="#i-note"/></svg>دفتر هزینه</a>
+            <a href="#/experts-acc" data-nav="expertsAcc" data-perm="finance.view" data-host-only hidden><svg class="icon"><use href="#i-user"/></svg>حساب کارشناس‌ها</a>
+            <a href="#/finance-report" data-nav="financeReport" data-perm="finance.view" data-host-only hidden><svg class="icon"><use href="#i-trend"/></svg>گزارش ماهانه</a>
+          </div>
+        </div>
+        <div class="nav-group" data-group="admin">
+          <button class="nav-group-h" type="button" aria-expanded="true"><svg class="icon"><use href="#i-sliders"/></svg><span>مدیریت و تنظیمات</span><svg class="icon chev"><use href="#i-down"/></svg></button>
+          <div class="nav-submenu">
+            <a href="#/users" data-nav="users" data-perm="users.manage" data-host-only hidden><svg class="icon"><use href="#i-user"/></svg>کاربران و نقش‌ها</a>
+            <a href="#/settings" data-nav="settings" data-perm="settings.manage market.bot leads.settings"><svg class="icon"><use href="#i-sliders"/></svg>تنظیمات</a>
+            <a href="#/activity" data-nav="activity" data-perm="activity.view" data-host-only hidden><svg class="icon"><use href="#i-history"/></svg>لاگ فعالیت</a>
+            <a href="#/errors" data-nav="errors" data-perm="errors.view" data-host-only hidden><svg class="icon"><use href="#i-alert"/></svg>لاگ خطا</a>
+            <a href="#/backup" data-nav="backup" data-perm="backup.manage"><svg class="icon"><use href="#i-more"/></svg>آپدیت و پشتیبان</a>
+          </div>
+        </div>
       </nav>
       <div class="side-foot">
         <small class="muted" id="whoami"></small>
         <button class="account" id="account" type="button"><span class="dot"></span><span class="label">در حال بررسی…</span></button>
         <small class="muted" id="todayCount"></small>
+        <button class="btn ghost sm logout" id="pwBtn" type="button" hidden><svg class="icon sm"><use href="#i-shield"/></svg>تغییر رمز من</button>
         <button class="btn ghost sm logout" id="logoutBtn" type="button" hidden><svg class="icon sm"><use href="#i-login"/></svg>خروج</button>
       </div>
     </aside>
@@ -116,9 +142,8 @@
 
   <nav class="bottom-nav" aria-label="منوی پایین">
     <a href="#/" data-nav="dash" data-perm="dash.view"><svg class="icon"><use href="#i-home"/></svg>پیشخوان</a>
-    <a href="#/search" data-nav="search" data-perm="market.searches"><svg class="icon"><use href="#i-search"/></svg>جستجو</a>
+    <a href="#/leads" data-nav="leads" data-perm="leads.view leads.add"><svg class="icon"><use href="#i-user"/></svg>پیگیری لید<span class="nav-badge red" data-badge="leads" hidden></span></a>
     <a href="#/ads" data-nav="ads" data-perm="market.ads"><svg class="icon"><use href="#i-list"/></svg>آگهی‌ها<span class="nav-badge" data-badge="new" hidden></span></a>
-    <a href="#/ads?view=calls" data-nav="calls" data-perm="market.ads"><svg class="icon"><use href="#i-phone"/></svg>تماس‌ها<span class="nav-badge red" data-badge="calls" hidden></span></a>
     <button type="button" id="moreBtn"><svg class="icon"><use href="#i-more"/></svg>بیشتر</button>
   </nav>
 
@@ -138,6 +163,9 @@
   <script src="leadparse.js"></script>
   <script src="xlsx.js"></script>
   <script src="leads-page.js"></script>
+  <script src="visits-page.js"></script>
+  <script src="contract-print.js"></script>
+  <script src="finance-pages.js"></script>
   <script src="access-pages.js"></script>
   <script src="dash-cards.js"></script>
   <script src="app.js"></script>

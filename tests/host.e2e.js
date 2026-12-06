@@ -45,7 +45,7 @@ async function main() {
   fs.cpSync(path.join(ROOT, 'dist', 'radyab-host'), site, { recursive: true });
   const server = spawn(php, ['-d', 'display_errors=1', '-S', `127.0.0.1:${PORT}`, '-t', site, path.join(ROOT, 'host', 'dev-router.php')], { stdio: 'ignore' });
   try {
-    for (let i = 0; i < 50; i++) { try { await fetch(BASE); break; } catch (_) { await sleep(100); } }
+    for (let i = 0; i < 50; i++) { try { await (await fetch(BASE)).text(); break; } /* read to the end: Node 24 fails on an unread large body */ catch (_) { await sleep(100); } }
 
     // ---- setup, like the owner ----
     const form = new URLSearchParams({ user: 'owner', pass: 'test-pass-123', pass2: 'test-pass-123' });
@@ -614,7 +614,7 @@ async function main() {
       const st2 = await api(`/api/leads/${one.id}`, { method: 'POST', body: { version: v, patch: { set: { urgent: false }, unset: ['urgentWhy'], notes: [{ id: 'b1', kind: 'call', text: 'جواب نداد (بار ۱)', na: true }, { id: 'a1', kind: 'call', text: 'تکرار' }] } } });
       assert.equal(st2.stale, true);
       assert.deepEqual(st2.lead.notes.map((n) => n.id).slice(-2), ['a1', 'b1'], 'joined by id, nothing lost or doubled');
-      assert.equal(st2.lead.stage, 'needs', 'the change of the first person stays');
+      assert.equal(st2.lead.stage, 'feasibility', 'the change of the first person stays');
       assert.equal(st2.lead.urgent, false);
       assert.ok(st2.lead.notes.every((n) => n.t <= Date.now() + 1000), 'note times are those of the host');
       // «جواب نداد» try 2: one SMS attempt (here without an sms.ir key: a note says why), never twice
@@ -697,9 +697,9 @@ async function main() {
         for (const v of [l.name, l.phone, l.instagram, l.request].filter((x) => x && String(x).length > 2)) assert.ok(!raw.includes(String(v)), `the feed has no «${v}»`);
       }
       for (const l of feed.leads) {
-        assert.deepEqual(Object.keys(l).sort(), ['id', 'type', 'want']);
+        assert.deepEqual(Object.keys(l).sort(), ['id', 'paid', 'stage', 'type', 'want'], 'id, type, the wanted car, the stage and a paid flag — no name, phone or amount');
         assert.ok(['buyer', 'trade'].includes(l.type), 'only buyers and trades');
-        for (const k of Object.keys(l.want)) assert.ok(['models', 'exclude', 'priceMin', 'priceMax', 'yearMin', 'yearMax', 'kmMax', 'gearbox', 'colors', 'body', 'noBody', 'origin', 'noChinese', 'bodyCond', 'visitCity'].includes(k), k);
+        for (const k of Object.keys(l.want)) assert.ok(['models', 'exclude', 'priceMin', 'priceMax', 'yearMin', 'yearMax', 'kmMax', 'gearbox', 'colors', 'body', 'noBody', 'origin', 'noChinese', 'bodyCond', 'visitCity', 'cash'].includes(k), k);
       }
       const { leadMatchTick } = require('../src/leadbot');
       // the Chinese makes of «تنظیمات ← پیگیری لید» reach the bot's feed; null = the default list

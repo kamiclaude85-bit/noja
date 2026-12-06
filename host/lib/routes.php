@@ -32,6 +32,7 @@ function route_rules(): array {
         // the signed-in person
         [['GET'], '#^/me$#', 'user', null],
         [['POST'], '#^/me/password$#', 'user', null],
+        [['POST'], '#^/me/broker$#', 'perm', 'settings.manage'],
         [['POST'], '#^/log-error$#', 'user', null],
         [['GET'], '#^/state$#', 'user', null],
         // leads
@@ -40,8 +41,25 @@ function route_rules(): array {
         [['POST'], '#^/leads/import$#', 'perm', 'leads.import'],
         [['GET'], '#^/leads/export\.csv$#', 'perm', 'leads.export'],
         [['GET', 'POST'], '#^/leads/settings$#', 'perm', 'leads.settings'],
+        [['POST'], '#^/leads/redistribute$#', 'perm', 'leads.assign'],
+        [['POST'], '#^/leads/transfer$#', 'perm', 'leads.assign'],
         [['POST'], '#^/leads/keys$#', 'perm', 'leads.settings'],
         [['DELETE'], '#^/leads/keys/([a-f0-9]{8})$#', 'perm', 'leads.settings'],
+        [['GET', 'POST'], '#^/leads/pay-settings$#', 'perm', 'leads.settings'],
+        [['GET', 'POST'], '#^/leads/messages$#', 'perm', 'leads.settings'],
+        [['POST'], '#^/leads/(L[a-f0-9]{14})/pay$#', 'perm', 'leads.edit'],
+        [['POST'], '#^/leads/(L[a-f0-9]{14})/pay/([a-f0-9]{8})$#', 'perm', 'leads.pay_confirm'],
+        [['POST'], '#^/leads/(L[a-f0-9]{14})/contract$#', 'perm', 'leads.pay_confirm'],
+        [['POST'], '#^/leads/(L[a-f0-9]{14})/msg$#', 'perm', 'leads.edit'],
+        [['POST'], '#^/leads/(L[a-f0-9]{14})/contract-print$#', 'perm', 'leads.edit'],
+        [['POST'], '#^/leads/(L[a-f0-9]{14})/contract-data$#', 'perm', 'leads.edit'],
+        [['GET'], '#^/leads/contracts$#', 'perm', 'leads.edit'],
+        [['GET'], '#^/dashboard/manager$#', 'perm', 'dash.manager'],
+        [['GET'], '#^/leads/visits$#', 'perm', 'leads.view'],
+        [['POST'], '#^/leads/visits$#', 'perm', 'leads.edit'],
+        [['POST'], '#^/leads/visits/([a-f0-9]{8})$#', 'perm', 'leads.edit'],
+        [['POST'], '#^/leads/(L[a-f0-9]{14})/trade$#', 'perm', 'finance.edit'],
+        [['POST'], '#^/leads/(L[a-f0-9]{14})/settle$#', 'perm', 'finance.edit'],
         [['POST'], $lead, 'perm', 'leads.edit'],
         [['DELETE'], $lead, 'perm', 'leads.delete'],
         // ads, searches, the bot's controls
@@ -69,6 +87,14 @@ function route_rules(): array {
         [['GET', 'POST'], '#^/roles$#', 'perm', 'users.manage'],
         [['POST', 'DELETE'], '#^/roles/([A-Za-z0-9_-]+)$#', 'perm', 'users.manage'],
         [['GET'], '#^/activity$#', 'perm', 'activity.view'],
+        // money (lib/finance.php): numbers only with finance.view; writes with finance.edit / finance.settings
+        [['GET'], '#^/finance/(report|receivables|experts)$#', 'perm', 'finance.view'],
+        [['GET'], '#^/finance/lead/(L[a-f0-9]{14})$#', 'perm', 'finance.view'],
+        [['GET'], '#^/finance/mine$#', 'perm', 'account.own'], // only the signed-in user's own statement: it takes no user id
+        [['GET'], '#^/finance/ledger$#', 'perm', 'finance.view'],
+        [['POST'], '#^/finance/ledger$#', 'perm', 'finance.edit'],
+        [['POST', 'DELETE'], '#^/finance/ledger/([a-f0-9]{8})$#', 'perm', 'finance.edit'],
+        [['GET', 'POST'], '#^/finance/settings$#', 'perm', 'finance.settings'],
         [['GET'], '#^/errors$#', 'perm', 'errors.view'],
         [['POST'], '#^/errors/clear$#', 'perm', 'errors.clear'],
     ];

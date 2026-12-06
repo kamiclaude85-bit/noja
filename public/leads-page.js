@@ -45,10 +45,17 @@ async function ldLoad() {
   }
 }
 function ldPlans() { LD.plans = L.buildPlans(LD.data.leads.filter((l) => !l.deleted), ldNow()); }
+// only my leads count in the menu (a user who sees only his own already gets just those from the host)
+const ldMine = (l) => !App.perms || !App.me || !l.assignedTo || l.assignedTo === App.me.id;
 function ldBadge() {
-  const n = L.queue(LD.data.leads, LD.plans, ldNow()).due.length;
-  for (const b of $$('[data-badge="leads"]')) { b.hidden = !n; b.textContent = fa(n); }
+  const mine = LD.data.leads.filter((l) => !l.deleted && ldMine(l));
+  const due = L.queue(mine, LD.plans, ldNow()).due.length;
+  const urgent = mine.filter((l) => L.isOpen(l) && l.urgent).length;
+  const set = (id, n, title) => { for (const b of $$(`[data-badge="${id}"]`)) { b.hidden = !n; b.textContent = n ? fa(n) : ''; b.title = title; } };
+  set('leads', due, `${fa(due)} تماس امروز`);
+  set('leadsUrgent', urgent, `${fa(urgent)} لید فوری`);
 }
+setInterval(() => { if (LD.loaded) ldBadge(); }, 60000); // call times move on even when nothing new comes
 
 /** Send a patch to the host; the host applies it to its newest copy. */
 async function ldSend(lead, patch, msg) {
@@ -107,6 +114,7 @@ async function ldParseNew() {
  * come to this computer.
  */
 async function renderLeadsDoor(view) {
+  if (!view) return;
   let url = '';
   try { url = (await api('/api/cloud')).url || ''; } catch (_) { url = ''; }
   const target = url ? `${url}#/leads` : '';
@@ -121,7 +129,7 @@ async function renderLeads(view, params) {
   if (!App.host) return renderLeadsDoor(view);
   LD.view = view;
   const t = params && params.get('tab');
-  if (t && ['today', 'all', 'partners', 'health', 'report', 'settings'].includes(t)) LD.tab = t;
+  if (t && ['today', 'all', 'partners', 'under2b', 'health', 'report', 'settings'].includes(t)) LD.tab = t;
   if (params && params.get('id')) LD.cur = params.get('id');
   if (!LD.loaded) view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'list' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' }))));
   await ldLoad();
@@ -148,7 +156,7 @@ function ldDraw() {
   const tab = (k, label, n) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(LD.tab === k), onclick: () => { LD.tab = k; ldDraw(); } }, label, n != null ? h('small', { class: 'num' }, fa(n)) : null);
   const ro = ldRO();
   const head = h('div', { class: 'ld-head' },
-    h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, tab('today', 'امروز', due.length), tab('all', 'همهٔ لیدها', LD.data.leads.filter((l) => l.type !== 'partner').length), tab('partners', 'همکارها', partners), tab('health', 'سلامت'), tab('report', 'گزارش'), tab('settings', 'تنظیمات')),
+    h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, tab('today', 'امروز', due.length), tab('all', 'همهٔ لیدها', LD.data.leads.filter((l) => l.type !== 'partner').length), tab('partners', 'همکارها', partners), tab('under2b', 'زیر ۲ میلیارد'), tab('health', 'سلامت'), tab('report', 'گزارش'), h('a', { class: 'ld-tablink', role: 'tab', href: '#/settings?tab=leads' }, 'تنظیمات')),
     h('div', { class: 'ld-tools' },
       h('label', { class: 'ld-search' }, icon('search', 'sm'), h('input', { type: 'search', placeholder: 'نام، شماره یا مدل', value: LD.q, 'aria-label': 'جستجوی لید', oninput: (e) => { LD.q = e.target.value; if (LD.tab !== 'all') LD.tab = 'all'; ldDrawBody(); } })),
       ro ? null : h('button', { class: 'btn sm', type: 'button', onclick: ldImportDialog }, icon('upload', 'sm'), 'ورود از اکسل'),
@@ -165,6 +173,7 @@ function ldDrawBody(due, wait) {
   if (!due) ({ due, wait } = L.queue(LD.data.leads, LD.plans, ldNow()));
   if (LD.tab === 'settings') return ldSettings(body);
   if (LD.tab === 'partners') return body.replaceChildren(ldPartners());
+  if (LD.tab === 'under2b') return body.replaceChildren(ldUnder2b());
   if (LD.tab === 'health') return body.replaceChildren(ldHealth());
   if (LD.tab === 'report') return body.replaceChildren(ldReport());
   if (LD.tab === 'all' || LD.q.trim()) return body.replaceChildren(ldAll());
@@ -247,12 +256,12 @@ function ldWantBlock(l) {
 }
 function ldStepper(l, sell) {
   const path = L.stagesOf(l.type, sell);
-  const cur = sell ? l.sellStage || 'new' : l.stage || 'new';
+  const cur = sell ? L.normStage(l.sellStage || 'new') : L.stageOf(l);
   const ci = path.findIndex((s) => s[0] === cur);
   const ro = ldRO() || !L.isOpen(l);
   return h('div', { class: 'ld-stp' }, sell ? h('span', { class: 'ld-stp-l' }, 'فروش ماشین خودش') : (l.type === 'trade' ? h('span', { class: 'ld-stp-l' }, 'خرید') : null),
     path.map(([k, label], i) => h('button', { type: 'button', class: `${i <= ci ? 'on' : ''}${i === ci ? ' cur' : ''}`, disabled: ro, title: `بردن به «${label}»`,
-      onclick: async () => { const { patch, msg } = L.act(l, 'stage', { stage: k, sell }, ldNow()); if (await ldSend(l, patch, msg)) ldRefreshCard(l.id); } }, h('i'), label)));
+      onclick: async () => { const { patch, msg, blocked } = L.act(l, 'stage', { stage: k, sell }, ldNow()); if (blocked) { toast(msg, 'err'); return; } if (await ldSend(l, patch, msg)) ldRefreshCard(l.id); } }, h('i'), label)));
 }
 function ldCard(l) {
   const pl = LD.plans.get(l.id);
@@ -268,6 +277,7 @@ function ldCard(l) {
   if (l.smsOnly) chips.push(ldChip('فقط پیامک', 'sms'));
   if (l.incomplete && l.incomplete.length) chips.push(ldChip('نیازسنجی ناقص', 'warn'));
   if (!open) chips.push(ldChip(L.stageLabel(l), l.stage === 'lost' ? 'lost' : 'done'));
+  if (L.legacyUnpaid(l)) chips.push(ldChip('پرداخت ثبت نشده', 'warn')); // before phase 2A it was already «active»: it counts as «منتظر پیش‌پرداخت» until a payment or contract is recorded
 
   const cells = [
     ['منبع', l.source || '—'],
@@ -299,10 +309,156 @@ function ldCard(l) {
     h('div', { class: 'ld-facts' }, cells.map(([k, v]) => h('div', null, h('span', null, k), h('b', null, v)))),
     l.type !== 'partner' && open ? ldStepper(l, false) : null,
     l.type === 'trade' && open ? ldStepper(l, true) : null,
+    l.type === 'buyer' || l.type === 'trade' || !l.type ? ldPayBlock(l) : null,
+    typeof ldTradeBlock === 'function' ? ldTradeBlock(l) : null,
     cad,
     h('div', { class: 'ld-cols' },
       h('div', null, h('h3', { class: 'd-h' }, 'یادداشت‌ها و تماس‌ها'), tl),
       !ro ? ldCompose(l, open) : null));
+}
+
+// ---------- payment, services and the customer's SMS (phase 2A) ----------
+const PAY_KIND = { prepay: 'پیش‌پرداخت', fee: 'کارمزد', refund: 'بازپرداخت' };
+const PAY_STATUS = { pending: 'منتظر تأیید', confirmed: 'تأیید شد', rejected: 'رد شد' };
+const PAY_METHOD = { card: 'کارت‌به‌کارت', cash: 'نقد', gateway: 'درگاه' };
+const ldToman = (n) => `${fa(Math.round(Number(n) || 0))} تومان`;
+
+/** One POST on a lead (pay, confirm, contract), then draw the card again. */
+async function ldPayPost(l, path, body, okMsg) {
+  if (ldRO()) { toast('آفلاین: فقط خواندنی.', 'err'); return false; }
+  try {
+    const r = await api(`/api/leads/${encodeURIComponent(l.id)}${path}`, { method: 'POST', body });
+    const i = LD.data.leads.findIndex((x) => x.id === l.id);
+    if (i >= 0 && r.lead) LD.data.leads[i] = r.lead;
+    if (okMsg) toast(okMsg);
+    ldPlans(); ldBadge(); ldRefreshCard(l.id);
+    return true;
+  } catch (e) { toast(e.message, 'err'); return false; }
+}
+
+/** The state of the money on a lead, the services and the two link buttons. */
+function ldPayBlock(l) {
+  const ro = ldRO();
+  const items = LD.data.priceList || [];
+  const paid = L.isPaid(l);
+  const canPay = !!LD.data.canPay && !ro;
+  const pays = Array.isArray(l.payments) ? l.payments : [];
+  const state = l.contractSigned ? `قرارداد حضوری امضا شد${l.contractDate ? ` (${l.contractDate})` : ''}` : paid ? 'پیش‌پرداخت تأیید شده' : pays.some((p) => p.status === 'pending') ? 'پیش‌پرداخت منتظر تأیید است' : 'کار شروع نمی‌شود تا پیش‌پرداخت تأیید یا قرارداد امضا شود';
+  const services = Array.isArray(l.services) && l.services.length ? l.services : [{ code: 'P1', qty: 1 }];
+  const prepayOf = (list) => list.reduce((a, s) => { const it = items.find((x) => x.code === s.code); return a + (it ? Number(it.prepay) * Math.max(1, Number(s.qty) || 1) : 0); }, 0);
+
+  const svcRows = services.map((sv, i) => {
+    const sel = h('select', { 'aria-label': 'خدمت', disabled: ro || null }, items.map((it) => h('option', { value: it.code, selected: it.code === sv.code || null }, `${it.code} · ${it.title}`)));
+    const qty = h('input', { type: 'number', min: 1, max: 20, value: sv.qty || 1, 'aria-label': 'تعداد', disabled: ro || null, style: 'width:64px' });
+    const save = () => ldSend(l, { set: { services: services.map((x, j) => (j === i ? { code: sel.value, qty: Math.max(1, Number(qty.value) || 1) } : x)) }, unset: [], notes: [] }, 'ذخیره شد');
+    sel.addEventListener('change', save); qty.addEventListener('change', save);
+    return h('div', { class: 'crm-row' }, sel, qty, ro ? null : h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'حذف خدمت', onclick: async () => { if (services.length > 1 && await ldSend(l, { set: { services: services.filter((_, j) => j !== i) }, unset: [], notes: [] }, '')) ldRefreshCard(l.id); } }, icon('x', 'sm')));
+  });
+  const addSvc = ro || !items.length ? null : h('button', { class: 'btn sm', type: 'button', onclick: async () => { if (await ldSend(l, { set: { services: [...services, { code: items[0].code, qty: 1 }] }, unset: [], notes: [] }, '')) ldRefreshCard(l.id); } }, icon('plus', 'sm'), 'خدمت');
+
+  const payRows = pays.slice().sort((a, b) => (b.at || 0) - (a.at || 0)).map((p) => h('li', { class: `ld-payrow s-${p.status}` },
+    h('span', null, `${PAY_KIND[p.kind] || p.kind} · ${ldToman(p.amount)}`),
+    h('small', { class: 'muted' }, `${PAY_STATUS[p.status] || p.status} · ${PAY_METHOD[p.method] || ''}${p.gateway ? ` (${p.gateway})` : ''}${p.ref ? ` · ${p.ref}` : ''}${p.date ? ` · ${p.date}` : ''}${p.by ? ` · ثبت: ${p.by}` : ''}${p.confirmedBy ? ` · بررسی: ${p.confirmedBy}` : ''}`),
+    canPay && p.status === 'pending' ? h('span', { class: 'ld-payact' },
+      h('button', { class: 'btn primary sm', type: 'button', onclick: () => ldPayPost(l, `/pay/${p.id}`, { action: 'confirm' }, 'تأیید شد') }, 'تأیید'),
+      h('button', { class: 'btn sm', type: 'button', onclick: () => ldPayPost(l, `/pay/${p.id}`, { action: 'reject' }, 'رد شد') }, 'رد')) : null));
+
+  const sms = (kind, label) => {
+    const info = (LD.data.linkSms || {})[kind] || { ok: true };
+    const b = h('button', { class: 'btn sm', type: 'button', disabled: ro || !info.ok || null, title: info.ok ? '' : info.why || '' }, icon('note', 'sm'), label);
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const r = await api(`/api/leads/${encodeURIComponent(l.id)}/msg`, { method: 'POST', body: { kind } });
+        b.replaceChildren(icon(r.ok ? 'check' : 'alert', 'sm'), r.ok ? 'فرستاده شد' : r.message);
+        if (r.ok) { setTimeout(() => ldLoad().then(() => ldRefreshCard(l.id)), 600); return; }
+      } catch (e) { b.replaceChildren(icon('alert', 'sm'), e.message); }
+      setTimeout(() => { b.disabled = false; }, 2500);
+    };
+    return b;
+  };
+
+  const done = Array.isArray(l.servicesDone) ? l.servicesDone : [];
+  const refundable = L.refundable(l, items);
+  return h('section', { class: 'ld-pay' },
+    h('h3', { class: 'd-h' }, 'پرداخت و خدمات'),
+    h('div', { class: `ld-paystate${paid ? ' ok' : ''}` }, icon(paid ? 'check' : 'clock', 'sm'), state),
+    h('div', { class: 'ld-svc' }, svcRows, h('div', { class: 'crm-row' }, addSvc, h('span', { class: 'muted' }, `پیش‌پرداخت بر اساس خدمات: ${ldToman(prepayOf(services))}`))),
+    payRows.length ? h('ul', { class: 'ld-paylist' }, payRows) : null,
+    done.length ? h('div', { class: 'muted' }, 'خدمات انجام‌شده: ' + done.map((d) => `${d.code}${d.cost ? ` (${ldToman(d.cost)})` : ''}`).join('، ')) : null,
+    ldInspectBlock(l),
+    pays.some((p) => p.status === 'confirmed') ? h('div', { class: 'ld-refund' }, h('span', null, 'قابل بازپرداخت'), h('b', null, ldToman(refundable))) : null,
+    h('div', { class: 'ld-payact-row' },
+      ro ? null : h('button', { class: 'btn sm', type: 'button', onclick: () => ldPayDialog(l, prepayOf(services)) }, icon('plus', 'sm'), 'پیش‌پرداخت رسید'),
+      canPay ? h('button', { class: 'btn sm', type: 'button', onclick: () => ldContractDialog(l) }, icon('note', 'sm'), l.contractSigned ? 'ویرایش قرارداد حضوری' : 'قرارداد حضوری امضا شد') : null,
+      ro ? null : h('button', { class: 'btn sm', type: 'button', onclick: () => ldDoneDialog(l, items) }, icon('check', 'sm'), 'خدمت انجام‌شده'),
+      ro ? null : h('button', { class: 'btn sm', type: 'button', onclick: () => ldVisitDialog(l) }, icon('calendar', 'sm'), 'برنامه‌ریزی بازدید'),
+      ro ? null : h('button', { class: 'btn sm', type: 'button', onclick: () => ldInspectDialog(l) }, icon('shield', 'sm'), 'ثبت کارشناسی'),
+      ro ? null : h('button', { class: 'btn sm', type: 'button', onclick: () => ldPrintContract(l) }, icon('note', 'sm'), l.contractNo ? `چاپ قرارداد (${l.contractNo})` : 'چاپ قرارداد'),
+      sms('mother_link', 'لینک مادر'), sms('prepay_link', 'لینک پیش‌پرداخت')));
+}
+
+/** The inspections of the lead, the 48-hour decision countdown, and the button that sends the report SMS. */
+function ldInspectBlock(l) {
+  const list = Array.isArray(l.inspections) ? l.inspections : [];
+  if (!list.length) return null;
+  const now = ldNow();
+  const RES = { ok: 'سالم', issues: 'دارای ایراد', reject: 'رد شد' };
+  const left = (t) => { const ms = t - now; if (ms <= 0) return 'مهلت گذشت'; const hr = Math.floor(ms / 36e5); return `${fa(hr)} ساعت و ${fa(Math.floor((ms % 36e5) / 6e4))} دقیقه مانده`; };
+  return h('div', { class: 'ld-insp' }, h('h4', { class: 'd-h' }, 'کارشناسی‌ها'),
+    list.slice().reverse().map((i) => {
+      const dl = Number(i.decisionDeadline) || 0;
+      const info = (LD.data.linkSms || {}).inspect_report || { ok: false };
+      return h('div', { class: 'ld-insprow' },
+        h('span', null, h('b', null, i.carTitle), ` · ${RES[i.result] || ''} · ${ldToman(i.cost)}`, i.reportUrl ? [' · ', h('a', { href: i.reportUrl, target: '_blank', rel: 'noopener' }, 'گزارش')] : null),
+        dl ? h('small', { class: dl <= now ? 'bad' : 'muted' }, `مهلت تصمیم خریدار (۴۸ ساعت): ${left(dl)}`) : h('small', { class: 'muted' }, 'گزارش هنوز به خریدار داده نشده'),
+        dl && !ldRO() ? h('button', { class: 'btn ghost sm', type: 'button', disabled: !info.ok || null, title: info.ok ? '' : (info.why || ''), onclick: async (e) => {
+          const b = e.currentTarget; b.disabled = true;
+          try {
+            const r = await api(`/api/leads/${encodeURIComponent(l.id)}/msg`, { method: 'POST', body: { kind: 'inspect_report', vars: { car: i.carTitle, date: L.fa(L.jd(dl)), time: L.clock(dl) } } });
+            b.textContent = r.ok ? 'پیامک فرستاده شد' : r.message;
+          } catch (ex) { b.textContent = ex.message; }
+        } }, 'پیامک گزارش') : null);
+    }));
+}
+
+/** 1405/09/16 in Persian digits (the date the money pages read). */
+const ldJDate = (t) => { const j = L.jalali(t); return faDigits(`${j.y}/${String(j.m).padStart(2, '0')}/${String(j.d).padStart(2, '0')}`); };
+
+function ldPayDialog(l, def) {
+  const amount = h('input', { dir: 'ltr', inputmode: 'numeric', value: def || '', placeholder: 'تومان' });
+  const kind = h('select', null, Object.entries(PAY_KIND).map(([k, t]) => h('option', { value: k }, t)));
+  const method = h('select', null, Object.entries(PAY_METHOD).map(([k, t]) => h('option', { value: k }, t)));
+  const gw = h('input', { placeholder: 'نام درگاه (اختیاری)' });
+  const ref = h('input', { dir: 'ltr', placeholder: 'شمارهٔ پیگیری / چهار رقم آخر کارت' });
+  const date = h('input', { placeholder: 'تاریخ، مثلاً ۱۴۰۵/۰۹/۱۶', value: ldJDate(Date.now()) });
+  const f = (t, el) => h('label', { class: 'field' }, h('span', null, t), el);
+  openDialog('ثبت پرداخت', h('div', { style: 'display:flex;flex-direction:column;gap:10px' }, f('نوع', kind), f('مبلغ (تومان)', amount), f('روش', method), f('درگاه', gw), f('شمارهٔ پیگیری', ref), f('تاریخ', date),
+    h('p', { class: 'muted' }, 'تا مدیر تأیید نکند، کار شروع نمی‌شود.')), (close) => [
+    h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
+    h('button', { class: 'btn primary', type: 'button', onclick: async () => { if (await ldPayPost(l, '/pay', { kind: kind.value, amount: amount.value, method: method.value, gateway: gw.value, ref: ref.value, date: date.value }, 'ثبت شد؛ منتظر تأیید')) close(); } }, 'ثبت')]);
+}
+
+function ldContractDialog(l) {
+  const signed = h('input', { type: 'checkbox', checked: l.contractSigned || null });
+  const date = h('input', { placeholder: 'تاریخ قرارداد', value: l.contractDate || ldJDate(Date.now()) });
+  openDialog('قرارداد حضوری', h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
+    h('label', { class: 'check' }, signed, 'قرارداد حضوری امضا شد'), h('label', { class: 'field' }, h('span', null, 'تاریخ'), date),
+    h('p', { class: 'muted' }, 'اثرش مثل پیش‌پرداخت تأییدشده است: لید فعال می‌شود و جستجو شروع می‌شود.')), (close) => [
+    h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
+    h('button', { class: 'btn primary', type: 'button', onclick: async () => { if (await ldPayPost(l, '/contract', { signed: signed.checked, date: date.value }, 'ذخیره شد')) close(); } }, 'ذخیره')]);
+}
+
+function ldDoneDialog(l, items) {
+  const code = h('select', null, items.map((it) => h('option', { value: it.code }, `${it.code} · ${it.title}`)));
+  const cost = h('input', { dir: 'ltr', inputmode: 'numeric', placeholder: 'هزینهٔ انجام‌شده (تومان)؛ خالی = نرخ ثابت نرخ‌نامه' });
+  openDialog('خدمت انجام‌شده', h('div', { style: 'display:flex;flex-direction:column;gap:10px' }, h('label', { class: 'field' }, h('span', null, 'خدمت'), code), h('label', { class: 'field' }, h('span', null, 'هزینه'), cost)), (close) => [
+    h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
+    h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+      const row = { code: code.value, at: ldNow() };
+      const c = Number(L.en(cost.value)); if (cost.value.trim() && Number.isFinite(c)) row.cost = c;
+      if (await ldSend(l, { set: { servicesDone: [...(l.servicesDone || []), row] }, unset: [], notes: [{ id: L.noteId(), t: ldNow(), kind: 'event', text: `خدمت انجام شد: ${code.value}` }] }, 'ثبت شد')) { close(); ldRefreshCard(l.id); }
+    } }, 'ثبت')]);
 }
 
 /** «نتیجهٔ این تماس»: the note, when to call next, and the buttons. */
@@ -373,6 +529,7 @@ function ldEditForm(l) {
       f('نوع لید', sel('type', l.type || 'buyer', Object.entries(L.TYPES))),
       f('نام', inp('name', l.name)), f('شماره', inp('phone', l.phone, { dir: 'ltr', inputmode: 'tel' })),
       f('اینستاگرام', inp('instagram', l.instagram, { dir: 'ltr' })), f('شهر', inp('city', l.city)),
+      f('کد ملی (برای قرارداد)', inp('nationalId', l.nationalId, { dir: 'ltr', inputmode: 'numeric', maxlength: 20 })), f('نشانی (برای قرارداد)', inp('address', l.address)),
       f('منبع', h('span', null, inp('source', l.source, { list: 'ldSources' }), h('datalist', { id: 'ldSources' }, SOURCES.map((s) => h('option', { value: s })))))),
     h('div', { class: 'chips' }, chk('urgent', l.urgent, 'فوری'), chk('smsOnly', l.smsOnly, 'فقط پیامک')),
     h('h3', { class: 'd-h' }, 'ماشینی که می‌خواهد'),
@@ -415,7 +572,8 @@ function ldModels(s) {
 async function ldSaveEdit(l, form) {
   const v = (k) => { const el = form.querySelector(`[data-k="${k}"]`); return el ? (el.type === 'checkbox' ? el.checked : el.value) : undefined; };
   const set = {};
-  for (const k of ['type', 'name', 'phone', 'instagram', 'city', 'source', 'request']) set[k] = String(v(k) || '').trim();
+  for (const k of ['type', 'name', 'phone', 'instagram', 'city', 'source', 'request', 'nationalId', 'address']) set[k] = String(v(k) || '').trim();
+  set.nationalId = L.en(set.nationalId);
   set.urgent = !!v('urgent');
   set.smsOnly = !!v('smsOnly');
   if (!set.urgent) set.urgentWhy = '';
@@ -566,8 +724,44 @@ async function ldMakeSearch(l, model) {
     const item = model ? catalogItems().find((x) => !x.brand && P.normalizeText(x.fa) === P.normalizeText(model.label)) : null;
     const top = w.priceMax ? Math.round(w.priceMax * (model ? 1.1 : 1)) : '';
     const searchUrl = item ? divarBudgetUrl(item.path, { city, max: top, yearMin: w.yearMin || '', yearMax: w.yearMax || '' }) : '';
-    await startScan({ searchUrl: searchUrl || undefined, query: model ? model.label.replace(/\s*\(.*\)$/, '') : '', city, yearMin: w.yearMin || null, yearMax: w.yearMax || null, priceMin: model ? null : w.priceMin || null, priceMax: w.priceMax ? Math.round(w.priceMax * (model ? 1.1 : 1)) : null, maxAds: 150 });
+    await startScan({ searchUrl: searchUrl || undefined, query: model ? model.label.replace(/\s*\(.*\)$/, '') : '', city, yearMin: w.yearMin || null, yearMax: w.yearMax || null, priceMin: model ? null : w.priceMin || null, priceMax: w.priceMax ? Math.round(w.priceMax * (model ? 1.1 : 1)) : null, maxAgeDays: 10, maxAds: 60 });
   } catch (e) { toast(e.message, 'err'); }
+}
+
+// ---------- under 2B ----------
+/** Open leads with a top budget under 2 billion toman, grouped brand → model: leads and active ads of each model. */
+function ldUnder2b() {
+  const now = Date.now();
+  const brandOf = (label) => {
+    const n = P.normalizeText(label);
+    const b = (CATALOG.brands || []).find((x) => (x.models || []).some((m) => P.normalizeText(m.fa) === n));
+    return b ? b.fa : String(label).split(' ')[0];
+  };
+  const groups = new Map(); // brand → model label → { keys, leads }
+  for (const l of LD.data.leads) {
+    const w = l.want || {};
+    if (!L.isOpen(l) || !['buyer', 'trade'].includes(l.type) || !(Number(w.priceMax) > 0 && Number(w.priceMax) < 2e9)) continue;
+    for (const m of (w.models || []).filter((x) => x && x.label)) {
+      const b = brandOf(m.label);
+      if (!groups.has(b)) groups.set(b, new Map());
+      const g = groups.get(b);
+      if (!g.has(m.label)) g.set(m.label, { keys: new Set(), leads: 0 });
+      const e = g.get(m.label);
+      (m.keys || []).forEach((k) => e.keys.add(k));
+      e.leads++;
+    }
+  }
+  const active = new Map(); // model key → active ads
+  for (const p of App.marketPosts || []) {
+    if (!p || p.removed || globalThis.NojaDeals.lifeOf(p, now, App.life).status !== 'active') continue;
+    const k = P.modelOf(p).key;
+    active.set(k, (active.get(k) || 0) + 1);
+  }
+  if (!groups.size) return h('div', { class: 'empty' }, 'لید بازی با بودجهٔ زیر ۲ میلیارد و مدل مشخص نیست.');
+  return h('div', null, [...groups].sort((a, b) => a[0].localeCompare(b[0], 'fa')).map(([brand, models]) => h('section', { class: 'card' },
+    h('h2', { class: 'card-h' }, brand),
+    [...models].map(([label, e]) => h('div', { class: 'ld-mrow' }, h('span', null, label),
+      h('small', { class: 'num' }, `${fa([...e.keys].reduce((n, k) => n + (active.get(k) || 0), 0))} آگهی فعال · ${fa(e.leads)} لید`))))));
 }
 
 // ---------- health ----------
@@ -627,7 +821,7 @@ function ldAll() {
     urgent: ['فوری', (l) => L.isOpen(l) && l.urgent], sms: ['فقط پیامک', (l) => L.isOpen(l) && l.smsOnly],
     poor: ['بودجه ناکافی', (l) => L.isOpen(l) && !!(ldMatchOf(l) || {}).insufficient],
     noads: ['آگهی فعال نداریم', (l) => L.isOpen(l) && !!(ldMatchOf(l) || {}).noActive],
-    deal: ['معامله شد', (l) => ['deal', 'sold'].includes(l.stage)], lost: ['منصرف', (l) => l.stage === 'lost'],
+    deal: ['تسویه / معامله شد', (l) => ['settled', 'deal', 'sold'].includes(l.stage)], lost: ['منصرف', (l) => l.stage === 'lost'],
   };
   if (!F[LD.filter]) LD.filter = 'open';
   const hay = (l) => P.normalizeText(L.en(`${l.name || ''} ${l.phone || ''} ${L.phoneKey(l.phone)} ${l.instagram || ''} ${LP.wantLine(l.want)} ${(l.own && l.own.model) || ''}`));
@@ -637,7 +831,7 @@ function ldAll() {
   const total = list.length;
   list = list.slice(0, LD.limit);
   const nxt = (l) => { const pl = LD.plans.get(l.id); if (!pl) return h('span', { class: 'muted' }, '—'); const w = pl.was || pl.at; const late = L.dayOf(w) < L.dayOf(now); return h('span', { class: `ld-nxc${late ? ' late' : ''}` }, late ? `عقب‌افتاده ${L.ago(w, now)}` : L.relDay(pl.day, now)); };
-  const stage = (l) => ldChip(L.stageLabel(l), l.stage === 'lost' ? 'lost' : ['deal', 'sold'].includes(l.stage) ? 'done' : '');
+  const stage = (l) => ldChip(L.stageLabel(l), l.stage === 'lost' ? 'lost' : ['settled', 'deal', 'sold'].includes(l.stage) ? 'done' : '');
   return h('div', null,
     h('div', { class: 'chips ld-filters' }, q ? h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': 'true' }, 'جستجو', h('small', null, fa(total)))
       : Object.entries(F).map(([k, [t, fn]]) => h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': String(k === LD.filter), onclick: () => { LD.filter = k; LD.limit = 80; ldDrawBody(); } }, t, h('small', null, fa(base.filter(fn).length))))),
@@ -764,10 +958,11 @@ function ldImportDialog() {
 
 // ---------- settings: SMS to leads, machine-intake keys ----------
 async function ldSettings(body) {
+  if (!body) return;
   if (ldRO()) { body.replaceChildren(h('div', { class: 'empty' }, icon('alert'), h('b', null, 'آفلاین'), 'تنظیمات لید روی پنل آنلاین است.')); return; }
   body.replaceChildren(h('div', { class: 'skeleton' }));
   let st;
-  try { st = await api('/api/leads/settings'); } catch (e) { body.replaceChildren(h('div', { class: 'empty' }, e.message)); return; }
+  try { st = await api('/api/leads/settings'); } catch (e) { if (!body.isConnected) return; body.replaceChildren(h('div', { class: 'empty' }, e.message)); return; }
   const s = st.sms;
   const en = h('input', { type: 'checkbox', checked: s.enabled || null });
   const text = h('textarea', { rows: 3, maxlength: 400, value: s.text });
@@ -826,7 +1021,43 @@ async function ldSettings(body) {
       const days = dayBoxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => Number(i.dataset.d));
       try { const r = await api('/api/leads/settings', { method: 'POST', body: { work: { days, from: Number(L.en(wFrom.value)), to: Number(L.en(wTo.value)) } } }); LD.data.work = r.work; toast('ذخیره شد'); } catch (e) { toast(e.message, 'err'); }
     } }, 'ذخیره')));
-  body.replaceChildren(h('div', { class: 'ld-settings' }, smsCard, keysCard, workCard, ldChineseCard(st.chinese)));
+  body.replaceChildren(h('div', { class: 'ld-settings' }, smsCard, keysCard, ldWeightsCard(st.weights), workCard, ldChineseCard(st.chinese)));
+}
+
+/** Share of the automatic leads (machine intake and imports) per user, and the owner's «redistribute open leads». */
+function ldWeightsCard(wt) {
+  const users = (wt && wt.users) || [];
+  const f = (label, el) => h('label', { class: 'field' }, h('span', null, label), el);
+  const inputs = users.map((u) => h('input', { dir: 'ltr', inputmode: 'numeric', 'data-id': u.id, value: String(u.percent || 0), style: 'width:5rem' }));
+  const sum = h('strong', null, '');
+  const read = () => Object.fromEntries(inputs.map((i) => [i.dataset.id, Math.max(0, Math.min(100, Number(L.en(i.value)) || 0))]));
+  const upd = () => { const s = Object.values(read()).reduce((a, b) => a + b, 0); sum.textContent = `جمع: ${L.fa(s)}٪`; };
+  inputs.forEach((i) => i.addEventListener('input', upd));
+  upd();
+  const info = h('div', { class: 'muted' }, '');
+  const card = h('section', { class: 'card' },
+    h('h2', { class: 'card-h' }, 'سهم هر کاربر از لیدهای خودکار'),
+    h('p', { class: 'muted' }, 'لیدهای تازهٔ ورودی ماشینی و درون‌ریزی‌شده به نسبت این درصدها بین کاربران پخش می‌شود (۰ = بیرون از توزیع). لیدهای دستی پیش سازنده‌شان می‌مانند. اگر همهٔ وزن‌ها صفر باشد، لید پیش مالک می‌ماند.'),
+    ...users.map((u, i) => f(`${u.name} (${u.username})`, inputs[i])),
+    h('div', { class: 'ld-eg' }, sum),
+    h('div', { class: 'card-actions' },
+      h('button', { class: 'btn primary sm', type: 'button', onclick: async () => {
+        try { const r = await api('/api/leads/settings', { method: 'POST', body: { weights: read() } }); toast('ذخیره شد'); inputs.forEach((i) => { const u = r.weights.users.find((x) => x.id === i.dataset.id); if (u) i.value = String(u.percent || 0); }); upd(); } catch (e) { toast(e.message, 'err'); }
+      } }, 'ذخیره'),
+      h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+        try {
+          const p = await api('/api/leads/redistribute', { method: 'POST', body: {} });
+          if (!p.count) { info.textContent = 'لید بازی پیش مالک نیست که توزیع شود.'; return; }
+          const lines = p.split.map((s) => `${s.name}: ${L.fa(s.n)}`).join('، ');
+          info.textContent = `${L.fa(p.count)} لید باز پیش مالک است → ${lines}`;
+          if (!confirm(`${L.fa(p.count)} لید باز از مالک گرفته و این‌طور پخش شود؟\n${lines}\n(لیدهای بسته و لیدهای دیگران دست نمی‌خورد.)`)) return;
+          const r = await api('/api/leads/redistribute', { method: 'POST', body: { confirm: true } });
+          info.textContent = `${L.fa(r.done)} لید توزیع شد.`; toast('توزیع شد');
+          if (LD.data) LD.data.seq = 0;
+        } catch (e) { toast(e.message, 'err'); }
+      } }, 'توزیع لیدهای باز')),
+    info);
+  return card;
 }
 
 /** The Chinese makes of «بدون چینی» in use here (null: the default list); matches are worked out again. */

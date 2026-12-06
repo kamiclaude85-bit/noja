@@ -75,18 +75,20 @@ async function preflight(dir, { quiet = false } = {}) {
     fs.rmSync(path.join(site, 'config.php'), { force: true });
     server = spawn(php, ['-d', 'display_errors=1', '-S', `127.0.0.1:${port}`, '-t', site, path.join(ROOT, 'host', 'dev-router.php')], { stdio: 'ignore' });
     const base = `http://127.0.0.1:${port}/`;
-    for (let i = 0; i < 50; i++) { try { await fetch(base); break; } catch (_) { await sleep(100); } }
+    // every answer is read to its end: Node 24's fetch fails when a large body is left unread and PHP closes the connection
+    const call = async (url, opts) => { const r = await fetch(url, opts); const body = await r.text(); return { status: r.status, headers: r.headers, body }; };
+    for (let i = 0; i < 50; i++) { try { await call(base); break; } catch (_) { await sleep(100); } }
     const form = new URLSearchParams({ user: 'owner', pass: 'preflight-pass-1', pass2: 'preflight-pass-1' });
-    const setup = await (await fetch(`${base}setup.php`, { method: 'POST', body: form })).text();
+    const setup = (await call(`${base}setup.php`, { method: 'POST', body: form })).body;
     if (!/rk_[a-f0-9]{40}/.test(setup)) fail('the installed copy did not set up');
-    const login = await fetch(`${base}api/session`, { method: 'POST', body: JSON.stringify({ user: 'owner', pass: 'preflight-pass-1' }) });
+    const login = await call(`${base}api/session`, { method: 'POST', body: JSON.stringify({ user: 'owner', pass: 'preflight-pass-1' }) });
     if (login.status !== 200) fail(`sign-in answered ${login.status}`);
     const cookie = login.headers.get('set-cookie').split(';')[0];
-    const state = await fetch(`${base}api/state`, { headers: { cookie } });
+    const state = await call(`${base}api/state`, { headers: { cookie } });
     if (state.status !== 200) fail(`api/state answered ${state.status}`);
-    const info = await fetch(`${base}update.php?action=info`, { headers: { cookie } });
+    const info = await call(`${base}update.php?action=info`, { headers: { cookie } });
     if (info.status !== 200) fail(`update.php answered ${info.status}`);
-    const idx = await fetch(base);
+    const idx = await call(base);
     if (idx.status !== 200) fail(`index answered ${idx.status}`);
     log('the installed copy starts, signs in, answers api/state and update.php');
 

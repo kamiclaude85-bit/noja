@@ -19,7 +19,8 @@ declare(strict_types=1);
 if (!defined('RADYAB')) { http_response_code(403); exit('Forbidden'); }
 
 const LEAD_TYPES = ['buyer', 'seller', 'trade', 'partner'];
-const LEAD_STAGES = ['new', 'needs', 'sent', 'visit', 'deal', 'priced', 'listed', 'sold', 'lost'];
+// buyer path: new → feasibility → await_pay → active → visit → inspect → sale → transfer → settled (lost from any); the old keys needs/sent/deal are mapped on read (leadpay.php)
+const LEAD_STAGES = ['new', 'feasibility', 'await_pay', 'active', 'visit', 'inspect', 'sale', 'transfer', 'settled', 'needs', 'sent', 'deal', 'priced', 'listed', 'sold', 'lost'];
 const LEAD_NOTE_KINDS = ['call', 'info', 'event', 'note', 'sms'];
 // the fields a patch may set (anything else is ignored)
 const LEAD_FIELDS = [
@@ -27,6 +28,12 @@ const LEAD_FIELDS = [
     'urgent' => 'bool', 'urgentWhy' => 's120', 'smsOnly' => 'bool', 'stage' => 'stage', 'sellStage' => 'stage', 'prevStage' => 'stage',
     'want' => 'obj', 'own' => 'obj', 'incomplete' => 'list', 'nextCall' => 'int', 'callRetryAt' => 'int', 'nextWhy' => 's60', 'nextLabel' => 's60',
     'assignedTo' => 's40', 'assignedToName' => 's80', 'parsed' => 'bool', 'matches' => 'obj', 'cash' => 'int',
+    // phase 2A: services and what was done (payments and the contract have their own routes: leadpay.php)
+    'services' => 'obj', 'servicesDone' => 'obj',
+    // phase 2B: the buyer's details for the contract, the inspections (a link and a note, no files) and the 48 h decision deadline
+    'nationalId' => 's20', 'address' => 's300', 'inspections' => 'obj', 'decisionDeadline' => 'int',
+    // phase 3A: when the lead entered «sale» / was lost — set by the host only (lead_guard_patch), the month a held prepay becomes income
+    'saleAt' => 'int', 'lostAt' => 'int',
 ];
 const LEAD_SMS_DEFAULT = [
     'enabled' => true,
@@ -64,6 +71,171 @@ function lead_owner(): array {
     return ['id' => 'owner', 'name' => is_array($auth) && !empty($auth['user']) ? (string) $auth['user'] : 'مدیر'];
 }
 
+const LEAD_CLOSED_STAGES = ['settled', 'deal', 'sold', 'lost'];
+const LEAD_WEIGHT_DEFAULT_USERS = ['ghavami', 'parsa'];
+
+/** userId → percent as set in the settings; null when never set. */
+function lead_weights_saved(): ?array {
+    $w = kv_get('lead_weights');
+    return is_array($w) && $w ? $w : null;
+}
+
+/** Percent per ACTIVE user with weight > 0 (userId → percent). Default: ghavami and parsa 50 each; if either is missing or inactive: [] (old behaviour). */
+function lead_weights(): array {
+    $users = [];
+    foreach (users_all() as $u) if ($u['active']) $users[$u['id']] = $u;
+    $out = [];
+    $saved = lead_weights_saved();
+    if ($saved !== null) {
+        foreach ($saved as $id => $p) if (isset($users[(string) $id]) && (float) $p > 0) $out[(string) $id] = (float) $p;
+        return $out;
+    }
+    foreach (LEAD_WEIGHT_DEFAULT_USERS as $un) {
+        $f = null;
+        foreach ($users as $u) if (mb_strtolower($u['username']) === $un) $f = $u;
+        if (!$f) return [];
+        $out[$f['id']] = 50.0;
+    }
+    return $out;
+}
+
+/** The weights for the settings page: every active user with his percent (default applied). */
+function lead_weights_public(): array {
+    $w = lead_weights();
+    $rows = [];
+    foreach (users_all() as $u) if ($u['active']) $rows[] = ['id' => $u['id'], 'name' => $u['name'], 'username' => $u['username'], 'percent' => $w[$u['id']] ?? 0];
+    return ['users' => $rows, 'custom' => lead_weights_saved() !== null];
+}
+
+function lead_weights_set($map): void {
+    $out = [];
+    if (is_array($map)) foreach ($map as $id => $p) {
+        $p = max(0, min(100, (float) $p));
+        if (user_by_id((string) $id)) $out[(string) $id] = $p;
+    }
+    kv_set('lead_weights', $out);
+}
+
+/** The user with the largest deficit (target share minus actual share of auto-assigned leads), among weight > 0; null → use lead_owner(). */
+function lead_pick_weighted(?array $leads = null, ?array $weights = null): ?array {
+    $w = $weights ?? lead_weights();
+    $sum = array_sum($w);
+    if (!$w || $sum <= 0) return null;
+    $count = array_fill_keys(array_keys($w), 0);
+    $total = 0;
+    foreach ($leads ?? leads_all() as $l) {
+        if (($l['source'] ?? '') === 'دستی') continue;
+        $a = (string) ($l['assignedTo'] ?? '');
+        if (isset($count[$a])) { $count[$a]++; $total++; }
+    }
+    $best = null; $bestDef = null;
+    foreach ($w as $id => $p) {
+        $def = ($p / $sum) * ($total + 1) - $count[$id];
+        if ($bestDef === null || $def > $bestDef + 1e-9) { $best = $id; $bestDef = $def; }
+    }
+    $u = $best !== null ? user_by_id((string) $best) : null;
+    return $u ? ['id' => $u['id'], 'name' => $u['name']] : null;
+}
+
+/** Owner-only: open leads now with the owner, and how the weights would split them. $apply = do it. */
+function lead_redistribute(bool $apply): array {
+    $p = perm_user();
+    if (!$p || !in_array('*', $p['perms'], true)) throw new CrmError('فقط مالک می‌تواند لیدهای باز را دوباره توزیع کند.');
+    $w = lead_weights();
+    if (!$w) throw new CrmError('وزنی برای توزیع تنظیم نشده است.');
+    $ownerId = lead_owner()['id'];
+    $all = leads_all();
+    $todo = [];
+    foreach ($all as $l) {
+        if (in_array($l['stage'] ?? 'new', LEAD_CLOSED_STAGES, true)) continue;
+        if ((string) ($l['assignedTo'] ?? PERM_OWNER_USER) !== $ownerId) continue;
+        $todo[] = $l;
+    }
+    // simulate in order (oldest first) so the split is the one the real run gives
+    usort($todo, function ($a, $b) { return ($a['createdAt'] ?? 0) <=> ($b['createdAt'] ?? 0); });
+    $sim = $all;
+    $plan = [];
+    $split = [];
+    foreach ($todo as $l) {
+        $t = lead_pick_weighted($sim, $w);
+        if (!$t) break;
+        $plan[$l['id']] = $t;
+        $split[$t['id']] = ['name' => $t['name'], 'n' => ($split[$t['id']]['n'] ?? 0) + 1];
+        foreach ($sim as $i => $s) if ($s['id'] === $l['id']) { $sim[$i]['assignedTo'] = $t['id']; if (($sim[$i]['source'] ?? '') === 'دستی') $sim[$i]['source'] = 'توزیع'; }
+    }
+    if (!$apply) return ['count' => count($plan), 'split' => array_values($split), 'done' => 0];
+    $done = 0;
+    foreach ($plan as $id => $t) {
+        $rec = lead_load($id);
+        if (!$rec || in_array($rec['stage'] ?? 'new', LEAD_CLOSED_STAGES, true) || (string) ($rec['assignedTo'] ?? PERM_OWNER_USER) !== $ownerId) continue;
+        $before = $rec;
+        $v = (int) $rec['version'];
+        $rec['assignedTo'] = $t['id'];
+        $rec['assignedToName'] = $t['name'];
+        $saved = lead_update($rec, $v);
+        if ($saved) { lead_log_change($before, $saved); $done++; }
+    }
+    return ['count' => count($plan), 'split' => array_values($split), 'done' => $done];
+}
+
+/** Name of a user for notes and the log (a removed user keeps his id). */
+function lead_user_name(string $id): string {
+    $u = user_by_id($id);
+    return $u ? (string) $u['name'] : ($id === PERM_OWNER_USER ? lead_owner()['name'] : $id);
+}
+
+/**
+ * Move the OPEN leads of one user to another user, or split them by the weights (preview → apply).
+ * Closed leads (deal / sold / lost) stay with the original owner. One activity entry for the batch,
+ * and a note «منتقل شد از X به Y» on every moved lead. $to = a user id, or '' to split by weights.
+ */
+function lead_transfer(string $from, string $to, bool $apply): array {
+    if ($from === '') throw new CrmError('کاربر مبدأ را انتخاب کنید.');
+    $all = leads_all();
+    $todo = [];
+    foreach ($all as $l) {
+        if (in_array($l['stage'] ?? 'new', LEAD_CLOSED_STAGES, true)) continue;
+        if ((string) ($l['assignedTo'] ?? PERM_OWNER_USER) !== $from) continue;
+        $todo[] = $l;
+    }
+    usort($todo, function ($a, $b) { return ($a['createdAt'] ?? 0) <=> ($b['createdAt'] ?? 0); });
+    $plan = [];
+    $split = [];
+    if ($todo && $to !== '') {
+        $t = user_by_id($to);
+        if (!$t || !$t['active'] || $t['id'] === $from) throw new CrmError('کاربر مقصد درست نیست.');
+        foreach ($todo as $l) $plan[$l['id']] = ['id' => $t['id'], 'name' => $t['name']];
+        $split[$t['id']] = ['name' => $t['name'], 'n' => count($todo)];
+    } elseif ($todo) {
+        $w = lead_weights();
+        unset($w[$from]);
+        if (!$w) throw new CrmError('وزنی برای توزیع تنظیم نشده است؛ یک کاربر مقصد انتخاب کنید.');
+        $sim = $all;
+        foreach ($todo as $l) {
+            $t = lead_pick_weighted($sim, $w);
+            if (!$t) break;
+            $plan[$l['id']] = $t;
+            $split[$t['id']] = ['name' => $t['name'], 'n' => ($split[$t['id']]['n'] ?? 0) + 1];
+            foreach ($sim as $i => $s) if ($s['id'] === $l['id']) { $sim[$i]['assignedTo'] = $t['id']; if (($sim[$i]['source'] ?? '') === 'دستی') $sim[$i]['source'] = 'توزیع'; }
+        }
+    }
+    $res = ['count' => count($plan), 'from' => lead_user_name($from), 'split' => array_values($split), 'done' => 0];
+    if (!$apply) return $res;
+    $fromName = lead_user_name($from);
+    foreach ($plan as $id => $t) {
+        $rec = lead_load($id);
+        if (!$rec || in_array($rec['stage'] ?? 'new', LEAD_CLOSED_STAGES, true) || (string) ($rec['assignedTo'] ?? PERM_OWNER_USER) !== $from) continue;
+        $v = (int) $rec['version'];
+        $now = now_ms();
+        $rec['assignedTo'] = $t['id'];
+        $rec['assignedToName'] = $t['name'];
+        lead_apply_patch($rec, ['notes' => [['id' => 'tr:' . $now . ':' . substr($id, -4), 'kind' => 'note', 'text' => 'منتقل شد از ' . $fromName . ' به ' . $t['name']]]], $now);
+        if (lead_update($rec, $v)) $res['done']++;
+    }
+    if ($res['done'] > 0) act_log('lead_transfer', $fromName, $res['done'] . ' لید باز → ' . implode('، ', array_map(function ($s) { return $s['name'] . ' (' . $s['n'] . ')'; }, $res['split'])));
+    return $res;
+}
+
 // ---------- who sees which lead, and how much of a phone number (enforced here, in the answer) ----------
 /**
  * The limits of the signed-in user on leads: { uid, name, own (only his own leads), phone (full numbers), assign }.
@@ -91,6 +263,9 @@ function lead_mask_text(string $s): string {
 
 /** A lead as it may leave the server for this user: the phone number cut where he may not see it all. */
 function lead_for_api(array $rec): array {
+    $rec['paid'] = lead_is_paid($rec);
+    // the trade numbers are finance data: only for finance.view
+    if (perm_user() && !radyab_can('finance.view')) foreach (['finalPrice', 'reducedAmount', 'directCosts', 'expertSplit', 'manualSettledAt'] as $k) unset($rec[$k]);
     $sc = lead_scope();
     if (!$sc || $sc['phone']) return $rec;
     foreach ($rec as $k => $v) {
@@ -151,6 +326,16 @@ function lead_guard_patch(array $rec, array $patch): array {
         if (!$sc['assign'] || !$t || !$t['active']) { unset($set['assignedTo'], $set['assignedToName']); $unset = array_values(array_diff($unset, ['assignedTo', 'assignedToName'])); }
         else $set['assignedToName'] = $t['name'];
     }
+    // a stage after «منتظر پیش‌پرداخت» needs a confirmed payment or a signed contract (the stepper checks it too; the host does not trust it)
+    unset($set['saleAt'], $set['lostAt']);
+    $unset = array_values(array_diff($unset, ['saleAt', 'lostAt']));
+    if (isset($set['stage'])) {
+        $to = lead_stage_map($set['stage']);
+        if ($to === 'lost' && ($rec['stage'] ?? '') !== 'lost') $set['lostAt'] = now_ms();
+        if (in_array($to, FIN_DEAL_STAGES, true) && !in_array($rec['stage'] ?? 'new', FIN_DEAL_STAGES, true)) $set['saleAt'] = now_ms();
+        fin_stage_gate($rec, $to); // sale needs the trade data, settled needs nothing owed (finance.php)
+        if (in_array($to, LP_PAID_STAGES, true) && !in_array($rec['stage'] ?? 'new', LP_PAID_STAGES, true) && !lead_is_paid($rec)) throw new CrmError('برای رفتن به «' . $to . '» پیش‌پرداخت تأییدشده یا قرارداد امضاشده لازم است.');
+    }
     $patch['set'] = $set;
     $patch['unset'] = $unset;
     return $patch;
@@ -164,6 +349,8 @@ function leads_all(): array {
         $rec = jdec($r['rec']);
         if (!is_array($rec)) continue;
         $rec['version'] = (int) $r['version'];
+        foreach (['stage', 'sellStage', 'prevStage'] as $sk) if (isset($rec[$sk])) $rec[$sk] = lead_stage_map($rec[$sk]);
+        lead_legacy_unpaid($rec);
         $out[] = $rec;
     }
     return $out;
@@ -178,6 +365,8 @@ function lead_load(string $id): ?array {
     $rec = jdec($r['rec']);
     if (!is_array($rec)) return null;
     $rec['version'] = (int) $r['version'];
+    foreach (['stage', 'sellStage', 'prevStage'] as $sk) if (isset($rec[$sk])) $rec[$sk] = lead_stage_map($rec[$sk]);
+    lead_legacy_unpaid($rec);
     return $rec;
 }
 
@@ -218,7 +407,7 @@ function lead_clean_value(string $rule, $v) {
     if ($rule === 'bool') return (bool) $v;
     if ($rule === 'int') return is_numeric($v) ? (int) $v : null;
     if ($rule === 'type') return in_array($v, LEAD_TYPES, true) ? $v : null;
-    if ($rule === 'stage') return in_array($v, LEAD_STAGES, true) ? $v : null;
+    if ($rule === 'stage') { $v = lead_stage_map($v); return in_array($v, LEAD_STAGES, true) ? $v : null; }
     if ($rule === 'phone') return mb_substr(trim(en_digits((string) $v)), 0, 20);
     if ($rule === 'list') return is_array($v) ? array_values(array_slice(array_map(function ($x) { return mb_substr(trim((string) $x), 0, 80); }, array_filter($v, 'is_scalar')), 0, 12)) : [];
     if ($rule === 'obj') {
@@ -287,7 +476,9 @@ function lead_create(array $b): array {
     $rec = ['id' => lead_new_id(), 'createdAt' => $now, 'stage' => 'new', 'type' => 'buyer', 'notes' => [], 'assignedTo' => $owner['id'], 'assignedToName' => $owner['name'], 'source' => 'دستی'];
     lead_apply_patch($rec, ['set' => $b['set'] ?? [], 'notes' => $b['notes'] ?? []], $now);
     if (trim((string) ($rec['name'] ?? '')) === '' && trim((string) ($rec['phone'] ?? '')) === '') throw new CrmError('نام یا شماره را بنویس.');
-    return lead_insert($rec);
+    $new = lead_insert($rec);
+    lead_registered_sms($new);
+    return $new;
 }
 
 /** Apply a patch, on the newest copy if someone saved in between. { lead, stale } */
@@ -361,7 +552,7 @@ function lead_incoming(array $in, bool $imported, int $now): array {
         if (!$found && $key !== '') $found = lead_by_phone($key);
 
         if (!$found) {
-            $owner = lead_owner();
+            $owner = lead_pick_weighted() ?? lead_owner();
             $rec = [
                 'id' => lead_new_id(), 'createdAt' => $at, 'stage' => 'new', 'type' => 'buyer',
                 'name' => mb_substr(trim((string) ($in['name'] ?? '')), 0, 120), 'phone' => $key ?: mb_substr((string) ($in['phone'] ?? ''), 0, 20),
@@ -374,6 +565,8 @@ function lead_incoming(array $in, bool $imported, int $now): array {
             if (!empty($in['urgent'])) { $rec['urgent'] = true; $rec['urgentWhy'] = 'در پیام خواسته'; }
             if (is_array($in['fields'] ?? null)) { lead_apply_patch($rec, ['set' => $in['fields']], $now); $rec['parsed'] = true; }
             lead_insert($rec);
+            if (!$imported) lead_registered_sms($rec);
+            act_log('lead_assign', (string) (($rec['name'] ?? '') ?: 'لید'), 'به: ' . $owner['name'], null, null, null, ['id' => '', 'name' => 'خودکار']);
             return ['status' => 'created', 'id' => $rec['id'], 'called' => false];
         }
 
@@ -428,7 +621,7 @@ function leads_import(array $b): array {
         if (!$l) continue;
         $called = false;
         foreach ($l['notes'] ?? [] as $n) if (($n['kind'] ?? '') === 'call') $called = true;
-        if (!$called && !in_array($l['stage'] ?? 'new', ['deal', 'sold', 'lost'], true) && ($l['type'] ?? '') !== 'partner') $uncalled++;
+        if (!$called && !in_array($l['stage'] ?? 'new', LEAD_CLOSED_STAGES, true) && ($l['type'] ?? '') !== 'partner') $uncalled++;
     }
     $out['uncalled'] = $uncalled;
     if ($out['created'] + $out['merged'] > 0) {
@@ -583,7 +776,7 @@ function lead_sms_na(array $rec, int $attempt): array {
 }
 
 // ---------- the ads that fit each buyer (sent by the bot: src/leadbot.js) ----------
-const LEAD_FEED_WANT = ['models', 'exclude', 'priceMin', 'priceMax', 'yearMin', 'yearMax', 'kmMax', 'gearbox', 'colors', 'body', 'noBody', 'origin', 'noChinese', 'bodyCond', 'visitCity'];
+const LEAD_FEED_WANT = ['models', 'exclude', 'priceMin', 'priceMax', 'yearMin', 'yearMax', 'kmMax', 'gearbox', 'colors', 'body', 'noBody', 'origin', 'noChinese', 'bodyCond', 'visitCity', 'cash'];
 
 /**
  * What the bot gets to match the open buyers: id, type and the wanted car only (models, excluded
@@ -613,14 +806,15 @@ function lead_chinese_set($list): void {
 function lead_match_feed(): array {
     $out = [];
     foreach (leads_all() as $l) {
-        if (!is_array($l['want'] ?? null) || in_array($l['stage'] ?? 'new', ['deal', 'sold', 'lost'], true) || !in_array($l['type'] ?? 'buyer', ['buyer', 'trade'], true)) continue;
+        if (!is_array($l['want'] ?? null) || in_array($l['stage'] ?? 'new', LEAD_CLOSED_STAGES, true) || !in_array($l['type'] ?? 'buyer', ['buyer', 'trade'], true)) continue;
         $w = [];
         foreach (LEAD_FEED_WANT as $k) if (array_key_exists($k, $l['want'])) $w[$k] = $l['want'][$k];
         foreach (['models', 'exclude'] as $k) if (isset($w[$k]) && is_array($w[$k])) {
             $w[$k] = array_values(array_map(function ($m) { return ['label' => (string) ($m['label'] ?? ''), 'keys' => array_values((array) ($m['keys'] ?? []))]; }, array_filter($w[$k], 'is_array')));
         }
         if (empty($w['visitCity']) && !empty($l['city'])) $w['visitCity'] = (string) $l['city'];
-        $out[] = ['id' => $l['id'], 'type' => $l['type'] ?? 'buyer', 'want' => $w];
+        // the stage and a paid flag decide who gets the auto-search (src/leadbot.js); never an amount
+        $out[] = ['id' => $l['id'], 'type' => $l['type'] ?? 'buyer', 'stage' => $l['stage'] ?? 'new', 'paid' => lead_is_paid($l), 'want' => $w];
     }
     return $out;
 }
@@ -661,8 +855,13 @@ function lead_matches_save(array $b): array {
         $tokens = array_values(array_filter(array_slice((array) ($m['tokens'] ?? []), 0, 60), $tok));
         $good = [];
         foreach (array_slice((array) ($m['good'] ?? []), 0, 60) as $g) if (is_array($g) && $tok($g['t'] ?? null)) $good[] = ['t' => $g['t'], 'f' => (int) ($g['f'] ?? 0)];
+        // the bot's current price of each matched ad (a drop against the last one seen makes the lead urgent)
+        $prices = [];
+        foreach (array_slice((array) ($m['p'] ?? []), 0, 60, true) as $t => $pr) if ($tok((string) $t) && is_numeric($pr) && $pr > 0) $prices[(string) $t] = (int) $pr;
         $prev = $all[$id] ?? null;
-        $data = ['tokens' => $tokens, 'good' => array_column($good, 't'), 'at' => $now];
+        $data = ['tokens' => $tokens, 'good' => array_column($good, 't'), 'at' => $now, 'prices' => $prices];
+        $dropped = 0;
+        if ($prev !== null) foreach ($prices as $t => $pr) { $old = $prev['prices'][$t] ?? null; if ($old && $pr < $old) $dropped++; }
         $fresh = [];
         if ($prev === null) {
             $data['since'] = $now;
@@ -674,12 +873,12 @@ function lead_matches_save(array $b): array {
             $data['seen'] = array_slice(array_values(array_unique(array_merge($seen, array_column($good, 't')))), -500);
         }
         db()->prepare('REPLACE INTO radyab_lead_matches (id, data, at) VALUES (?, ?, ?)')->execute([$id, jenc($data), $now]);
-        if ($fresh) {
+        if ($fresh || $dropped) {
             $l = lead_load($id);
-            if (!$l || in_array($l['stage'] ?? 'new', ['deal', 'sold', 'lost'], true) || in_array($l['type'] ?? 'buyer', ['seller', 'partner'], true)) continue;
-            $why = fa_num(count($fresh)) . ' آگهی تازه جور شد';
+            if (!$l || in_array($l['stage'] ?? 'new', LEAD_CLOSED_STAGES, true) || in_array($l['type'] ?? 'buyer', ['seller', 'partner'], true)) continue;
+            $why = $fresh ? fa_num(count($fresh)) . ' آگهی تازه جور شد' : fa_num($dropped) . ' آگهی جورشده ارزان شد';
             try {
-                lead_patch($id, ['patch' => ['set' => ['urgent' => true, 'urgentWhy' => $why], 'notes' => [['id' => 'm' . rand_id(5), 'kind' => 'event', 'text' => $why . ' (با قیمت خوب)']]]]);
+                lead_patch($id, ['patch' => ['set' => ['urgent' => true, 'urgentWhy' => $why], 'notes' => [['id' => 'm' . rand_id(5), 'kind' => 'event', 'text' => $why . ($fresh ? ' (با قیمت خوب)' : '')]]]]);
                 $urgent++;
             } catch (CrmError $e) { /* the lead is gone */ }
         }
@@ -734,10 +933,12 @@ function leads_alert_tick(bool $force = false): int {
     if (!$force && $now - $last < 60000) return 0;
     kv_set('lead_alert_at', $now);
     leads_table();
+    lead_deadline_tick($now);
+    visits_tick($now);
     $w = lead_work();
     $n = 0;
     foreach (leads_all() as $l) {
-        if (!empty($l['imported']) || !empty($l['alertedAt']) || ($l['type'] ?? '') === 'partner' || in_array($l['stage'] ?? 'new', ['deal', 'sold', 'lost'], true)) continue;
+        if (!empty($l['imported']) || !empty($l['alertedAt']) || ($l['type'] ?? '') === 'partner' || in_array($l['stage'] ?? 'new', LEAD_CLOSED_STAGES, true)) continue;
         $c = (int) ($l['createdAt'] ?? 0);
         if ($c < $now - 3 * 86400000) continue;
         $called = false;
@@ -775,7 +976,7 @@ function leads_route(string $path, string $method): void {
         $mt = lead_matches_all();
         foreach ($leads as &$l) if (isset($mt[$l['id']])) $l['matches'] = ['tokens' => $mt[$l['id']]['tokens'] ?? [], 'good' => $mt[$l['id']]['good'] ?? [], 'at' => $mt[$l['id']]['at'] ?? null];
         unset($l);
-        json_out(200, ['leads' => $leads, 'now' => now_ms(), 'seq' => lead_list_seq($leads), 'sms' => lead_sms_for_user(), 'owner' => lead_owner(), 'work' => lead_work(), 'chinese' => lead_chinese()]);
+        json_out(200, ['leads' => $leads, 'now' => now_ms(), 'seq' => lead_list_seq($leads), 'sms' => lead_sms_for_user(), 'owner' => lead_owner(), 'work' => lead_work(), 'chinese' => lead_chinese(), 'priceList' => pay_items_public(), 'linkSms' => lead_link_sms_state(), 'canPay' => radyab_can('leads.pay_confirm')]);
     }
     // the bot only: what it needs to match each open buyer — no name, phone or Instagram (src/leadbot.js)
     if ($path === '/leads/match-feed' && $method === 'GET') {
@@ -802,15 +1003,40 @@ function leads_route(string $path, string $method): void {
         echo $out;
         exit;
     }
-    if ($path === '/leads/settings' && $method === 'GET') json_out(200, ['sms' => lead_sms_public(), 'keys' => intake_keys_public(), 'work' => lead_work(), 'chinese' => lead_chinese()]);
+    if ($path === '/leads/redistribute' && $method === 'POST') {
+        $b = body_json(2000);
+        json_out(200, lead_redistribute(!empty($b['confirm'])));
+    }
+    if ($path === '/leads/transfer' && $method === 'POST') {
+        $b = body_json(2000);
+        json_out(200, lead_transfer((string) ($b['from'] ?? ''), (string) ($b['to'] ?? ''), !empty($b['confirm'])));
+    }
+    if ($path === '/leads/settings' && $method === 'GET') json_out(200, ['sms' => lead_sms_public(), 'keys' => intake_keys_public(), 'work' => lead_work(), 'chinese' => lead_chinese(), 'weights' => lead_weights_public()]);
     if ($path === '/leads/settings' && $method === 'POST') {
         $b = body_json(20000);
+        if (array_key_exists('weights', $b)) { lead_weights_set($b['weights']); unset($b['weights']); }
         if (isset($b['work']) && is_array($b['work'])) { kv_set('lead_work', $b['work']); unset($b['work']); }
         if (array_key_exists('chinese', $b)) { lead_chinese_set($b['chinese']); unset($b['chinese']); }
-        json_out(200, ['sms' => lead_sms_update($b), 'keys' => intake_keys_public(), 'work' => lead_work(), 'chinese' => lead_chinese()]);
+        json_out(200, ['sms' => lead_sms_update($b), 'keys' => intake_keys_public(), 'work' => lead_work(), 'chinese' => lead_chinese(), 'weights' => lead_weights_public()]);
     }
     if ($path === '/leads/keys' && $method === 'POST') { $b = body_json(5000); json_out(200, intake_key_create((string) ($b['name'] ?? ''))); }
     if (preg_match('#^/leads/keys/([a-f0-9]{8})$#', $path, $m) && $method === 'DELETE') { intake_key_delete($m[1]); json_out(200, ['ok' => true, 'keys' => intake_keys_public()]); }
+    if ($path === '/leads/pay-settings' && $method === 'GET') json_out(200, pay_settings());
+    if ($path === '/leads/pay-settings' && $method === 'POST') { $r = pay_settings_save(body_json(60000)); act_log('settings_change', 'نرخ‌نامه و پرداخت', ''); json_out(200, $r); }
+    if ($path === '/leads/messages' && $method === 'GET') json_out(200, ['messages' => lead_msgs(), 'vars' => LP_MSG_VARS]);
+    if ($path === '/leads/messages' && $method === 'POST') { $r = lead_msgs_save(body_json(60000)); act_log('settings_change', 'پیامک‌های مشتری', ''); json_out(200, ['messages' => $r, 'vars' => LP_MSG_VARS]); }
+    if (preg_match('#^/leads/(L[a-f0-9]{14})/pay$#', $path, $m) && $method === 'POST') json_out(200, ['lead' => lead_for_api(lead_pay_add($m[1], body_json(5000)))]);
+    if (preg_match('#^/leads/(L[a-f0-9]{14})/pay/([a-f0-9]{8})$#', $path, $m) && $method === 'POST') { $b = body_json(2000); json_out(200, ['lead' => lead_for_api(lead_pay_decide($m[1], $m[2], (string) ($b['action'] ?? '')))]); }
+    if (preg_match('#^/leads/(L[a-f0-9]{14})/contract$#', $path, $m) && $method === 'POST') json_out(200, ['lead' => lead_for_api(lead_contract_set($m[1], body_json(2000)))]);
+    if (preg_match('#^/leads/(L[a-f0-9]{14})/msg$#', $path, $m) && $method === 'POST') { $b = body_json(2000); json_out(200, lead_link_sms($m[1], (string) ($b['kind'] ?? ''), is_array($b['vars'] ?? null) ? $b['vars'] : [])); }
+    if (preg_match('#^/leads/(L[a-f0-9]{14})/trade$#', $path, $m) && $method === 'POST') json_out(200, ['lead' => lead_for_api(fin_trade_set($m[1], body_json(20000)))]);
+    if (preg_match('#^/leads/(L[a-f0-9]{14})/settle$#', $path, $m) && $method === 'POST') { $b = body_json(2000); json_out(200, ['lead' => lead_for_api(fin_settle($m[1], !empty($b['manual'])))]); }
+    if ($path === '/leads/contracts' && $method === 'GET') json_out(200, ['contracts' => lead_contracts_list()]);
+    if (preg_match('#^/leads/(L[a-f0-9]{14})/contract-data$#', $path, $m) && $method === 'POST') json_out(200, lead_contract_data($m[1]));
+    if (preg_match('#^/leads/(L[a-f0-9]{14})/contract-print$#', $path, $m) && $method === 'POST') json_out(200, lead_contract_print($m[1]));
+    if ($path === '/leads/visits' && $method === 'GET') json_out(200, ['visits' => visits_for_api(), 'now' => now_ms()]);
+    if ($path === '/leads/visits' && $method === 'POST') json_out(200, ['visit' => visit_create(body_json(10000))]);
+    if (preg_match('#^/leads/visits/([a-f0-9]{8})$#', $path, $m) && $method === 'POST') json_out(200, ['visit' => visit_update($m[1], body_json(10000))]);
     if (preg_match('#^/leads/(L[a-f0-9]{14})$#', $path, $m)) {
         if ($method === 'POST') json_out(200, lead_patch($m[1], body_json(200000)));
         if ($method === 'DELETE') {

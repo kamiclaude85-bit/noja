@@ -92,9 +92,21 @@ function kv_set(string $k, $v): void {
 
 /** Global change counter (the panel asks «anything new since version X?»). */
 function next_seq(): int {
-    $n = (int) kv_get('seq', 0) + 1;
-    kv_set('seq', $n);
-    return $n;
+    // one atomic statement: two requests at the same moment never get the same number
+    $pdo = db();
+    $mysql = RADYAB_DB_DRIVER !== 'sqlite';
+    $pdo->exec($mysql ? "INSERT IGNORE INTO radyab_kv (k, v) VALUES ('seq', '0')" : "INSERT OR IGNORE INTO radyab_kv (k, v) VALUES ('seq', '0')");
+    if ($mysql) {
+        $pdo->exec("UPDATE radyab_kv SET v = LAST_INSERT_ID(CAST(v AS SIGNED) + 1) WHERE k = 'seq'");
+        return (int) $pdo->query('SELECT LAST_INSERT_ID()')->fetchColumn();
+    }
+    $ver = (string) $pdo->query('SELECT sqlite_version()')->fetchColumn();
+    if (version_compare($ver, '3.35.0', '>=')) {
+        $n = $pdo->query("UPDATE radyab_kv SET v = CAST(v AS INTEGER) + 1 WHERE k = 'seq' RETURNING v")->fetchColumn();
+        return (int) $n;
+    }
+    $pdo->exec("UPDATE radyab_kv SET v = CAST(v AS INTEGER) + 1 WHERE k = 'seq'");
+    return (int) kv_get('seq', 0);
 }
 
 function rand_id(int $bytes = 6): string { return bin2hex(random_bytes($bytes)); }

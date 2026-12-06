@@ -37,7 +37,7 @@ test('every page of the router has a rule, and every menu item a permission', ()
   const { PAGE_PERMS } = load(null);
   for (const n of names) if (n !== 'run') assert.ok(PAGE_PERMS[n], `page «${n}» has no permission rule`);
   const html = read('public/index.html');
-  const nav = html.split('<nav class="nav">')[1].split('</nav>')[0];
+  const nav = html.split('<nav class="nav" id="nav">')[1].split('</nav>')[0];
   const links = [...nav.matchAll(/<a [^>]*>/g)].map((m) => m[0]);
   assert.ok(links.length >= 14);
   for (const a of links) assert.match(a, /data-perm="/, `a menu item without a permission: ${a}`);

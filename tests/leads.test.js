@@ -103,8 +103,9 @@ test('every open lead has a dated next step; the queue: urgent, then timed and n
   const back = step(closed, 'reopen', NOW).l;
   assert.equal(back.stage, 'needs');
   assert.equal(L.plan(back, NOW).day, T);
-  // «گزینه فرستادم» moves a buyer to «گزینه فرستاده شد»; a seller has its own path
-  assert.equal(step(lead(), 'sent', NOW).l.stage, 'sent');
+  // «گزینه فرستادم» moves only a PAID buyer to «فعال» (unpaid: just the note); a seller has its own path
+  assert.equal(step(lead(), 'sent', NOW).l.stage, 'new');
+  assert.equal(step(lead({ contractSigned: true }), 'sent', NOW).l.stage, 'active');
   assert.equal(step(lead({ type: 'seller' }), 'adv', NOW).l.stage, 'priced');
 });
 

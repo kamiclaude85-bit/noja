@@ -29,12 +29,26 @@ function save_ad(string $token, array $rec, int $seq, bool $crmChanged): void {
     if ($st->rowCount() === 0) db()->prepare('INSERT INTO radyab_ads (token, rec, seq, crm_seq) VALUES (?, ?, ?, 0)')->execute([$token, jenc($rec), $seq]);
 }
 
+/**
+ * Two people (or a person and the bot) may write the same ad at once. The record is saved only if
+ * nobody saved it since it was read (its seq is the guard); otherwise it is read again and the same
+ * patch applied on the fresh record, so a note and a stage change made together both stay.
+ */
 function apply_crm(string $token, array $body): array {
-    $rec = load_ad($token);
-    if (!$rec || empty($rec['post'])) throw new CrmError('آگهی پیدا نشد');
-    crm_apply($rec, $body);
-    save_ad($token, $rec, next_seq(), true);
-    return $rec['crm'];
+    for ($try = 0; $try < 6; $try++) {
+        $st = db()->prepare('SELECT rec, seq FROM radyab_ads WHERE token = ?');
+        $st->execute([$token]);
+        $row = $st->fetch(PDO::FETCH_ASSOC);
+        $rec = $row ? jdec($row['rec']) : null;
+        if (!$rec || empty($rec['post'])) throw new CrmError('آگهی پیدا نشد');
+        crm_apply($rec, $body);
+        $seq = next_seq();
+        $up = db()->prepare('UPDATE radyab_ads SET rec = ?, seq = ?, crm_seq = ? WHERE token = ? AND seq = ?');
+        $up->execute([jenc($rec), $seq, $seq, $token, (int) $row['seq']]);
+        if ($up->rowCount() === 1) return $rec['crm'];
+        usleep(random_int(5, 40) * 1000); // someone saved in between: read again
+    }
+    throw new CrmError('این آگهی همزمان توسط کس دیگری تغییر کرد؛ دوباره امتحان کنید.');
 }
 
 /** Everything the panel needs, in the same shape as the PC (src/store.js exportAds). */

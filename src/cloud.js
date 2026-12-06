@@ -471,6 +471,12 @@ class Cloud {
   enqueue(list) {
     for (const c of list) {
       if (c.fill) { this.enqueueFill(c); continue; }
+      if (c.lead) {
+        // a lead's search goes ahead of the daily automatic price-check items
+        const i = this.pending.findIndex((x) => x.auto);
+        this.pending.splice(i < 0 ? this.pending.length : i, 0, { ...c, qid: Math.random().toString(36).slice(2, 10), queuedAt: Date.now() });
+        continue;
+      }
       this.pending.push({ ...c, qid: Math.random().toString(36).slice(2, 10), queuedAt: Date.now() });
     }
     this.saveState({ pending: this.pending });

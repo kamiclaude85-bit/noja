@@ -592,9 +592,10 @@
   }
 
   function marketGroups(posts, now, allTrims = false, life = null) {
+    const all = posts;
     posts = liveOnly(posts, now, life);
     learnGears(posts);
-    const idx = buildIndex(posts, now);
+    const idx = buildIndex(all, now); // the index is a history: dated samples of archived ads count too
     const groups = new Map();
     // A car advertised on both Divar and Bama counts once in a market. (Two ads on the same site
     // with the same mileage and price are usually two cars, e.g. a dealer's stock.)
@@ -1074,8 +1075,9 @@
 
   /** The price index of every model: { series(scope), models(), factor(post) } (see buildIndex). */
   function priceIndex(posts, { now = Date.now(), life = null } = {}) {
-    posts = liveOnly(posts, now, life);
-    learnGears(posts);
+    // the index is a history: the dated price samples of archived ads count too (they never touch
+    // the current usual price, which stays live-only)
+    learnGears(liveOnly(posts, now, life));
     return buildIndex(posts, now);
   }
 

@@ -506,26 +506,30 @@ class Scanner {
       let fresh = 0;
       let streak = 0;
       let oldStreak = 0;
+      let oldTotal = 0;
       for (const it of run.items) {
-        if (isOld(it)) { oldStreak++; continue; }
+        if (isOld(it)) { oldStreak++; oldTotal++; continue; }
         if (ageOf(it) != null) oldStreak = 0;
         if (isKnown(it.token)) streak++;
         else { fresh++; streak = 0; }
       }
-      return { fresh, streak, oldStreak };
+      // The list may not be strictly newest-first (bumped ads, other sort): once most of the
+      // ads seen so far are older than the period, stop even without 5 old ones in a row.
+      if (run.items.length >= 48 && oldTotal / run.items.length >= 0.6) oldStreak = Math.max(oldStreak, OLD_STREAK_STOP);
+      return { fresh, streak, oldStreak, oldTotal };
     };
     let idle = 0;
     await add();
     while (!this.control.stop && idle < 6) {
-      const { fresh, streak, oldStreak } = counts();
+      const { fresh, streak, oldStreak, oldTotal } = counts();
       if (fresh >= maxNew || (c.daily && run.items.length >= DAILY_CHECK_ADS)) { reason = 'max'; break; }
       if (oldStreak >= OLD_STREAK_STOP) { reason = 'old'; break; }
       if (useMemory && streak >= KNOWN_STREAK_STOP) { reason = 'known'; break; }
       await this.pauseGate(run);
       const before = found.size;
-      const known = run.items.length - fresh;
+      const known = run.items.length - fresh - oldTotal;
       this.setStatus(run, 'collecting',
-        `در حال مرور نتایج: ${fa(fresh)} آگهی جدید${known ? ` و ${fa(known)} آگهی که قبلاً دیده‌اید` : ''}`);
+        `در حال مرور نتایج: ${fa(fresh)} آگهی جدید${known > 0 ? ` و ${fa(known)} آگهی که قبلاً دیده‌اید` : ''}${oldTotal ? ` · ${fa(oldTotal)} آگهی قدیمی‌تر از بازه رد شد` : ''}`);
       await H.scrollBy(page, H.rand(600, 1400));
       await H.sleep(H.natural(500, 1600));
       if (H.chance(0.15)) { await H.scrollBy(page, -H.rand(150, 400)); await H.sleep(H.rand(400, 1000)); }

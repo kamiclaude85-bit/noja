@@ -131,6 +131,7 @@ function updateShell() {
         : `ربات خاموش · ${App.bot.lastSeenAt ? agoFa(App.bot.lastSeenAt) : 'هنوز وصل نشده'}`;
     $('#todayCount').textContent = '';
     $('#logoutBtn').hidden = false;
+    $('#pwBtn').hidden = !App.me;
     const chip = $('#botChip');
     chip.hidden = false;
     chip.classList.toggle('on', !!App.bot.online && !App.offline);
@@ -150,6 +151,7 @@ function hidePcOnly() {
   for (const el of $$('[data-host-only]')) el.hidden = !App.host || el.dataset.denied === '1';
 }
 $('#account').addEventListener('click', () => { if (!App.host && !App.state.loggedIn) api('/api/login', { method: 'POST' }).catch(() => {}); });
+$('#pwBtn').addEventListener('click', () => passwordDialog());
 $('#logoutBtn').addEventListener('click', async () => {
   await api('/api/session', { method: 'DELETE' }).catch(() => {});
   showLogin();
@@ -177,7 +179,7 @@ function showLogin() {
       await api('/api/session', { method: 'POST', body: { user: form.elements.user.value.trim(), pass: form.elements.pass.value } });
       location.reload();
     } catch (ex) {
-      err.textContent = ex.status === 401 || ex.status === 403 ? 'نام کاربری یا رمز درست نیست.' : ex.message;
+      err.textContent = ex.status === 403 ? 'درخواست توسط هاست مسدود شد.' : ex.status === 401 ? 'نام کاربری یا رمز درست نیست.' : ex.message;
       btn.disabled = false;
     }
   });
@@ -203,6 +205,24 @@ bellBtn.addEventListener('click', (e) => {
 });
 document.addEventListener('click', (e) => { if (!bellPop.hidden && !bellPop.contains(e.target)) { bellPop.hidden = true; bellBtn.setAttribute('aria-expanded', 'false'); } });
 
+// ---------- menu: collapsible groups (the folded ones are remembered on this device) ----------
+const NAV_FOLD = 'radyab.navFolded';
+const navFolded = () => { try { return new Set(JSON.parse(localStorage.getItem(NAV_FOLD) || '[]')); } catch (_) { return new Set(); } };
+{
+  const folded = navFolded();
+  for (const g of $$('.nav-group')) { g.classList.toggle('closed', folded.has(g.dataset.group)); $('.nav-group-h', g).setAttribute('aria-expanded', String(!folded.has(g.dataset.group))); }
+}
+for (const hd of $$('.nav-group-h')) {
+  hd.addEventListener('click', () => {
+    const g = hd.parentElement;
+    const closed = g.classList.toggle('closed');
+    hd.setAttribute('aria-expanded', String(!closed));
+    const folded = navFolded();
+    if (closed) folded.add(g.dataset.group); else folded.delete(g.dataset.group);
+    try { localStorage.setItem(NAV_FOLD, JSON.stringify([...folded])); } catch (_) { /* private mode */ }
+  });
+}
+
 // Mobile: «بیشتر» opens the side menu as a sheet.
 const side = $('#side');
 function toggleSide(open) { side.classList.toggle('open', open); $('#sideScrim').hidden = !open; }
@@ -218,13 +238,18 @@ function parseRoute() {
   const params = new URLSearchParams(query || '');
   const m = path.match(/^\/run\/([A-Za-z0-9_-]+)/);
   if (m) return { name: 'run', id: m[1], params };
-  const name = { '/': 'dash', '': 'dash', '/ads': 'ads', '/search': 'search', '/runs': 'runs', '/backup': 'backup', '/settings': 'settings', '/story': 'story', '/errors': 'errors', '/users': 'users', '/activity': 'activity', '/market': 'market', '/deals': 'deals', '/prices': 'prices', '/budget': 'search', '/leads': 'leads' }[path] || 'dash';
+  const name = { '/': 'dash', '': 'dash', '/ads': 'ads', '/search': 'search', '/runs': 'runs', '/backup': 'backup', '/settings': 'settings', '/story': 'story', '/errors': 'errors', '/users': 'users', '/visits': 'visits', '/contracts': 'contracts', '/my-account': 'myAccount', '/receivables': 'receivables', '/ledger': 'ledger', '/experts-acc': 'expertsAcc', '/finance-report': 'financeReport', '/activity': 'activity', '/market': 'market', '/deals': 'deals', '/prices': 'prices', '/budget': 'search', '/leads': 'leads' }[path] || 'dash';
   return { name, params };
 }
 
 function markNav(route) {
-  const key = route.name === 'ads' && route.params.get('view') === 'calls' ? 'calls' : route.name === 'run' ? 'runs' : route.name === 'backup' ? 'settings' : route.name;
+  const tab = route.params.get('tab');
+  const key = route.name === 'ads' && route.params.get('view') === 'calls' ? 'calls' : route.name === 'run' ? 'runs'
+    : route.name === 'leads' && tab === 'report' ? 'report'
+      : route.name === 'settings' && tab === 'backup' ? 'backup' : route.name;
   for (const a of $$('[data-nav]')) a.setAttribute('aria-current', a.dataset.nav === key ? 'page' : 'false');
+  // the group of the open page is never folded
+  for (const g of $$('.nav-group')) if ($('[aria-current="page"]', g)) { g.classList.remove('closed'); $('.nav-group-h', g).setAttribute('aria-expanded', 'true'); }
 }
 
 function render() {
@@ -246,6 +271,8 @@ function render() {
     setTitle('مجوز ندارید'); renderNoAccess(view); return;
   }
   if (route.name === 'leads' && App.perms && !can('leads.view') && can('leads.add')) { setTitle('ثبت لید'); renderLeadAdd(view); return; }
+  // the pages that analyse the archive (market, price finder) ask the online panel for it (scope=old)
+  if (route.name === 'market' || route.name === 'prices') { App.wantArchive = true; App.ensureArchive(); }
   switch (route.name) {
     case 'ads':
       setTitle('پیگیری آگهی‌ها');
@@ -270,6 +297,13 @@ function render() {
     case 'story': setTitle('استوری روزانه'); renderStory(view); break;
     case 'errors': setTitle('لاگ خطا'); renderErrors(view); break;
     case 'users': setTitle('کاربران و نقش‌ها'); renderUsers(view); break;
+    case 'receivables': setTitle('معاملات و طلب‌ها'); renderReceivables(view); break;
+    case 'ledger': setTitle('دفتر هزینه و برداشت'); renderLedger(view, route.params); break;
+    case 'expertsAcc': setTitle('حساب کارشناس‌ها'); renderExpertsAcc(view, route.params); break;
+    case 'financeReport': setTitle('گزارش ماهانه'); renderFinanceReport(view, route.params); break;
+    case 'contracts': setTitle('قراردادها'); renderContracts(view); break;
+    case 'myAccount': setTitle('حساب من'); renderMyAccount(view, route.params); break;
+    case 'visits': setTitle('بازدیدها'); renderVisits(view); PAGE.update = () => { if (typeof vsDraw === 'function') vsDraw(); }; break;
     case 'activity': setTitle('لاگ فعالیت'); renderActivity(view); break;
     case 'leads': setTitle('پیگیری لید'); renderLeads(view, route.params); break;
     case 'market': setTitle('تحلیل بازار'); renderMarket(view, route.params); PAGE.update = () => renderMarket(view, parseRoute().params); break;
@@ -277,7 +311,7 @@ function render() {
       setTitle('پیشخوان');
       {
         // a user who may not read the ads (a sales person) gets the cards only; the others the cards and the ad follow-up
-        const draw = () => { if (App.perms && !canAds()) view.replaceChildren(h('div', { class: 'page' }, pageHead('پیشخوان', App.me ? `سلام ${App.me.name}` : ''))); else renderDashboard(view); mountDashCards(view); };
+        const draw = () => { if (App.perms && !canAds()) view.replaceChildren(h('div', { class: 'page' }, pageHead('پیشخوان', App.me ? `سلام ${App.me.name}` : ''))); else renderDashboard(view); mountDashCards(view); mountManagerCards(view); };
         draw();
         PAGE.update = draw;
       }
@@ -308,8 +342,13 @@ App.onChange((what) => {
   updateShell();
   if (!PAGE.update) return;
   // Ad lists keep their own filters and scroll: they follow new ads at once.
-  if (what === 'ads' && (PAGE.name === 'ads' || PAGE.name === 'deals')) { PAGE.update(); return; }
+  if (what === 'ads' && (PAGE.name === 'ads' || PAGE.name === 'deals')) { if (!userIsTyping()) PAGE.update(); return; }
   if (overlay || userIsTyping()) return; // do not yank the page while the user works
+  // Pages with forms and charts (search, price finder, market) are not redrawn on every change of
+  // the ads (a colleague's note, a new ad): they would jump and lose what was chosen. The market
+  // and the price finder redraw once when the archive they asked for arrives.
+  if (what === 'ads' && ['search', 'prices', 'market'].includes(PAGE.name)) return;
+  if (what === 'archive' && !['prices', 'market'].includes(PAGE.name)) return;
   // The bot's state (every 15 s) only matters to the pages that show the bot's work; the live
   // bar shows it everywhere else. Redrawing forms on it reset what was being chosen.
   if (what === 'state' && !['runs', 'dash'].includes(PAGE.name)) return;

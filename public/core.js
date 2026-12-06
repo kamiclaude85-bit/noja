@@ -322,10 +322,16 @@ App.computeGuide = () => {
 App.onChange = (fn) => { App.listeners.add(fn); return () => App.listeners.delete(fn); };
 App.emit = (what) => { for (const fn of App.listeners) { try { fn(what); } catch (e) { console.error(e); } } };
 
+let stateSig = '';
 App.refreshState = async () => {
   try {
-    App.state = { ...App.state, ...(await api('/api/state')) };
+    const fresh = await api('/api/state');
+    const sig = JSON.stringify(fresh) + (App.offline ? '|off' : '');
+    const same = sig === stateSig;
+    stateSig = sig;
+    App.state = { ...App.state, ...fresh };
     App.offline = false;
+    if (same) return; // nothing changed: do not redraw the pages (that was the 15-second jump)
     App.host = App.state.mode === 'host';
     App.queue = App.state.queue || []; // searches waiting their turn (phone, «خرید با بودجه»)
     if (App.host) App.bot = App.state.bot || { online: false, lastSeenAt: null };
@@ -386,7 +392,7 @@ App.ensureArchive = async () => {
     for (const a of r.ads) if (a.post) { P.fixMileage(a.post); App.rawAds.set(a.token, a); }
     App.archiveLoaded = true;
     App.deriveAds(r);
-    App.emit('ads');
+    App.emit('archive'); // the pages that analyse the archive redraw once, with it
     return true;
   } catch (_) {
     return false;
@@ -398,6 +404,8 @@ App.loadAds = async (force) => {
     const wantDelta = !force && App.version && App.rawAds.size && Date.now() - adsFullAt < 10 * 60 * 1000;
     const r = await api(`/api/ads?scope=live${wantDelta ? `&since=${App.version}` : ''}`);
     if (r.unchanged) return false;
+    // the full reload every 10 minutes: when the version is the same nothing was written, so no redraw
+    if (!force && !r.delta && App.version && r.version === App.version && App.rawAds.size) { adsFullAt = Date.now(); return false; }
     App.version = r.version;
     for (const a of r.ads) if (a.post) P.fixMileage(a.post);
     if (r.delta) {

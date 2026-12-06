@@ -116,6 +116,18 @@
   }
 
   /**
+   * The price band of a lead (toman, as the ad prices): tolerance = 2% of the top, between 10M and 100M.
+   * Only a top: [max − tol, max + tol]; a bottom and a top: [min − tol, max + tol]. No top: { lo: min, hi: null }.
+   */
+  function priceBand(w) {
+    const max = Number(w && w.priceMax) || 0;
+    const min = Number(w && w.priceMin) || 0;
+    if (!max) return { lo: min, hi: null, tol: 0 };
+    const tol = Math.min(Math.max(0.02 * max, 10e6), 100e6);
+    return { lo: Math.max((min || max) - tol, 0), hi: max + tol, tol };
+  }
+
+  /**
    * The ads for one lead.
    * posts: market posts (deals.marketPost), deals: computeDeals(posts) Map, opts: { now, life, guide, limit }.
    * Returns { mode: models | budget, items: [{ token, post, deal, pct, zone, good }], total, good, insufficient, noActive, usual } or null.
@@ -124,12 +136,23 @@
    *     insufficient («بودجه ناکافی»): the model's usual price (deals.js) in the lead's years is above the budget;
    *     noActive («آگهی فعال نداریم»): the usual price is within the budget, or there is none — the market has no ad now.
    */
+  // Cargozin works for a buyer only after a confirmed prepayment or a signed contract: the bot's full list and its auto-search are for these stages
+  const FULL_STAGES = ['active', 'visit', 'inspect'];
+  const STAGE_OLD = { needs: 'feasibility', sent: 'active', deal: 'settled' };
+  /** Paid (the host's flag) and in a working stage. A lead without the flag (old callers, the PC) keeps the full list. */
+  function fullAccess(lead) {
+    if (!lead || lead.paid === undefined) return true;
+    return !!lead.paid && FULL_STAGES.includes(STAGE_OLD[lead.stage || 'new'] || lead.stage || 'new');
+  }
+  const isPersonal = (p) => !!p && p.seller !== 'dealer' && p.source !== 'hamrah' && p.source !== 'k45';
+
   function matchLead(lead, posts, deals, { now = Date.now(), life = null, guide = null, limit = 10 } = {}) {
     const w = lead && lead.want;
     if (!w || !lead || lead.type === 'seller' || lead.type === 'partner') return null;
     const keys = keysOf(w.models);
-    const max = Number(w.priceMax) || null;
-    const min = Number(w.priceMin) || 0;
+    const band = priceBand(w);
+    const max = band.hi;
+    const min = band.lo;
     if (!keys.size && !max) return null;
     const active = posts.filter((p) => p && !p.removed && p.price > 0 && !P.fakePrice(p.price) && D.lifeOf(p, now, life).status === 'active');
     let cand;
@@ -143,6 +166,8 @@
       cand = D.budgetPicks(active, deals, { min, max, kmMax: w.kmMax || null }).picks.map((x) => x.post);
     }
     cand = cand.filter((p) => !D.isInstallment(p) && !D.isBuyAd(p) && fits(p, w));
+    const full = fullAccess(lead);
+    if (!full) { cand = cand.filter(isPersonal); limit = Math.min(limit, 10); } // not paid yet: at most 10 personal ads
     // the city of the visit, when it is a city (not a province): ads of other cities are left out (unknown place stays)
     const cities = String(w.visitCity || '').split(/[،,]/).map((x) => x.trim()).filter((x) => CITY_NAMES.includes(x));
     if (cities.length) cand = cand.filter((p) => { const c = P.placeOf(p.subtitle).split('،')[0].trim(); return !c || cities.includes(c); });
@@ -169,7 +194,7 @@
       }
     }
     const noActive = !items.length && !insufficient;
-    return { mode, items: items.slice(0, limit), total: items.length, good: items.filter((x) => x.good), insufficient, noActive, usual };
+    return { mode, items: items.slice(0, limit), total: items.length, good: items.filter((x) => x.good), insufficient, noActive, usual, full };
   }
 
   /** The models of a lead that no saved search covers (from the ads each search has read). */
@@ -217,19 +242,21 @@
    * What the bot sends to the host for each open buyer: { leadId: { tokens, good: [{ t, f }] } }
    * (f = when the ad was first seen; the host makes the lead «فوری» for a good ad newer than it knew).
    */
-  function matchesPayload(leads, posts, deals, { now = Date.now(), life = null, guide = null } = {}) {
+  function matchesPayload(leads, posts, deals, { now = Date.now(), life = null, guide = null, onMatch = null } = {}) {
     const out = {};
     const g = guide || D.priceGuide(posts, { now, life });
     for (const l of leads) {
-      if (!l || l.deleted || ['deal', 'sold', 'lost'].includes(l.stage || 'new') || !['buyer', 'trade', undefined].includes(l.type)) continue;
+      if (!l || l.deleted || ['settled', 'deal', 'sold', 'lost'].includes(l.stage || 'new') || !['buyer', 'trade', undefined].includes(l.type)) continue;
       const m = matchLead(l, posts, deals, { now, life, guide: g, limit: 30 });
       if (!m) continue;
-      out[l.id] = { tokens: m.items.map((x) => x.token), good: m.good.map((x) => ({ t: x.token, f: x.post.firstSeenAt || 0 })) };
+      if (onMatch) onMatch(l, m);
+      // p: the current price of each matched ad (the host sees a drop against the last one it saw)
+      out[l.id] = { tokens: m.items.map((x) => x.token), good: m.good.map((x) => ({ t: x.token, f: x.post.firstSeenAt || 0 })), p: Object.fromEntries(m.items.map((x) => [x.token, x.post.price])) };
     }
     return out;
   }
 
-  const api = { classOf, isChinese, setChineseMakes, inCatalog, chineseMakes: () => chineseNow.slice(), fits, matchLead, uncovered, sendText, matchesPayload, readableUrl, shortLink, CHINESE_MAKES, CHINESE_UNSURE };
+  const api = { priceBand, classOf, isChinese, setChineseMakes, inCatalog, chineseMakes: () => chineseNow.slice(), fits, matchLead, fullAccess, uncovered, sendText, matchesPayload, readableUrl, shortLink, CHINESE_MAKES, CHINESE_UNSURE };
   root.NojaLeadMatch = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

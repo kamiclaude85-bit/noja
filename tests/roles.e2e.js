@@ -40,7 +40,7 @@ async function main() {
   fs.cpSync(path.join(ROOT, 'dist', 'radyab-host'), site, { recursive: true });
   const server = spawn(php, ['-d', 'display_errors=1', '-S', `127.0.0.1:${PORT}`, '-t', site, path.join(ROOT, 'host', 'dev-router.php')], { stdio: 'ignore' });
   try {
-    for (let i = 0; i < 50; i++) { try { await fetch(BASE); break; } catch (_) { await sleep(100); } }
+    for (let i = 0; i < 50; i++) { try { await (await fetch(BASE)).text(); break; } /* read to the end: Node 24 fails on an unread large body */ catch (_) { await sleep(100); } }
 
     // ---------- every route has a rule ----------
     say('\n(1) every route of the API has a rule');
@@ -80,7 +80,7 @@ async function main() {
     assert.equal(me.json.user.id, 'owner');
     const roles = (await call(O, 'GET', '/api/roles')).json.roles;
     say('\n(2) the roles made: ' + roles.map((r) => `${r.name} (${r.perms.includes('*') ? 'همه' : r.perms.length})`).join('، '));
-    assert.deepEqual(roles.map((r) => r.id).sort(), ['manager', 'market', 'operator', 'owner', 'sales', 'viewer']);
+    assert.deepEqual(roles.map((r) => r.id).sort(), ['manager', 'market', 'operator', 'owner', 'partner', 'sales', 'viewer']);
 
     // users, each with a temporary password that must be changed
     const mk = async (username, role, name) => {
@@ -144,13 +144,91 @@ async function main() {
     const fresh = (await call(MG.cookie, 'GET', '/api/leads')).json.leads.find((l) => l.id === l1.id);
     assert.equal(fresh.phone, '09123334455', 'the real number is still there');
     assert.match(fresh.request, /09123334466/, 'and the real text');
-    assert.equal(fresh.stage, 'needs', 'the stage he changed is saved');
+    assert.equal(fresh.stage, 'feasibility', 'the stage he changed is saved');
     assert.equal(fresh.assignedTo, S1.id, 'he cannot reassign (no «leads.assign»)');
     // the manager can: then sales2 has it and sales1 does not
     assert.equal((await call(MG.cookie, 'POST', `/api/leads/${l1.id}`, { patch: { set: { assignedTo: S2.id } } })).status, 200);
     assert.equal((await call(S1.cookie, 'GET', '/api/leads')).json.leads.length, 0, 'sales1 no longer has it');
     assert.equal((await call(S2.cookie, 'GET', '/api/leads')).json.leads.length, 2, 'sales2 has two now');
     assert.equal((await call(MG.cookie, 'POST', `/api/leads/${l1.id}`, { patch: { set: { assignedTo: S1.id } } })).status, 200);
+
+    say('\n(3b) lead transfer: open leads move with a note, closed ones stay');
+    const tOpen = await lead(S1.cookie, { name: 'انتقال باز', phone: '09125550001' });
+    const tDone = await lead(S1.cookie, { name: 'انتقال بسته', phone: '09125550002' });
+    assert.equal((await call(MG.cookie, 'POST', `/api/leads/${tDone.id}`, { patch: { set: { stage: 'lost' } } })).status, 200);
+    assert.equal((await call(S1.cookie, 'POST', '/api/leads/transfer', { from: S1.id, to: S2.id, confirm: true })).status, 403, 'needs leads.assign');
+    const pre = await call(MG.cookie, 'POST', '/api/leads/transfer', { from: S1.id, to: S2.id });
+    assert.equal(pre.status, 200, JSON.stringify(pre.json));
+    assert.equal(pre.json.done, 0, 'preview moves nothing');
+    assert.ok(pre.json.count >= 2, 'the open leads of sales1 are counted (l1 and the new one)');
+    const run = await call(MG.cookie, 'POST', '/api/leads/transfer', { from: S1.id, to: S2.id, confirm: true });
+    assert.equal(run.json.done, pre.json.count);
+    const after = (await call(MG.cookie, 'GET', '/api/leads')).json.leads;
+    const byId = (id) => after.find((l) => l.id === id);
+    assert.equal(byId(tOpen.id).assignedTo, S2.id, 'open lead moved');
+    assert.ok(byId(tOpen.id).notes.some((n) => /^منتقل شد از .+ به .+/.test(n.text)), 'with a note');
+    assert.equal(byId(tDone.id).assignedTo, S1.id, 'closed lead stays with the old owner');
+    assert.ok(!after.some((l) => l.assignedTo === S1.id && !['settled', 'deal', 'sold', 'lost'].includes(l.stage)), 'sales1 has no open lead left');
+    for (const l of after.filter((x) => x.assignedTo === S2.id && x.notes.some((n) => /^منتقل شد/.test(n.text)))) {
+      if (l.id !== l2.id) assert.equal((await call(MG.cookie, 'POST', `/api/leads/${l.id}`, { patch: { set: { assignedTo: l.id === tOpen.id || l.id === l1.id ? S1.id : S2.id } } })).status, 200);
+    }
+    // payment: a stage after await_pay is refused without it; a manager confirms; the first confirmed prepay activates the lead
+    const blockedStage = await call(MG.cookie, 'POST', `/api/leads/${tOpen.id}`, { patch: { set: { stage: 'active' } } });
+    assert.equal(blockedStage.status, 400, 'host refuses «active» without a payment: ' + JSON.stringify(blockedStage.json));
+    const added = await call(S1.cookie, 'POST', `/api/leads/${tOpen.id}/pay`, { kind: 'prepay', amount: 10000000, method: 'card', ref: '1234' });
+    assert.equal(added.status, 200, JSON.stringify(added.json));
+    const pid = added.json.lead.payments[0].id;
+    assert.equal(added.json.lead.payments[0].status, 'pending');
+    assert.equal(added.json.lead.paid, false);
+    assert.equal((await call(S1.cookie, 'POST', `/api/leads/${tOpen.id}/pay/${pid}`, { action: 'confirm' })).status, 403, 'only leads.pay_confirm confirms');
+    const okPay = await call(MG.cookie, 'POST', `/api/leads/${tOpen.id}/pay/${pid}`, { action: 'confirm' });
+    assert.equal(okPay.status, 200, JSON.stringify(okPay.json));
+    assert.equal(okPay.json.lead.paid, true);
+    assert.equal(okPay.json.lead.stage, 'active');
+    assert.ok(okPay.json.lead.activeAt > 0);
+    assert.equal((await call(MG.cookie, 'POST', `/api/leads/${tOpen.id}/pay/${pid}`, { action: 'confirm' })).status, 400, 'a payment is decided once');
+    assert.equal((await call(MG.cookie, 'POST', `/api/leads/${tOpen.id}`, { patch: { set: { stage: 'visit' } } })).status, 200, 'after the payment the next stage is free');
+    // phase 2B: a visit, who sees it, the contract number (same on a reprint)
+    const vis = await call(MG.cookie, 'POST', '/api/leads/visits', { leadId: tOpen.id, carTitle: 'پژو ۲۰۶ مدل ۱۳۹۷', at: Date.now() + 3 * 3600e3, place: 'تهران' });
+    assert.equal(vis.status, 200, JSON.stringify(vis.json));
+    const vid = vis.json.visit.id;
+    assert.ok((await call(MG.cookie, 'GET', '/api/leads/visits')).json.visits.some((v) => v.id === vid), 'the manager sees the visit');
+    assert.ok((await call(S1.cookie, 'GET', '/api/leads/visits')).json.visits.some((v) => v.id === vid), 'the owner of the lead sees it');
+    assert.ok(!(await call(S2.cookie, 'GET', '/api/leads/visits')).json.visits.some((v) => v.id === vid), 'sales2 (own leads only) does not see a visit of another lead');
+    assert.equal((await call(MG.cookie, 'POST', `/api/leads/visits/${vid}`, { status: 'done', result: 'needs_inspection' })).json.visit.result, 'needs_inspection');
+    const c1 = await call(MG.cookie, 'POST', `/api/leads/${tOpen.id}/contract-print`, {});
+    assert.equal(c1.status, 200, JSON.stringify(c1.json));
+    assert.match(c1.json.contractNo, /^CG-\d{4}-0001$/);
+    assert.equal(c1.json.phone, '09125550001', 'the full phone comes from the stored lead');
+    assert.equal((await call(MG.cookie, 'POST', `/api/leads/${tOpen.id}/contract-print`, {})).json.contractNo, c1.json.contractNo, 'a reprint reuses the number');
+    assert.equal((await call(S2.cookie, 'POST', `/api/leads/${tOpen.id}/contract-print`, {})).status, 400, 'a lead he cannot see is not printable');
+    assert.equal((await call(O, 'DELETE', `/api/leads/${tOpen.id}`)).status, 200);
+    assert.equal((await call(O, 'DELETE', `/api/leads/${tDone.id}`)).status, 200);
+
+    // phase 3B: «حساب من» is the signed-in user's own statement; an expert cannot read another's by changing an id
+    say('\n(3c) expert self-service: only his own numbers');
+    assert.equal((await call(O, 'POST', '/api/finance/settings', { expert: { userId: S1.id, pct: 30 } })).status, 200);
+    const dl = await lead(S1.cookie, { name: 'معامله شریف', phone: '09125550003' });
+    const dp = await call(S1.cookie, 'POST', `/api/leads/${dl.id}/pay`, { kind: 'prepay', amount: 10000000, method: 'card' });
+    assert.equal((await call(MG.cookie, 'POST', `/api/leads/${dl.id}/pay/${dp.json.lead.payments[0].id}`, { action: 'confirm' })).status, 200);
+    assert.equal((await call(O, 'POST', `/api/leads/${dl.id}/trade`, { finalPrice: 5000000000 })).status, 200);
+    assert.equal((await call(MG.cookie, 'POST', `/api/leads/${dl.id}`, { patch: { set: { stage: 'sale' } } })).status, 200);
+    const mine1 = (await call(S1.cookie, 'GET', '/api/finance/mine')).json;
+    assert.equal(mine1.deals.some((d) => d.leadId === dl.id), true, 'sales1 sees his own deal');
+    assert.ok(mine1.earned > 0 && mine1.pct === 30, 'with his own pct');
+    for (const q of [`?user=${S1.id}`, `?userId=${S1.id}&id=${S1.id}`, `?expert=${S1.id}`]) {
+      const other = (await call(S2.cookie, 'GET', `/api/finance/mine${q}`)).json;
+      assert.equal(other.deals.length, 0, `sales2 gets his own (empty) statement whatever id he puts in the address ${q}`);
+      assert.equal(other.earned, 0);
+    }
+    assert.notEqual((await call(S2.cookie, 'GET', '/api/finance/mine')).json.name, mine1.name, 'two experts, two statements');
+    for (const [m, p] of [['GET', '/api/finance/report'], ['GET', '/api/finance/ledger'], ['GET', '/api/finance/experts'], ['GET', '/api/finance/receivables'], ['GET', `/api/finance/lead/${dl.id}`], ['GET', '/api/dashboard/manager'], ['GET', '/api/finance/settings'], ['POST', `/api/leads/${dl.id}/trade`]]) {
+      assert.equal((await call(S1.cookie, m, p, m === 'POST' ? {} : undefined)).status, 403, `an expert has no ${m} ${p}`);
+    }
+    assert.equal((await call(MG.cookie, 'GET', '/api/dashboard/manager')).status, 200, 'the manager sees the dashboard cards');
+    assert.equal((await call(MG.cookie, 'GET', '/api/finance/report')).status, 403, 'but not the money pages (no finance.view)');
+    assert.equal((await call(O, 'GET', '/api/dashboard/manager')).status, 200);
+    assert.equal((await call(O, 'DELETE', `/api/leads/${dl.id}`)).status, 200);
 
     say('\n(4) export: the same leads, the same masking; only with its permission');
     assert.equal((await call(S1.cookie, 'GET', '/api/leads/export.csv')).status, 403);
@@ -256,13 +334,13 @@ async function main() {
     say('\n(9) the activity log');
     // three quick edits of one field of one lead: one row
     const o2lead = await lead(O2, { name: 'مشتری لاگ', phone: '09129990000' });
-    for (const st of ['needs', 'sent', 'visit']) await call(O2, 'POST', `/api/leads/${o2lead.id}`, { patch: { set: { stage: st } } });
+    for (const st of ['needs', 'await_pay', 'feasibility']) await call(O2, 'POST', `/api/leads/${o2lead.id}`, { patch: { set: { stage: st } } });
     const act = (await call(O2, 'GET', '/api/activity?limit=300')).json;
     const rows = act.log;
     say(`    ${rows.length} rows; the last: ${rows.slice(0, 6).map((r) => `${r.actor_name || '—'}: ${r.action} ${r.target} ${r.detail}`).join(' | ').slice(0, 330)}`);
     const edits = rows.filter((r) => r.action === 'lead_edit' && r.target === 'مشتری لاگ' && /مرحله/.test(r.detail));
     assert.equal(edits.length, 1, 'three edits of one field in a row are one row');
-    assert.match(edits[0].detail, /مرحله: new → visit/, 'first value → last value');
+    assert.match(edits[0].detail, /مرحله: new → feasibility/, 'first value → last value');
     for (const need of ['login', 'login_fail', 'lead_add', 'lead_assign', 'user_add', 'user_disable', 'role_add', 'role_edit', 'password_change', 'lead_export']) {
       assert.ok(rows.some((r) => r.action === need), `an event «${need}» is in the log`);
     }

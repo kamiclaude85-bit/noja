@@ -1577,6 +1577,7 @@ function renderRunStatus() {
 // Backup
 // =========================================================
 async function renderBackup(view) {
+  if (!view) return;
   const list = h('ul', { class: 'items' }, h('li', { class: 'muted empty-line' }, 'در حال بارگذاری…'));
   const load = async () => {
     const { backups } = await api('/api/backups');
@@ -1683,8 +1684,9 @@ function updateCard() {
 // =========================================================
 /** PC only: connect this bot to the online panel (address + bot key from the panel's setup page). */
 async function drawCloud(box) {
+  if (!box) return;
   let c = await api('/api/cloud').catch(() => null);
-  if (!c) return;
+  if (!c || !box.isConnected) return;
   const draw = () => {
     const status = !c.url ? 'وصل نیست'
       : c.lastError ? `خطا: ${c.lastError}`
@@ -1858,7 +1860,9 @@ function siteLoginCard() {
 
 /** «استوری روزانه»: when it is built, today's video and frames to watch and download, build again. PC only. */
 async function drawStory(box) {
+  if (!box) return;
   let s = await api('/api/story').catch(() => null);
+  if (!box.isConnected) return;
   if (!s || !s.enabled) { box.replaceChildren(h('div', { class: 'empty' }, 'استوری فقط روی کامپیوتری که ربات روی آن است ساخته می‌شود.')); return; }
   let timer = null;
   const fileUrl = (day, f, dl) => `/api/story/${day}/${f}${dl ? '?download=1' : ''}`;
@@ -1951,35 +1955,151 @@ function renderStory(view) {
   drawStory(body);
 }
 
-const SETTINGS_TABS = [
-  ['bot', 'ربات', 'sliders'],
-  ['cloud', 'پنل آنلاین', 'refresh', 'pc'],
-  ['notify', 'یادآوری روی گوشی', 'bell'],
-  ['backup', 'پشتیبان', 'database'],
+/**
+ * The settings hub (#/settings?tab=<key>): a list of sections, each shown only to who may use it.
+ * [key, label, icon, permissions (any), where: 'host' = online panel only, 'pc' = this PC only, href = a link to another page]
+ * The old keys (bot, cloud, notify, backup, story) keep working.
+ */
+const SETTINGS_SECTIONS = [
+  ['broker', 'اطلاعات کارگزین', 'store', ['settings.manage'], 'host'],
+  ['leads', 'پیگیری لید', 'user', ['leads.settings'], 'host'],
+  ['pricing', 'نرخ‌نامه و پرداخت', 'database', ['leads.settings'], 'host'],
+  ['funds', 'صندوق‌ها', 'gauge', ['finance.settings'], 'host'],
+  ['sms', 'پیامک', 'phone', ['settings.manage']],
+  ['notify', 'یادآور گوشی', 'bell', ['settings.manage']],
+  ['bot', 'ربات و جستجو', 'sliders', ['market.bot']],
+  ['cloud', 'پنل آنلاین', 'refresh', [], 'pc'],
+  ['users', 'کاربران و نقش‌ها', 'user', ['users.manage'], 'host', '#/users'],
+  ['backup', 'پشتیبان و آپدیت', 'database', ['backup.manage']],
 ];
 
 async function renderSettings(view, params = new URLSearchParams()) {
-  // the online panel has no bot of its own: no «پنل آنلاین» or story there
-  const tabs = SETTINGS_TABS.filter((t) => !(App.host && t[3] === 'pc'));
-  const tab = tabs.some((t) => t[0] === params.get('tab')) ? params.get('tab') : 'bot';
+  if (!view) return;
+  // the online panel has no bot of its own (no «پنل آنلاین»); the PC has no users and no leads
+  const sections = SETTINGS_SECTIONS.filter(([, , , perms, where]) => !(where === 'pc' && App.host) && !(where === 'host' && !App.host) && (!perms.length || canAny(perms)));
+  if (!sections.length) { renderNoAccess(view); return; }
+  const want = params.get('tab');
+  const tab = (sections.find((x) => x[0] === want && !x[5]) || sections.find((x) => x[0] === 'bot') || sections.find((x) => !x[5]))[0];
   const body = h('div', { class: 'settings-body' });
-  view.replaceChildren(h('div', { class: 'page narrow-ish' },
-    pageHead('تنظیمات', 'کار ربات، اتصال‌ها، یادآوری‌ها و پشتیبان.'),
-    h('div', { class: 'stage-tabs settings-tabs', role: 'tablist' }, tabs.map(([id, label, ic]) =>
-      h('a', { role: 'tab', href: `#/settings?tab=${id}`, 'aria-selected': String(id === tab) }, icon(ic, 'sm'), label))),
+  view.replaceChildren(h('div', { class: 'page set-hub' },
+    h('nav', { class: 'set-list', 'aria-label': 'بخش‌های تنظیمات' }, sections.map(([id, label, ic, , , href]) =>
+      h('a', { href: href || `#/settings?tab=${id}`, 'aria-current': id === tab ? 'page' : 'false' }, icon(ic, 'sm'), label))),
     body));
-  if (tab === 'bot') {
+  if (tab === 'broker') drawBroker(body);
+  else if (tab === 'leads') ldSettings(body);
+  else if (tab === 'pricing') drawPricing(body);
+  else if (tab === 'funds') drawFunds(body);
+  else if (tab === 'sms') renderNotify(body, 'sms');
+  else if (tab === 'notify') renderNotify(body);
+  else if (tab === 'bot') {
     body.replaceChildren(capsCard(), lifeCard(), dailyCheckCard(allAds().map((a) => ({ a, f: adFlags(a) }))) || '',
       botVersionCard(), savedSearchesCard(() => renderSettings(view, params)), App.host ? '' : siteLoginCard(), App.host ? '' : quitCard());
   } else if (tab === 'cloud') drawCloud(body);
-  else if (tab === 'story') drawStory(body);
   else if (tab === 'backup') renderBackup(body);
-  else renderNotify(body);
+}
+
+/** «نرخ‌نامه و پرداخت»: the price list, the company's details (printed in phase 2B) and the payment links (static URLs; the receipt is confirmed by hand). */
+async function drawPricing(box) {
+  if (!box) return;
+  box.replaceChildren(h('div', { class: 'skeleton' }));
+  let st;
+  try { st = await api('/api/leads/pay-settings'); } catch (e) { if (box.isConnected) box.replaceChildren(h('div', { class: 'empty' }, e.message)); return; }
+  if (!box.isConnected) return;
+  const KINDS = [['fixed', 'مبلغ ثابت'], ['pct_price', 'درصد از قیمت خودرو'], ['pct_reduction', 'درصد از تخفیف گرفته‌شده']];
+  const items = st.items.map((x) => ({ ...x }));
+  const gws = st.gateways.map((x) => ({ ...x }));
+  const co = { ...st.company };
+  const itemsBox = h('div', { class: 'ld-svc' });
+  const drawItems = () => itemsBox.replaceChildren(...items.map((it, i) => h('div', { class: 'crm-row price-row' },
+    h('input', { value: it.code, dir: 'ltr', style: 'width:70px', 'aria-label': 'کد', oninput: (e) => { it.code = e.target.value; } }),
+    h('input', { value: it.title, placeholder: 'عنوان', 'aria-label': 'عنوان', oninput: (e) => { it.title = e.target.value; } }),
+    h('select', { 'aria-label': 'نوع', onchange: (e) => { it.kind = e.target.value; } }, KINDS.map(([k, t]) => h('option', { value: k, selected: it.kind === k || null }, t))),
+    h('input', { value: it.value == null ? '' : it.value, dir: 'ltr', inputmode: 'decimal', style: 'width:110px', placeholder: 'مقدار', 'aria-label': 'مقدار', oninput: (e) => { it.value = e.target.value; } }),
+    h('input', { value: it.prepay || '', dir: 'ltr', inputmode: 'numeric', style: 'width:130px', placeholder: 'پیش‌پرداخت (تومان)', 'aria-label': 'پیش‌پرداخت', oninput: (e) => { it.prepay = e.target.value; } }),
+    h('label', { class: 'check', title: 'درآمدش پایهٔ سهم کارشناس نیست و هزینهٔ کارشناسی‌اش هزینهٔ مستقیم است (مثل کارنامه)' }, h('input', { type: 'checkbox', checked: it.passThrough || null, onchange: (e) => { it.passThrough = e.target.checked; } }), 'عبوری'),
+    h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'حذف', onclick: () => { items.splice(i, 1); drawItems(); } }, icon('x', 'sm')))));
+  drawItems();
+  const gwBox = h('div', { class: 'ld-svc' });
+  const drawGw = () => gwBox.replaceChildren(...gws.map((g, i) => h('div', { class: 'crm-row' },
+    h('input', { value: g.name, placeholder: 'نام درگاه', style: 'width:130px', 'aria-label': 'نام', oninput: (e) => { g.name = e.target.value; } }),
+    h('input', { value: g.url, dir: 'ltr', placeholder: 'https://…', style: 'flex:1;min-width:160px', 'aria-label': 'نشانی', oninput: (e) => { g.url = e.target.value; } }),
+    h('label', { class: 'check' }, h('input', { type: 'radio', name: 'gwdef', checked: g.isDefault || null, onchange: () => { gws.forEach((x) => { x.isDefault = x === g; }); } }), 'پیش‌فرض'),
+    h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'حذف', onclick: () => { gws.splice(i, 1); drawGw(); } }, icon('x', 'sm')))));
+  drawGw();
+  const COMPANY = [['legalName', 'نام حقوقی'], ['regNo', 'شمارهٔ ثبت / شناسهٔ ملی'], ['representative', 'نمایندهٔ شرکت'], ['address', 'نشانی'], ['phone', 'تلفن'], ['website', 'وب‌سایت'], ['bank', 'حساب بانکی (شماره کارت / شبا و نام صاحب حساب)']];
+  box.replaceChildren(
+    h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'نرخ‌نامه')),
+      h('p', { class: 'muted' }, 'هر لید خریدار یک یا چند خدمت دارد (پیش‌فرض P1). پیش‌پرداخت لید از جمع پیش‌پرداخت خدماتش حساب می‌شود.'),
+      itemsBox, h('div', { class: 'card-actions' }, h('button', { class: 'btn sm', type: 'button', onclick: () => { items.push({ code: '', title: '', kind: 'fixed', value: null, prepay: 0 }); drawItems(); } }, icon('plus', 'sm'), 'خدمت تازه'))),
+    h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'اطلاعات شرکت')), h('p', { class: 'muted' }, 'در فاز بعد روی قرارداد چاپ می‌شود.'),
+      COMPANY.map(([k, t]) => h('label', { class: 'field' }, h('span', null, t), h('input', { value: co[k] || '', oninput: (e) => { co[k] = e.target.value; } })))),
+    h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'لینک‌های پرداخت')),
+      h('p', { class: 'muted' }, 'نشانی ثابت درگاه؛ هیچ اتصالی به درگاه نیست و رسید را مدیر دستی تأیید می‌کند. لینک پیش‌فرض در پیامک «لینک پیش‌پرداخت» می‌رود.'),
+      gwBox, h('div', { class: 'card-actions' }, h('button', { class: 'btn sm', type: 'button', onclick: () => { gws.push({ name: '', url: '', isDefault: false }); drawGw(); } }, icon('plus', 'sm'), 'درگاه'))),
+    h('div', { class: 'card-actions' }, h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+      try { await api('/api/leads/pay-settings', { method: 'POST', body: { items, company: co, gateways: gws } }); toast('ذخیره شد.'); } catch (e) { toast(e.message, 'err'); }
+    } }, 'ذخیره')));
+}
+
+/** The customer SMS messages (on/off, text, optional sms.ir pattern id), shown under the sms.ir key in «پیامک». */
+async function drawLeadMsgs(box) {
+  let r;
+  try { r = await api('/api/leads/messages'); } catch (e) { return; }
+  if (!box.isConnected) return;
+  const msgs = r.messages;
+  const rows = Object.entries(msgs).map(([k, m]) => {
+    const en = h('input', { type: 'checkbox', checked: m.enabled || null });
+    const text = h('textarea', { rows: 3, maxlength: 500 }, m.text);
+    const tpl = h('input', { dir: 'ltr', inputmode: 'numeric', value: m.templateId || '', placeholder: 'شناسهٔ پترن (اختیاری)' });
+    return { k, en, text, tpl, node: h('div', { class: 'ld-msg' }, h('label', { class: 'check' }, en, h('b', null, m.title)), text, tpl) };
+  });
+  box.append(h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'پیامک‌های مشتری')),
+    h('p', { class: 'muted' }, 'متغیرها: ' + r.vars.map((v) => `{${v}}`).join(' ') + ' — با پترن، متغیرها با نام بزرگ (NAME، AMOUNT، LINK…) فرستاده می‌شوند.'),
+    rows.map((x) => x.node),
+    h('div', { class: 'card-actions' }, h('button', { class: 'btn primary sm', type: 'button', onclick: async () => {
+      const body = {}; for (const x of rows) body[x.k] = { enabled: x.en.checked, text: x.text.value, templateId: x.tpl.value };
+      try { await api('/api/leads/messages', { method: 'POST', body }); toast('ذخیره شد.'); } catch (e) { toast(e.message, 'err'); }
+    } }, 'ذخیره'))));
+}
+
+/** «اطلاعات کارگزین»: name and logo of the menu header, and the link-page address (only stored here). */
+function drawBroker(box) {
+  if (!box) return;
+  const b = App.broker || { name: '', link: 'https://car-gozin.com/link', logo: '' };
+  let logo = b.logo || '';
+  const name = h('input', { value: b.name || '', maxlength: 60, placeholder: 'کارگزین' });
+  const link = h('input', { dir: 'ltr', value: b.link || '', placeholder: 'https://car-gozin.com/link' });
+  const prev = h('img', { alt: '', class: 'broker-logo', src: /^data:image\//.test(logo) ? logo : 'icons/cargozin-logo.png' });
+  const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', 'aria-label': 'لوگو' });
+  file.addEventListener('change', () => {
+    const f = file.files && file.files[0];
+    if (!f) return;
+    if (f.size > 200000) { toast('لوگو باید کمتر از ۲۰۰ کیلوبایت باشد.', 'err'); file.value = ''; return; }
+    const r = new FileReader();
+    r.onload = () => { logo = String(r.result); prev.src = logo; };
+    r.readAsDataURL(f);
+  });
+  const field = (l, el, help) => h('label', { class: 'field' }, h('span', null, l), el, help ? h('span', { class: 'help' }, help) : null);
+  box.replaceChildren(h('section', { class: 'card' },
+    h('div', { class: 'card-h' }, h('h2', null, icon('store', 'sm'), 'اطلاعات کارگزین')),
+    h('p', { class: 'muted' }, 'نام و لوگو بالای منو دیده می‌شوند. اگر خالی بماند، نام و لوگوی کارگزین نشان داده می‌شود.'),
+    field('نام', name),
+    h('div', { class: 'field' }, h('span', null, 'لوگو'), h('div', { class: 'crm-row' }, prev, file,
+      h('button', { class: 'btn sm', type: 'button', onclick: () => { logo = ''; prev.src = 'icons/cargozin-logo.png'; file.value = ''; } }, 'لوگوی پیش‌فرض'))),
+    field('نشانی صفحهٔ لینک', link, 'فقط ذخیره می‌شود؛ جای دیگری از آن استفاده نمی‌شود.'),
+    h('div', { class: 'card-actions' }, h('button', { class: 'btn primary sm', type: 'button', onclick: async () => {
+      try {
+        const r = await api('/api/me/broker', { method: 'POST', body: { name: name.value, link: link.value, logo } });
+        App.broker = r.broker; applyBrand(); toast('ذخیره شد.');
+      } catch (e) { toast(e.message, 'err'); }
+    } }, 'ذخیره'))));
 }
 
 /** «یادآوری روی گوشی»: bale / telegram / SMS, what to send, quiet hours. */
-async function renderNotify(box) {
+async function renderNotify(box, mode = 'notify') {
+  if (!box) return;
   let s = await api('/api/settings/notify').catch(() => null);
+  if (!box.isConnected) return; // the page changed while waiting
   if (!s) { box.replaceChildren(h('div', { class: 'empty' }, 'ارتباط با ربات برقرار نیست.')); return; }
 
   const save = async (patch, msg) => {
@@ -2023,11 +2143,20 @@ async function renderNotify(box) {
       h('label', { class: 'field' }, h('span', null, 'شمارهٔ خط'), line),
       h('label', { class: 'field' }, h('span', null, 'موبایل شما'), mobile),
       h('div', { class: 'crm-row' },
-        h('button', { class: 'btn', type: 'button', onclick: () => save({ channel: 'sms', sms: { apiKey: key.value.trim(), line: line.value, mobile: mobile.value } }, 'ذخیره شد.') }, 'ذخیره'),
+        h('button', { class: 'btn', type: 'button', onclick: () => save(mode === 'sms' ? { sms: { apiKey: key.value.trim(), line: line.value, mobile: mobile.value } } : { channel: 'sms', sms: { apiKey: key.value.trim(), line: line.value, mobile: mobile.value } }, 'ذخیره شد.') }, 'ذخیره'),
         h('button', { class: 'btn primary', type: 'button', disabled: !s.ready, onclick: (e) => run('/api/notify/test', 'پیامک آزمایشی فرستاده شد.', e.currentTarget) }, icon('bell', 'sm'), 'پیامک آزمایشی')));
   }
 
   function draw() {
+    if (mode === 'sms') {
+      box.replaceChildren(h('section', { class: 'card' },
+        h('div', { class: 'card-h' }, h('h2', null, icon('phone', 'sm'), 'پیامک (sms.ir)'),
+          s.sms.hasKey ? h('span', { class: 'stage s-bought' }, icon('check', 'sm'), 'کلید ذخیره شده') : h('span', { class: 'stage' }, 'کلید ندارد')),
+        smsPanel(),
+        h('p', { class: 'muted', style: 'font-size:13px' }, 'کلید پیامک «تماس گرفتیم» به لیدها هم از همین‌جا برمی‌دارد. روش ارسال یادآوری‌ها در «یادآور گوشی» انتخاب می‌شود.')));
+      if (App.host && can('leads.settings')) drawLeadMsgs(box);
+      return;
+    }
     const ch = s.channel;
     const chans = [['bale', 'بله', 'پیشنهادی؛ بدون فیلتر'], ['telegram', 'تلگرام', ''], ['sms', 'پیامک', 'sms.ir'], ['', 'خاموش', '']];
     const ev = s.events;
@@ -2041,7 +2170,7 @@ async function renderNotify(box) {
         s.lastError ? h('div', { class: 'crm-alert' }, icon('alert'), `آخرین ارسال ناموفق بود: ${s.lastError}`) : null,
         h('div', { class: 'seg chan', role: 'group', 'aria-label': 'روش ارسال' }, chans.map(([v, t, sub]) =>
           h('button', { type: 'button', 'aria-pressed': String(ch === v), onclick: () => save({ channel: v }) }, t, sub ? h('small', null, sub) : null))),
-        ch === 'bale' || ch === 'telegram' ? botPanel(ch) : ch === 'sms' ? smsPanel() : h('p', { class: 'muted' }, 'یادآوری فقط داخل ردیاب (زنگوله) نشان داده می‌شود.')),
+        ch === 'bale' || ch === 'telegram' ? botPanel(ch) : ch === 'sms' ? h('p', { class: 'muted' }, 'کلید و شمارهٔ خط در بخش ', h('a', { href: '#/settings?tab=sms' }, 'پیامک'), ' است.') : h('p', { class: 'muted' }, 'یادآوری فقط داخل ردیاب (زنگوله) نشان داده می‌شود.')),
       h('section', { class: 'card' },
         h('div', { class: 'card-h' }, h('h2', null, 'چه چیزهایی فرستاده شود؟')),
         evToggle('calls', 'وقتی وقت تماس با فروشنده رسیده (با شماره و لینک آگهی)'),

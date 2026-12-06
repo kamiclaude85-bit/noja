@@ -35,6 +35,7 @@ function perm_catalog(): array {
         'leads.phone_full'=> ['دیدن شمارهٔ کامل لیدها', 'لیدها'],
         'leads.export'    => ['خروجی اکسل لیدها', 'لیدها'],
         'leads.import'    => ['واردکردن لید از اکسل', 'لیدها'],
+        'leads.pay_confirm' => ['تأیید پیش‌پرداخت و قرارداد حضوری', 'لیدها'],
         'leads.settings'  => ['تنظیمات لیدها (پیامک، کلید ورودی، ساعت کاری)', 'لیدها'],
         'market.ads'      => ['دیدن آگهی‌ها', 'بازار'],
         'market.ads_edit' => ['پیگیری آگهی‌ها (مرحله، یادداشت، تماس)', 'بازار'],
@@ -45,6 +46,11 @@ function perm_catalog(): array {
         'deals.edit'      => ['ثبت و ویرایش معاملات', 'معاملات و کمیسیون'],
         'commission.view' => ['دیدن کمیسیون‌ها', 'معاملات و کمیسیون'],
         'reports.view'    => ['دیدن گزارش‌ها', 'گزارش‌ها'],
+        'dash.manager'    => ['کارتهای مدیریتی پیشخوان (درآمد، تبدیل، بازدید، طلب)', 'مالی'],
+        'account.own'     => ['دیدن «حساب من» (فقط حساب و سهم خودش)', 'مالی'],
+        'finance.view'    => ['دیدن معاملات، طلب‌ها، صندوق‌ها و گزارش مالی', 'مالی'],
+        'finance.edit'    => ['ثبت معامله، دفتر هزینه و برداشت، تسویه', 'مالی'],
+        'finance.settings'=> ['تنظیم صندوق‌ها و درصد کارشناس‌ها', 'مالی'],
         'sms.send'        => ['ارسال پیامک', 'پیامک'],
         'sms.bulk'        => ['ارسال پیامک انبوه', 'پیامک'],
         'sms.contacts'    => ['دیدن مخاطبان پیامک', 'پیامک'],
@@ -62,11 +68,16 @@ function perm_catalog(): array {
 function perm_default_roles(): array {
     return [
         'manager' => ['name' => 'مدیر', 'perms' => [
-            'dash.view', 'leads.view', 'leads.add', 'leads.edit', 'leads.delete', 'leads.assign', 'leads.phone_full', 'leads.export', 'leads.import', 'leads.settings',
+            'dash.view', 'leads.view', 'leads.add', 'leads.edit', 'leads.delete', 'leads.assign', 'leads.phone_full', 'leads.export', 'leads.import', 'leads.settings', 'leads.pay_confirm',
             'market.ads', 'market.ads_edit', 'market.prices', 'market.searches', 'market.bot', 'deals.view', 'deals.edit', 'commission.view', 'reports.view',
-            'sms.send', 'sms.bulk', 'sms.contacts', 'activity.view']],
+            'sms.send', 'sms.bulk', 'sms.contacts', 'activity.view', 'dash.manager', 'account.own']],
+        // a partner: everything a manager has, and the money
+        'partner' => ['name' => 'شریک', 'perms' => [
+            'dash.view', 'leads.view', 'leads.add', 'leads.edit', 'leads.delete', 'leads.assign', 'leads.phone_full', 'leads.export', 'leads.import', 'leads.settings', 'leads.pay_confirm',
+            'market.ads', 'market.ads_edit', 'market.prices', 'market.searches', 'market.bot', 'deals.view', 'deals.edit', 'commission.view', 'reports.view',
+            'sms.send', 'sms.bulk', 'sms.contacts', 'activity.view', 'dash.manager', 'account.own', 'finance.view', 'finance.edit', 'finance.settings']],
         'sales' => ['name' => 'کارشناس فروش', 'perms' => [
-            'dash.view', 'leads.view', 'leads.add', 'leads.edit', 'leads.own_only', 'market.ads', 'market.prices', 'sms.send']],
+            'dash.view', 'leads.view', 'leads.add', 'leads.edit', 'leads.own_only', 'market.ads', 'market.prices', 'sms.send', 'account.own']],
         'market' => ['name' => 'کارشناس بازار', 'perms' => [
             'dash.view', 'market.ads', 'market.ads_edit', 'market.prices', 'market.searches', 'market.bot', 'reports.view']],
         'operator' => ['name' => 'اپراتور ثبت لید', 'perms' => ['leads.add']],
@@ -105,6 +116,24 @@ function perm_seed(): void {
         $ins = $pdo->prepare('INSERT INTO radyab_roles (id, name, perms, is_system, created) VALUES (?, ?, ?, 1, ?)');
         if (!isset($have[PERM_OWNER_ROLE])) $ins->execute([PERM_OWNER_ROLE, 'مالک', jenc(['*']), now_ms()]);
         foreach (perm_default_roles() as $id => $r) if (!isset($have[$id])) $ins->execute([$id, $r['name'], jenc($r['perms']), now_ms()]);
+        // the manager role made before «leads.pay_confirm» existed gets it once (it may have been edited since: never again)
+        if (!kv_get('perm_pay_seeded')) {
+            $mr = $pdo->query("SELECT perms FROM radyab_roles WHERE id = 'manager'")->fetchColumn();
+            $pl = $mr ? jdec((string) $mr) : null;
+            if (is_array($pl) && !in_array('leads.pay_confirm', $pl, true)) $pdo->prepare("UPDATE radyab_roles SET perms = ? WHERE id = 'manager'")->execute([jenc(array_merge($pl, ['leads.pay_confirm']))]);
+            kv_set('perm_pay_seeded', 1);
+        }
+        // phase 3B: the ready roles made before «dash.manager» / «account.own» get them once (an edited role is never touched again)
+        if (!kv_get('perm_3b_seeded')) {
+            foreach (['manager' => ['dash.manager', 'account.own'], 'partner' => ['dash.manager', 'account.own'], 'sales' => ['account.own']] as $rid => $add) {
+                $st = $pdo->prepare('SELECT perms FROM radyab_roles WHERE id = ?');
+                $st->execute([$rid]);
+                $pl = $st->fetchColumn();
+                $pl = $pl ? jdec((string) $pl) : null;
+                if (is_array($pl)) $pdo->prepare('UPDATE radyab_roles SET perms = ? WHERE id = ?')->execute([jenc(array_values(array_unique(array_merge($pl, $add)))), $rid]);
+            }
+            kv_set('perm_3b_seeded', 1);
+        }
         // the one user of before: the owner, with the same name and password (nobody is locked out)
         if ((int) $pdo->query('SELECT COUNT(*) FROM radyab_users')->fetchColumn() === 0) {
             $auth = kv_get('auth');
@@ -266,6 +295,13 @@ function perm_temp_password(): string {
     $s = '';
     for ($i = 0; $i < 10; $i++) $s .= $chars[random_int(0, strlen($chars) - 1)];
     return $s;
+}
+
+/** Check a typed password; a copy-pasted one may carry spaces or invisible marks, so try it cleaned first, then raw. */
+function perm_password_ok(string $typed, string $hash): bool {
+    $clean = preg_replace('/[\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{FEFF}]/u', '', trim($typed));
+    if (is_string($clean) && $clean !== '' && password_verify($clean, $hash)) return true;
+    return password_verify($typed, $hash);
 }
 
 function perm_password_error(string $pass, string $username): ?string {

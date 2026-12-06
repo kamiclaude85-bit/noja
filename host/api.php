@@ -11,6 +11,10 @@ require __DIR__ . '/lib/crm.php';
 require __DIR__ . '/lib/notify.php';
 require __DIR__ . '/lib/store.php';
 require __DIR__ . '/lib/leads.php';
+require __DIR__ . '/lib/leadpay.php';
+require __DIR__ . '/lib/jalali.php';
+require __DIR__ . '/lib/leadvisit.php';
+require __DIR__ . '/lib/finance.php';
 
 $path = '/' . ltrim((string) ($_GET['p'] ?? ''), '/');
 if ($path === '/') $path = '/' . ltrim(preg_replace('#^.*?/api/#', '', parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: ''), '/');
@@ -78,10 +82,11 @@ try {
             $left = login_locked($name, $ip);
             if ($left > 0) json_out(429, ['error' => 'چند بار رمز اشتباه وارد شد. چند دقیقه بعد دوباره امتحان کنید.', 'retryAfter' => $left]);
             $u = user_by_name($name);
-            $ok = $u && $u['active'] && password_verify((string) ($b['pass'] ?? ''), $u['hash']);
+            $ok = $u && $u['active'] && perm_password_ok((string) ($b['pass'] ?? ''), $u['hash']);
             if (!$ok) {
                 login_failed($name, $ip);
-                act_log('login_fail', $name, '', null, null, null, ['id' => '', 'name' => '']);
+                $why = !$u ? 'no such user' : (!$u['active'] ? 'inactive' : 'bad password');
+                act_log('login_fail', $name, $why, null, null, null, ['id' => '', 'name' => '']);
                 json_out(401, ['error' => 'نام کاربری یا رمز درست نیست.']);
             }
             login_cleared($name);
@@ -100,6 +105,10 @@ try {
 
     // ---------- the signed-in person, users, roles, the activity log (lib/users.php) ----------
     if (preg_match('#^/(me|users|roles|activity)(/|$)#', $path)) users_route($path, $method);
+
+    // ---------- money: trades, funds, ledger, receivables, report (lib/finance.php; finance.* permissions) ----------
+    if (preg_match('#^/finance(/|$)#', $path)) finance_route($path, $method);
+    if ($path === '/dashboard/manager' && $method === 'GET') json_out(200, fin_dashboard());
 
     // ---------- error log (lib/errors.php) ----------
     if ($path === '/log-error' && $method === 'POST') {

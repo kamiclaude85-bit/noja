@@ -301,3 +301,11 @@ test('the bot and the panel give an ad the same status and the same percentage',
   assert.equal(bot.get('old-cheap').life, 'old');
   assert.equal(stat(wire.ads.find((a) => a.token === 'follow')).tracked, true);
 });
+
+test('the price index counts archived ads\' dated samples even with the default 10-day rule', () => {
+  const posts = rising();
+  const idx = D.priceIndex(posts, { now: NOW }); // default life: listDays 10
+  const s = idx.series(`m:${idx.models()[0].model}`);
+  assert.ok(s.length >= 25, `points ${s.length}`);
+  assert.ok(s[s.length - 1].v / s[0].v > 1.07 && s[s.length - 1].v / s[0].v < 1.13, `index ${s[0].v} → ${s[s.length - 1].v}`);
+});
