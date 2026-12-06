@@ -91,16 +91,17 @@ async function renderUsers(view) {
     const phone = h('input', { value: u ? u.phone : '', dir: 'ltr', inputmode: 'numeric', placeholder: 'شمارهٔ موبایل (اختیاری)' });
     const role = h('select', null, data.roles.map((r) => h('option', { value: r.id, selected: u ? r.id === u.role : r.id === 'sales' }, r.name)));
     const active = h('input', { type: 'checkbox', checked: u ? u.active : true });
-    const f = (l, el) => h('label', { class: 'field' }, h('span', null, l), el);
+    const partner = h('select', null, h('option', { value: '' }, '— شریک نیست —'), (data.partners || []).map((p) => h('option', { value: p, selected: u && u.partner === p || null }, p)));
+    const f =(l, el) => h('label', { class: 'field' }, h('span', null, l), el);
     openDialog(u ? 'ویرایش کاربر' : 'کاربر تازه', h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
-      u ? null : f('نام کاربری', username), f('نام', name), f('موبایل', phone), f('نقش', role), u ? h('label', { class: 'check' }, active, 'فعال') : null,
+      u ? null : f('نام کاربری', username), f('نام', name), f('موبایل', phone), f('نقش', role), u && (data.partners || []).length ? f('شریک (برای «پرداخت‌کننده» در دفتر)', partner) : null, u ? h('label', { class: 'check' }, active, 'فعال') : null,
       u ? null : h('p', { class: 'muted' }, 'یک رمز موقت ساخته می‌شود؛ کاربر باید در اولین ورود عوضش کند.')),
     (close) => [
       h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
       h('button', { class: 'btn primary', type: 'button', onclick: async () => {
         try {
           if (u) {
-            await api(`/api/users/${encodeURIComponent(u.id)}`, { method: 'POST', body: { name: name.value, phone: phone.value, role: role.value, active: active.checked } });
+            await api(`/api/users/${encodeURIComponent(u.id)}`, { method: 'POST', body: { name: name.value, phone: phone.value, role: role.value, active: active.checked, partner: partner.value } });
             const deactivated = u.active && !active.checked;
             close(); toast('ذخیره شد.');
             if (deactivated && can('leads.assign')) { await load(); draw(); transferDialog(u, data.users, async () => { await load(); draw(); }); return; } // his open leads need a new owner

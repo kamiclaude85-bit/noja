@@ -22,11 +22,17 @@ function session_set(array $kv): void {
     session_write_close();
 }
 
+/** The partner (a name of a fund's partner) a user is, or '' — kept as a small map in kv, no schema change. */
+function user_partner_of(string $id): string {
+    $m = kv_get('user_partner');
+    return is_array($m) ? (string) ($m[$id] ?? '') : '';
+}
+
 function user_public(array $u, ?array $roles = null): array {
     $roles = $roles ?? roles_all();
     $name = '';
     foreach ($roles as $r) if ($r['id'] === $u['role']) $name = $r['name'];
-    return ['id' => $u['id'], 'username' => $u['username'], 'name' => $u['name'], 'phone' => $u['phone'], 'role' => $u['role'], 'roleName' => $name, 'active' => $u['active'],
+    return ['id' => $u['id'], 'username' => $u['username'], 'name' => $u['name'], 'phone' => $u['phone'], 'role' => $u['role'], 'roleName' => $name, 'active' => $u['active'], 'partner' => user_partner_of((string) $u['id']),
         'mustChange' => $u['mustChange'], 'created' => $u['created'], 'lastLogin' => $u['lastLogin'], 'lastSeen' => $u['lastSeen'], 'online' => $u['lastSeen'] > now_ms() - PERM_ONLINE_MS];
 }
 
@@ -93,7 +99,8 @@ function users_route(string $path, string $method): void {
         $roles = roles_all();
         $cat = [];
         foreach (perm_catalog() as $k => $v) $cat[] = ['key' => $k, 'title' => $v[0], 'group' => $v[1]];
-        json_out(200, ['users' => array_map(function ($x) use ($roles) { return user_public($x, $roles); }, users_all()), 'roles' => $roles, 'catalog' => $cat]);
+        json_out(200, ['users' => array_map(function ($x) use ($roles) { return user_public($x, $roles); }, users_all()), 'roles' => $roles, 'catalog' => $cat,
+            'partners' => function_exists('fin_funds') ? array_values(array_unique(array_filter(array_map(function ($f) { return (string) ($f['partner'] ?? ''); }, fin_funds())))) : []]);
     }
     if ($path === '/users' && $method === 'POST') {
         $b = body_json(5000);
@@ -130,6 +137,15 @@ function users_route(string $path, string $method): void {
         if (array_key_exists('active', $b) && (bool) $b['active'] !== $t['active']) {
             if (!$b['active'] && $t['role'] === PERM_OWNER_ROLE && perm_last_owner($t['id'])) json_out(409, ['error' => 'آخرین مالک را نمی‌شود غیرفعال کرد.']);
             $set[] = 'active = ?'; $args[] = $b['active'] ? 1 : 0; $what[] = $b['active'] ? 'فعال شد' : 'غیرفعال شد';
+        }
+        if (array_key_exists('partner', $b) && function_exists('fin_funds')) {
+            $pn = mb_substr(trim((string) $b['partner']), 0, 60);
+            $known = array_map(function ($f) { return (string) ($f['partner'] ?? ''); }, fin_funds());
+            if ($pn !== '' && !in_array($pn, $known, true)) json_out(400, ['error' => 'این شریک پیدا نشد.']);
+            $map = kv_get('user_partner');
+            $map = is_array($map) ? $map : [];
+            if ($pn === '') unset($map[$t['id']]); else $map[$t['id']] = $pn;
+            if (($map[$t['id']] ?? '') !== user_partner_of((string) $t['id'])) { kv_set('user_partner', $map); $what[] = 'شریک: ' . ($pn !== '' ? $pn : 'ندارد'); if (!$set) act_log('user_edit', $t['username'], implode('، ', $what)); }
         }
         if (!$set) json_out(200, ['user' => user_public($t)]);
         $args[] = $t['id'];

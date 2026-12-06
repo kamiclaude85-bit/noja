@@ -125,3 +125,24 @@ test('(d) receivable = billed − confirmed payments + refunds; late after 3 day
   const loose = { ...sale, payments: [{ kind: 'prepay', status: 'confirmed', amount: 10000000, date: '۱۶ آذر', confirmedAt: Date.UTC(2026, 11, 6, 12) }] };
   assert.equal(fin({ l: loose }, "echo json_encode(fin_cash($in['l'])[0]['date']);"), '1405/09/15');
 });
+
+test('(e) ledger: a partner is not stored on an expense; paidBy=partner raises his owed, not the fund or profit', { skip }, () => {
+  const code = `function kv_get($k) { return null; }
+    $base = ['id' => 'aaaaaaaa', 'at' => 1, 'by' => 'x'];
+    $b = ['type' => 'expense', 'fundId' => 'f1', 'amount' => '1000000', 'date' => '1405/09/20', 'cat' => 'تبلیغات', 'partner' => 'کامران فضلی', 'userId' => 'u1', 'toFundId' => 'f2'];
+    $co = fin_ledger_clean($b, $base);
+    $pp = fin_ledger_clean($b + ['paidBy' => 'سعید نوری'], $base);
+    $rep = function ($row) use ($in) { return fin_report_data(['leads' => $in['leads'], 'items' => $in['items'], 'funds' => $in['funds'], 'pctOf' => function () { return 0.0; }, 'ledger' => [$row], 'users' => [], 'today' => '1405/09/30'], '1405/09'); };
+    echo json_encode(['co' => $co, 'pp' => $pp, 'rco' => $rep($co), 'rpp' => $rep($pp)]);`;
+  const r = fin({ leads: [], items: ITEMS, funds: FUNDS }, code);
+  assert.equal('partner' in r.co, false, 'partner not stored on an expense');
+  assert.equal('userId' in r.co || 'toFundId' in r.co, false);
+  assert.equal(r.co.paidBy, '');
+  assert.equal(r.pp.paidBy, 'سعید نوری');
+  const owed = (x, n) => (x.partners.find((p) => p.partner === n) || { owed: 0 }).owed;
+  assert.equal(owed(r.rco, 'سعید نوری'), 0);
+  assert.equal(owed(r.rpp, 'سعید نوری'), 1000000, 'the company owes the partner who paid');
+  assert.equal(owed(r.rpp, 'کامران فضلی'), 0);
+  assert.deepEqual(r.rpp.funds.map((f) => f.balance), r.rco.funds.map((f) => f.balance), 'fund balances are the same');
+  assert.deepEqual(r.rpp.summary, r.rco.summary, 'monthly profit is the same');
+});

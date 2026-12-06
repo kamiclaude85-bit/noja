@@ -83,8 +83,10 @@ const ldFieldsOf = (text, base) => LP.fieldsOf(text, base);
 async function ldParseNew() {
   if (LD.parsing) return;
   LD.parsing = true;
+  let parsedAny = false;
   try {
     for (const l of LD.data.leads.filter((x) => !x.parsed).slice(0, 20)) {
+      parsedAny = true;
       const info = (l.notes || []).filter((n) => n.kind === 'info');
       const text = info.length ? String(info[info.length - 1].text || '').replace(/^دوباره پیام داد:\s*/, '') : l.request;
       const got = ldFieldsOf(text, l.createdAt);
@@ -105,7 +107,7 @@ async function ldParseNew() {
       await ldSend(l, { set, unset: [], notes: [] });
     }
   } finally { LD.parsing = false; }
-  ldDraw();
+  if (parsedAny) ldDraw(); // nothing parsed = nothing changed: the poll must not rebuild the page
 }
 
 // ---------- page ----------
@@ -135,13 +137,31 @@ async function renderLeads(view, params) {
   await ldLoad();
   ldDraw();
   clearInterval(LD.timer);
-  // the queue changes with the clock and with other people's work: look again every 30 s
+  // other people's work: look again every 30 s, but never rebuild the page under the cursor —
+  // only the tab counts change and a small bar offers the redraw
   LD.timer = setInterval(async () => {
     if (!document.body.contains(view) || location.hash.split('?')[0] !== '#/leads') { clearInterval(LD.timer); return; }
     if (document.hidden) return;
     await ldLoad();
-    ldDraw();
+    if (ldSig() === LD.sig) return;
+    ldFreshBar();
   }, 30000);
+}
+
+/** A cheap fingerprint of the leads on screen; the poll compares it to what was drawn last. */
+function ldSig() { try { return JSON.stringify((LD.data && LD.data.leads) || []); } catch (_) { return String(Date.now()); } }
+
+/** Update only the tab counts and show «تغییر تازه هست — نمایش» (the click redraws). */
+function ldFreshBar() {
+  const view = LD.view;
+  const page = view && view.querySelector('.ld-page');
+  if (!page) return;
+  const { due } = L.queue(LD.data.leads, LD.plans, ldNow());
+  const nums = [due.length, LD.data.leads.filter((l) => l.type !== 'partner').length, LD.data.leads.filter((l) => l.type === 'partner').length];
+  view.querySelectorAll('.ld-tabs button small.num').forEach((el, i) => { if (nums[i] != null) el.textContent = fa(nums[i]); });
+  if (page.querySelector('.ld-fresh')) return;
+  page.insertBefore(h('div', { class: 'notice ld-fresh', role: 'status' }, icon('alert', 'sm'),
+    h('div', null, 'تغییر تازه هست — ', h('button', { type: 'button', class: 'btn ghost sm', onclick: () => ldDraw() }, 'نمایش'))), page.firstChild);
 }
 
 /** Draw again, unless someone is typing in the page (their text must not be lost). */
@@ -150,6 +170,7 @@ function ldDraw() {
   if (!view || !document.body.contains(view)) return;
   const ae = document.activeElement;
   if (ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName) && (view.contains(ae) || (overlay && overlay.nodes.some((n) => n.contains(ae))))) return;
+  LD.sig = ldSig();
   ldPlans();
   const { due, wait } = L.queue(LD.data.leads, LD.plans, ldNow());
   const partners = LD.data.leads.filter((l) => l.type === 'partner').length;

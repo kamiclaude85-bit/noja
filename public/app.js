@@ -338,6 +338,9 @@ function userIsTyping() {
   return el && /INPUT|TEXTAREA|SELECT/.test(el.tagName) && el.type !== 'checkbox' && el.type !== 'button';
 }
 
+let lastTouch = 0; // the user's last pointer / key / wheel; the dashboard and the runs page do not redraw under a hand
+for (const ev of ['pointerdown', 'keydown', 'wheel']) window.addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true, capture: true });
+
 App.onChange((what) => {
   updateShell();
   if (!PAGE.update) return;
@@ -352,6 +355,7 @@ App.onChange((what) => {
   // The bot's state (every 15 s) only matters to the pages that show the bot's work; the live
   // bar shows it everywhere else. Redrawing forms on it reset what was being chosen.
   if (what === 'state' && !['runs', 'dash'].includes(PAGE.name)) return;
+  if (['dash', 'runs'].includes(PAGE.name) && Date.now() - lastTouch < 20000) return;
   const y = window.scrollY; // keep the place on the page
   PAGE.update();
   window.scrollTo(0, y);

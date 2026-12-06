@@ -406,6 +406,12 @@ function fin_report_data(array $data, string $month): array
     foreach ($ledger as $r) {
         $p = (string) ($r['partner'] ?? '');
         $m = fin_month((string) $r['date']);
+        $paidBy = $r['type'] === 'expense' ? trim((string) ($r['paidBy'] ?? '')) : ''; // a partner paid a company expense: the company owes him that
+        if ($paidBy !== '' && $m >= FIN_START && $m <= $month) {
+            if (!isset($partners[$paidBy])) $partners[$paidBy] = ['partner' => $paidBy, 'contributions' => 0, 'draws' => 0];
+            $partners[$paidBy]['contributions'] += (int) $r['amount'];
+            continue;
+        }
         if ($p === '' || $m < FIN_START || $m > $month || !in_array($r['type'], ['contribution', 'draw'], true)) continue;
         if (!isset($partners[$p])) $partners[$p] = ['partner' => $p, 'contributions' => 0, 'draws' => 0];
         $partners[$p][$r['type'] === 'contribution' ? 'contributions' : 'draws'] += (int) $r['amount'];
@@ -497,21 +503,27 @@ function fin_ledger(): array
 function fin_ledger_clean(array $b, array $base): array
 {
     $r = $base;
-    foreach (['type', 'fundId', 'toFundId', 'userId', 'partner', 'cat', 'desc'] as $k) if (array_key_exists($k, $b)) $r[$k] = mb_substr(trim((string) $b[$k]), 0, $k === 'desc' ? 300 : 60);
+    foreach (['type', 'fundId', 'toFundId', 'userId', 'partner', 'paidBy', 'cat', 'desc'] as $k) if (array_key_exists($k, $b)) $r[$k] = mb_substr(trim((string) $b[$k]), 0, $k === 'desc' ? 300 : 60);
     if (array_key_exists('amount', $b)) $r['amount'] = (int) fin_digits((string) $b['amount']);
     if (array_key_exists('date', $b)) $r['date'] = fin_date($b['date']);
     if (!in_array($r['type'] ?? '', FIN_LEDGER_TYPES, true)) throw new CrmError('نوع ردیف را انتخاب کنید.');
-    if ((int) ($r['amount'] ?? 0) <= 0) throw new CrmError('مبلغ را بنویسید.');
-    if (($r['date'] ?? '') === '') throw new CrmError('تاریخ را به شکل ۱۴۰۵/۰۹/۱۶ بنویسید.');
-    if (fin_month($r['date']) < FIN_START) throw new CrmError('حساب‌ها از ۱۴۰۵/۰۹/۰۱ شروع می‌شوند.');
+    if ((int) ($r['amount'] ?? 0) <= 0) throw new CrmError('مبلغ را فقط با رقم بنویسید و بیشتر از صفر باشد.');
+    if (($r['date'] ?? '') === '') throw new CrmError('تاریخ باید مثل ۱۴۰۵/۰۹/۱۶ باشد.');
+    if (fin_month($r['date']) < FIN_START) throw new CrmError('این تاریخ قبل از شروع حساب‌هاست؛ از ۱۴۰۵/۰۹/۰۱ به بعد وارد کنید.');
     $ids = array_map(function ($f) { return (string) $f['id']; }, fin_funds());
     $t = $r['type'];
     if ($t !== 'expert_payout' && !in_array($r['fundId'] ?? '', $ids, true)) throw new CrmError('صندوق را انتخاب کنید.');
-    if ($t === 'transfer' && (!in_array($r['toFundId'] ?? '', $ids, true) || $r['toFundId'] === $r['fundId'])) throw new CrmError('صندوق مقصد را انتخاب کنید.');
+    if ($t === 'transfer' && (!in_array($r['toFundId'] ?? '', $ids, true) || $r['toFundId'] === $r['fundId'])) throw new CrmError('صندوق مقصد را انتخاب کنید؛ مقصد نباید با مبدأ یکی باشد.');
     if ($t === 'expert_payout' && (($r['userId'] ?? '') === '' || !user_by_id((string) $r['userId']))) throw new CrmError('کارشناس را انتخاب کنید.');
     if (($t === 'draw' || $t === 'contribution') && trim((string) ($r['partner'] ?? '')) === '') throw new CrmError('شریک را انتخاب کنید.');
-    if ($t !== 'transfer') $r['toFundId'] = '';
-    if ($t !== 'expert_payout') $r['userId'] = '';
+    if ($t !== 'draw' && $t !== 'contribution') unset($r['partner']); // only a draw / contribution belongs to a partner
+    if ($t === 'expense') {
+        $pb = trim((string) ($r['paidBy'] ?? ''));
+        $known = array_map(function ($f) { return (string) ($f['partner'] ?? ''); }, fin_funds());
+        $r['paidBy'] = in_array($pb, $known, true) ? $pb : ''; // '' = the company fund paid
+    } else unset($r['paidBy']);
+    if ($t !== 'transfer') unset($r['toFundId']);
+    if ($t !== 'expert_payout') unset($r['userId']);
     if ($t === 'expert_payout') $r['fundId'] = '';
     if (!in_array($r['cat'] ?? '', FIN_LEDGER_CATS, true)) $r['cat'] = $t === 'expense' ? 'سایر' : '';
     return $r;
@@ -772,7 +784,8 @@ function finance_route(string $path, string $method): void
         $users = [];
         foreach (users_all() as $u) $users[] = ['id' => $u['id'], 'name' => $u['name']];
         $partners = array_values(array_unique(array_filter(array_map(function ($f) { return (string) ($f['partner'] ?? ''); }, $funds))));
-        json_out(200, ['rows' => fin_ledger(), 'funds' => $funds, 'users' => $users, 'partners' => $partners, 'cats' => FIN_LEDGER_CATS, 'today' => jalali_date(now_ms())]);
+        json_out(200, ['rows' => fin_ledger(), 'funds' => $funds, 'users' => $users, 'partners' => $partners, 'cats' => FIN_LEDGER_CATS, 'today' => jalali_date(now_ms()),
+            'myPartner' => ($me = perm_user()) ? user_partner_of((string) $me['id']) : '']);
     }
     if ($path === '/finance/ledger' && $method === 'POST') {
         $r = fin_ledger_clean(body_json(10000), ['id' => rand_id(4), 'at' => now_ms(), 'by' => lead_actor_name()]);

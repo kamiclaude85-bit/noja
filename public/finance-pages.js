@@ -17,7 +17,7 @@ const fnCan = (p) => !!App.host && (!App.perms || can(p));
 async function fnLists(force) {
   if (FN.users && !force) return;
   const r = await api('/api/finance/ledger');
-  Object.assign(FN, { users: r.users, funds: r.funds, partners: r.partners, cats: r.cats, today: r.today, rows: r.rows });
+  Object.assign(FN, { users: r.users, funds: r.funds, partners: r.partners, cats: r.cats, today: r.today, rows: r.rows, myPartner: r.myPartner || '' });
 }
 
 function fnMonthPicker(months, cur, go) {
@@ -56,7 +56,30 @@ async function renderReceivables(view) {
       h('div', { class: 'empty' }, icon('check'), h('b', null, 'طلبی نمانده'))));
 }
 
+const FN_START_DATE = '1405/09/01';
+const fnLatin = (s) => String(s || '').replace(/[۰-۹]/g, (c) => c.charCodeAt(0) - 0x06F0).replace(/[٠-٩]/g, (c) => c.charCodeAt(0) - 0x0660);
+/** A date field that takes digits only and shows YYYY/MM/DD. `check()` returns '' (ok) or a short Persian message, shown under the field. */
+function fnDateField(value, { placeholder = '۱۴۰۵/۰۹/۱۶', empty = false, min = FN_START_DATE } = {}) {
+  const msg = h('small', { class: 'form-error', role: 'alert' });
+  const fmt = (s) => { const d = fnLatin(s).replace(/\D/g, '').slice(0, 8); return d.length > 6 ? `${d.slice(0, 4)}/${d.slice(4, 6)}/${d.slice(6)}` : d.length > 4 ? `${d.slice(0, 4)}/${d.slice(4)}` : d; };
+  const input = h('input', { dir: 'ltr', inputmode: 'numeric', autocomplete: 'off', maxlength: 10, placeholder, value: fmt(value || ''), oninput: (e) => { e.target.value = fmt(e.target.value); msg.textContent = ''; } });
+  const check = () => {
+    const v = input.value; msg.textContent = '';
+    if (!v && empty) return '';
+    const bad = (t) => { msg.textContent = t; return t; };
+    if (v.replace(/\D/g, '').length !== 8) return bad('تاریخ باید مثل ۱۴۰۵/۰۹/۱۶ باشد (۸ رقم).');
+    const [y, m, d] = v.split('/').map(Number);
+    if (y < 1400 || y > 1499) return bad('سال باید بین ۱۴۰۰ و ۱۴۹۹ باشد.');
+    if (m < 1 || m > 12) return bad('ماه باید بین ۱ و ۱۲ باشد.');
+    if (d < 1 || d > 31) return bad('روز باید بین ۱ و ۳۱ باشد.');
+    if (min && v < min) return bad(`این تاریخ قبل از شروع حساب‌هاست؛ از ${faDigits(min)} به بعد وارد کنید.`);
+    return '';
+  };
+  return { input, msg, check, el: h('div', { style: 'display:flex;flex-direction:column;gap:4px' }, input, msg) };
+}
+
 // ---------- ledger ----------
+const FN_CAT_FUND = { 'تبلیغات': 'تبلیغات', 'اجاره': 'اجاره دفتر' };
 function fnLedgerDialog(row, preset, done) {
   const r = { type: 'expense', ...(preset || {}), ...(row || {}) };
   const f = (t, el) => h('label', { class: 'field' }, h('span', null, t), el);
@@ -66,28 +89,42 @@ function fnLedgerDialog(row, preset, done) {
   const toFund = h('select', null, fundOpts(r.toFundId));
   const user = h('select', null, FN.users.map((u) => h('option', { value: u.id, selected: u.id === r.userId || null }, u.name)));
   const partner = h('select', null, FN.partners.map((p) => h('option', { value: p, selected: p === r.partner || null }, p)));
+  const paidSel = row ? (r.paidBy || '') : (FN.myPartner || '');
+  const paidBy = h('select', null, h('option', { value: '' }, 'صندوق شرکت'), FN.partners.map((p) => h('option', { value: p, selected: p === paidSel || null }, p)));
   const amount = h('input', { dir: 'ltr', inputmode: 'numeric', value: r.amount || '', placeholder: 'تومان' });
-  const date = h('input', { dir: 'ltr', value: faDigits(r.date || FN.today), placeholder: '۱۴۰۵/۰۹/۱۶' });
+  const date = fnDateField(r.date || FN.today);
   const cat = h('select', null, FN.cats.map((c) => h('option', { value: c, selected: c === r.cat || null }, c)));
+  const catFund = () => { const want = FN_CAT_FUND[cat.value]; const x = want && FN.funds.find((z) => z.name === want && !z.retiredFrom); if (x) fund.value = x.id; };
+  cat.addEventListener('change', catFund);
+  if (!row && !(preset && preset.fundId)) catFund();
   const desc = h('input', { value: r.desc || '', placeholder: 'شرح' });
-  const rows = { fund: f('از صندوق', fund), toFund: f('به صندوق', toFund), user: f('کارشناس', user), partner: f('شریک', partner), cat: f('دسته', cat) };
+  const rows = { fund: f('از صندوق', fund), toFund: f('به صندوق', toFund), user: f('کارشناس', user), partner: f('شریک', partner), paidBy: f('پرداخت‌کننده', paidBy), cat: f('دسته', cat) };
   const sync = () => {
     const t = type.value;
     rows.fund.hidden = t === 'expert_payout';
-    rows.fund.querySelector('span').textContent = t === 'contribution' ? 'به صندوق' : t === 'transfer' ? 'از صندوق' : 'از صندوق';
+    rows.fund.querySelector('span').textContent = t === 'contribution' ? 'به صندوق' : 'از صندوق';
     rows.toFund.hidden = t !== 'transfer';
     rows.user.hidden = t !== 'expert_payout';
     rows.partner.hidden = t !== 'draw' && t !== 'contribution';
+    rows.paidBy.hidden = t !== 'expense';
     rows.cat.hidden = t !== 'expense';
   };
   type.addEventListener('change', sync); sync();
   const err = h('p', { class: 'form-error', role: 'alert' });
   openDialog(row ? 'ویرایش ردیف دفتر' : 'ردیف تازهٔ دفتر', h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
-    f('نوع', type), rows.fund, rows.toFund, rows.user, rows.partner, f('مبلغ (تومان)', amount), f('تاریخ', date), rows.cat, f('شرح', desc), err), (close) => [
+    f('نوع', type), rows.fund, rows.toFund, rows.user, rows.partner, rows.paidBy, f('مبلغ (تومان)', amount), f('تاریخ', date.el), rows.cat, f('شرح', desc), err), (close) => [
     h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
     h('button', { class: 'btn primary', type: 'button', onclick: async (e) => {
       err.textContent = '';
-      const body = { type: type.value, fundId: fund.value, toFundId: toFund.value, userId: user.value, partner: partner.value, amount: L.en(amount.value), date: date.value, cat: cat.value, desc: desc.value };
+      if (date.check()) return;
+      // only the fields that are visible for this type go out
+      const t = type.value;
+      const body = { type: t, amount: L.en(amount.value), date: date.input.value, desc: desc.value };
+      if (t !== 'expert_payout') body.fundId = fund.value;
+      if (t === 'transfer') body.toFundId = toFund.value;
+      if (t === 'expert_payout') body.userId = user.value;
+      if (t === 'draw' || t === 'contribution') body.partner = partner.value;
+      if (t === 'expense') { body.paidBy = paidBy.value; body.cat = cat.value; }
       e.currentTarget.disabled = true;
       try {
         await api(row ? `/api/finance/ledger/${row.id}` : '/api/finance/ledger', { method: 'POST', body });
@@ -116,7 +153,7 @@ async function renderLedger(view, params) {
     rows.length ? h('section', { class: 'card' }, h('ul', { class: 'fn-list' }, rows.map((r) => h('li', { class: 'fn-row' },
       h('div', { class: 'fn-main' },
         h('b', null, FN_TYPES[r.type] || r.type, r.cat ? ldChip(r.cat, '') : null),
-        h('small', { class: 'muted' }, [faDigits(r.date), r.type === 'transfer' ? `${fundName(r.fundId)} ← ${fundName(r.toFundId)}` : r.type === 'expert_payout' ? userName(r.userId) : fundName(r.fundId), r.partner, r.desc, r.by ? `ثبت: ${r.by}` : ''].filter(Boolean).join(' · '))),
+        h('small', { class: 'muted' }, [faDigits(r.date), r.type === 'transfer' ? `${fundName(r.fundId)} ← ${fundName(r.toFundId)}` : r.type === 'expert_payout' ? userName(r.userId) : fundName(r.fundId), r.type === 'draw' || r.type === 'contribution' ? r.partner : '', r.type === 'expense' && r.paidBy ? `پرداخت: ${r.paidBy}` : '', r.desc, r.by ? `ثبت: ${r.by}` : ''].filter(Boolean).join(' · '))),
       h('div', { class: 'fn-nums' }, h('b', { class: r.type === 'contribution' ? 'good' : '' }, fnT(r.amount)),
         edit ? h('span', { class: 'fn-act' },
           h('button', { class: 'btn ghost sm', type: 'button', onclick: () => fnLedgerDialog(r, null, reload) }, 'ویرایش'),
@@ -238,7 +275,7 @@ function ldTradeBlock(l) {
     if (edit) {
       const fp = h('input', { dir: 'ltr', inputmode: 'numeric', value: t.finalPrice || '', placeholder: 'تومان' });
       const ra = h('input', { dir: 'ltr', inputmode: 'numeric', value: t.reducedAmount || '', placeholder: 'تومان' });
-      const sd = h('input', { dir: 'ltr', value: t.saleDate ? faDigits(t.saleDate) : '', placeholder: 'خالی = امروز' });
+      const sd = fnDateField(t.saleDate || '', { placeholder: 'خالی = امروز', empty: true });
       const costs = (t.directCosts || []).map((c) => ({ ...c }));
       const split = Array.isArray(t.expertSplit) ? t.expertSplit.map((s) => ({ ...s })) : [];
       const costBox = h('div', { class: 'ld-svc' });
@@ -259,12 +296,13 @@ function ldTradeBlock(l) {
       };
       if (split.length) fnLists().then(drawSplit).catch(drawSplit); else drawSplit();
       const f = (label, el) => h('label', { class: 'field' }, h('span', null, label), el);
-      kids.push(h('div', { class: 'ld-eg' }, f('قیمت نهایی معامله', fp), f('مبلغ کاهش‌یافته (برای خدمت درصدی از تخفیف)', ra), f('تاریخ مبایعه‌نامه', sd)),
+      kids.push(h('div', { class: 'ld-eg' }, f('قیمت نهایی معامله', fp), f('مبلغ کاهش‌یافته (برای خدمت درصدی از تخفیف)', ra), f('تاریخ مبایعه‌نامه', sd.el)),
         h('small', { class: 'muted' }, 'هزینه‌های مستقیم (جز کارشناسی که خودش ثبت شده):'), costBox,
         h('small', { class: 'muted' }, `سهم کارشناس پیش‌فرض: مسئول لید (${l.assignedToName || '—'}). تقسیم دستی جمعش ۱۰۰ باشد.`), splitBox,
         h('div', { class: 'ld-payact-row' },
           h('button', { class: 'btn primary sm', type: 'button', onclick: async () => {
-            const body = { finalPrice: L.en(fp.value), reducedAmount: L.en(ra.value), saleDate: sd.value, directCosts: costs, expertSplit: split };
+            if (sd.check()) return;
+            const body = { finalPrice: L.en(fp.value), reducedAmount: L.en(ra.value), saleDate: sd.input.value, directCosts: costs, expertSplit: split };
             if (await ldPayPost(l, '/trade', body, 'معامله ذخیره شد')) fnRecvBadge();
           } }, 'ذخیرهٔ معامله'),
           rc && t.finalPrice && l.stage !== 'settled' ? h('button', { class: 'btn sm', type: 'button', onclick: async () => {
