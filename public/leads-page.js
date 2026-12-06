@@ -447,7 +447,7 @@ function ldInspectBlock(l) {
 const ldJDate = (t) => { const j = L.jalali(t); return faDigits(`${j.y}/${String(j.m).padStart(2, '0')}/${String(j.d).padStart(2, '0')}`); };
 
 function ldPayDialog(l, def) {
-  const amount = h('input', { dir: 'ltr', inputmode: 'numeric', value: def || '', placeholder: 'تومان' });
+  const amount = moneyInput({ value: def || '', placeholder: 'تومان' });
   const kind = h('select', null, Object.entries(PAY_KIND).map(([k, t]) => h('option', { value: k }, t)));
   const method = h('select', null, Object.entries(PAY_METHOD).map(([k, t]) => h('option', { value: k }, t)));
   const gw = h('input', { placeholder: 'نام درگاه (اختیاری)' });
@@ -457,7 +457,7 @@ function ldPayDialog(l, def) {
   openDialog('ثبت پرداخت', h('div', { style: 'display:flex;flex-direction:column;gap:10px' }, f('نوع', kind), f('مبلغ (تومان)', amount), f('روش', method), f('درگاه', gw), f('شمارهٔ پیگیری', ref), f('تاریخ', date),
     h('p', { class: 'muted' }, 'تا مدیر تأیید نکند، کار شروع نمی‌شود.')), (close) => [
     h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
-    h('button', { class: 'btn primary', type: 'button', onclick: async () => { if (await ldPayPost(l, '/pay', { kind: kind.value, amount: amount.value, method: method.value, gateway: gw.value, ref: ref.value, date: date.value }, 'ثبت شد؛ منتظر تأیید')) close(); } }, 'ثبت')]);
+    h('button', { class: 'btn primary', type: 'button', onclick: async () => { if (await ldPayPost(l, '/pay', { kind: kind.value, amount: moneyDigits(amount.value), method: method.value, gateway: gw.value, ref: ref.value, date: date.value }, 'ثبت شد؛ منتظر تأیید')) close(); } }, 'ثبت')]);
 }
 
 function ldContractDialog(l) {
@@ -472,12 +472,12 @@ function ldContractDialog(l) {
 
 function ldDoneDialog(l, items) {
   const code = h('select', null, items.map((it) => h('option', { value: it.code }, `${it.code} · ${it.title}`)));
-  const cost = h('input', { dir: 'ltr', inputmode: 'numeric', placeholder: 'هزینهٔ انجام‌شده (تومان)؛ خالی = نرخ ثابت نرخ‌نامه' });
+  const cost = moneyInput({ placeholder: 'هزینهٔ انجام‌شده (تومان)؛ خالی = نرخ ثابت نرخ‌نامه' });
   openDialog('خدمت انجام‌شده', h('div', { style: 'display:flex;flex-direction:column;gap:10px' }, h('label', { class: 'field' }, h('span', null, 'خدمت'), code), h('label', { class: 'field' }, h('span', null, 'هزینه'), cost)), (close) => [
     h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
     h('button', { class: 'btn primary', type: 'button', onclick: async () => {
       const row = { code: code.value, at: ldNow() };
-      const c = Number(L.en(cost.value)); if (cost.value.trim() && Number.isFinite(c)) row.cost = c;
+      const c = Number(moneyDigits(cost.value)); if (cost.value.trim() && Number.isFinite(c)) row.cost = c;
       if (await ldSend(l, { set: { servicesDone: [...(l.servicesDone || []), row] }, unset: [], notes: [{ id: L.noteId(), t: ldNow(), kind: 'event', text: `خدمت انجام شد: ${code.value}` }] }, 'ثبت شد')) { close(); ldRefreshCard(l.id); }
     } }, 'ثبت')]);
 }

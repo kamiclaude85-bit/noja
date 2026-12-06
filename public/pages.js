@@ -2015,7 +2015,7 @@ async function drawPricing(box) {
     h('input', { value: it.title, placeholder: 'عنوان', 'aria-label': 'عنوان', oninput: (e) => { it.title = e.target.value; } }),
     h('select', { 'aria-label': 'نوع', onchange: (e) => { it.kind = e.target.value; } }, KINDS.map(([k, t]) => h('option', { value: k, selected: it.kind === k || null }, t))),
     h('input', { value: it.value == null ? '' : it.value, dir: 'ltr', inputmode: 'decimal', style: 'width:110px', placeholder: 'مقدار', 'aria-label': 'مقدار', oninput: (e) => { it.value = e.target.value; } }),
-    h('input', { value: it.prepay || '', dir: 'ltr', inputmode: 'numeric', style: 'width:130px', placeholder: 'پیش‌پرداخت (تومان)', 'aria-label': 'پیش‌پرداخت', oninput: (e) => { it.prepay = e.target.value; } }),
+    moneyInput({ value: it.prepay || '', style: 'width:130px', placeholder: 'پیش‌پرداخت (تومان)', 'aria-label': 'پیش‌پرداخت' }, (d) => { it.prepay = d; }),
     h('label', { class: 'check', title: 'درآمدش پایهٔ سهم کارشناس نیست و هزینهٔ کارشناسی‌اش هزینهٔ مستقیم است (مثل کارنامه)' }, h('input', { type: 'checkbox', checked: it.passThrough || null, onchange: (e) => { it.passThrough = e.target.checked; } }), 'عبوری'),
     h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'حذف', onclick: () => { items.splice(i, 1); drawItems(); } }, icon('x', 'sm')))));
   drawItems();

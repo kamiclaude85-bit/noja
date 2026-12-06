@@ -45,6 +45,25 @@ const faYear = (n) => fa(n, { useGrouping: false });
 const yearFa = (y) => (y > 1700 ? `${faYear(y)} (${faYear(P.shamsiYear(y))})` : faYear(y));
 const faDigits = (s) => String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
 
+/** The pure digits of a money field: Persian / Arabic digits become Latin, separators and anything else go. */
+const moneyDigits = (s) => String(s == null ? '' : s).replace(/[۰-۹]/g, (c) => c.charCodeAt(0) - 0x06F0).replace(/[٠-٩]/g, (c) => c.charCodeAt(0) - 0x0660).replace(/\D/g, '');
+const moneyGroup = (d) => String(d).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+/** A money input that groups thousands while typing (the caret stays after the same digit). Send moneyDigits(el.value); `onValue(digits)` follows every change. */
+function moneyInput(attrs, onValue) {
+  const el = h('input', { dir: 'ltr', inputmode: 'numeric', autocomplete: 'off', ...attrs, value: moneyGroup(moneyDigits(attrs && attrs.value)) });
+  el.addEventListener('input', () => {
+    const pos = el.selectionStart == null ? el.value.length : el.selectionStart;
+    const left = moneyDigits(el.value.slice(0, pos)).length;
+    const d = moneyDigits(el.value);
+    el.value = moneyGroup(d);
+    let i = 0;
+    if (left > 0) { let n = 0; for (; i < el.value.length; i++) { if (/\d/.test(el.value[i]) && ++n === left) { i++; break; } } }
+    try { el.setSelectionRange(i, i); } catch (_) { /* the caret stays at the end */ }
+    if (onValue) onValue(d);
+  });
+  return el;
+}
+
 function formatPrice(n) {
   if (n == null) return null;
   if (n >= 1e9) return `${fa(n / 1e9, { maximumFractionDigits: 2 })} میلیارد`;

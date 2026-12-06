@@ -61,8 +61,8 @@ const fnLatin = (s) => String(s || '').replace(/[۰-۹]/g, (c) => c.charCodeAt(0
 /** A date field that takes digits only and shows YYYY/MM/DD. `check()` returns '' (ok) or a short Persian message, shown under the field. */
 function fnDateField(value, { placeholder = '۱۴۰۵/۰۹/۱۶', empty = false, min = FN_START_DATE } = {}) {
   const msg = h('small', { class: 'form-error', role: 'alert' });
-  const fmt = (s) => { const d = fnLatin(s).replace(/\D/g, '').slice(0, 8); return d.length > 6 ? `${d.slice(0, 4)}/${d.slice(4, 6)}/${d.slice(6)}` : d.length > 4 ? `${d.slice(0, 4)}/${d.slice(4)}` : d; };
-  const input = h('input', { dir: 'ltr', inputmode: 'numeric', autocomplete: 'off', maxlength: 10, placeholder, value: fmt(value || ''), oninput: (e) => { e.target.value = fmt(e.target.value); msg.textContent = ''; } });
+  const fmt = (s) => { const d = fnLatin(s).replace(/^(\d{4})\/(\d)\//, '$1/0$2/').replace(/\D/g, '').slice(0, 8); return d.length > 6 ? `${d.slice(0, 4)}/${d.slice(4, 6)}/${d.slice(6)}` : d.length > 4 ? `${d.slice(0, 4)}/${d.slice(4)}` : d; };
+  const input = h('input', { dir: 'ltr', inputmode: 'numeric', autocomplete: 'off', maxlength: 10, placeholder, value: fmt(value || ''), oninput: (e) => { e.target.value = fmt(e.target.value); msg.textContent = ''; }, onblur: (e) => { if (/^\d{4}\/\d{2}\/\d$/.test(e.target.value)) e.target.value = `${e.target.value.slice(0, 8)}0${e.target.value.slice(8)}`; } });
   const check = () => {
     const v = input.value; msg.textContent = '';
     if (!v && empty) return '';
@@ -91,7 +91,7 @@ function fnLedgerDialog(row, preset, done) {
   const partner = h('select', null, FN.partners.map((p) => h('option', { value: p, selected: p === r.partner || null }, p)));
   const paidSel = row ? (r.paidBy || '') : (FN.myPartner || '');
   const paidBy = h('select', null, h('option', { value: '' }, 'صندوق شرکت'), FN.partners.map((p) => h('option', { value: p, selected: p === paidSel || null }, p)));
-  const amount = h('input', { dir: 'ltr', inputmode: 'numeric', value: r.amount || '', placeholder: 'تومان' });
+  const amount = moneyInput({ value: r.amount || '', placeholder: 'تومان' });
   const date = fnDateField(r.date || FN.today);
   const cat = h('select', null, FN.cats.map((c) => h('option', { value: c, selected: c === r.cat || null }, c)));
   const catFund = () => { const want = FN_CAT_FUND[cat.value]; const x = want && FN.funds.find((z) => z.name === want && !z.retiredFrom); if (x) fund.value = x.id; };
@@ -119,7 +119,7 @@ function fnLedgerDialog(row, preset, done) {
       if (date.check()) return;
       // only the fields that are visible for this type go out
       const t = type.value;
-      const body = { type: t, amount: L.en(amount.value), date: date.input.value, desc: desc.value };
+      const body = { type: t, amount: moneyDigits(amount.value), date: date.input.value, desc: desc.value };
       if (t !== 'expert_payout') body.fundId = fund.value;
       if (t === 'transfer') body.toFundId = toFund.value;
       if (t === 'expert_payout') body.userId = user.value;
@@ -231,7 +231,7 @@ async function drawFunds(box) {
     list.replaceChildren(...funds.map((f, i) => h('div', { class: 'crm-row price-row' },
       h('input', { value: f.name, placeholder: 'نام صندوق', 'aria-label': 'نام', oninput: (e) => { f.name = e.target.value; } }),
       h('input', { value: f.pct, dir: 'ltr', inputmode: 'decimal', style: 'width:70px', 'aria-label': 'درصد', oninput: (e) => { f.pct = e.target.value; sum(); } }), h('span', null, '٪'),
-      h('input', { value: f.target || '', dir: 'ltr', inputmode: 'numeric', style: 'width:130px', placeholder: 'هدف ماهانه (تومان)', 'aria-label': 'هدف ماهانه', oninput: (e) => { f.target = L.en(e.target.value); } }),
+      moneyInput({ value: f.target || '', style: 'width:130px', placeholder: 'هدف ماهانه (تومان)', 'aria-label': 'هدف ماهانه' }, (d) => { f.target = d; }),
       h('input', { value: f.partner || '', placeholder: 'نام شریک (اگر صندوق شخصی است)', style: 'width:170px', 'aria-label': 'شریک', oninput: (e) => { f.partner = e.target.value; } }),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.active || null, onchange: (e) => { f.active = e.target.checked; sum(); } }), 'فعال'),
       f.id ? null : h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'حذف', onclick: () => { funds.splice(i, 1); draw(); } }, icon('x', 'sm')))));
@@ -274,15 +274,15 @@ function ldTradeBlock(l) {
     if (rc) kids.push(h('div', { class: `ld-refund${rc.late ? ' bad' : ''}` }, h('span', null, rc.late ? 'طلب (عقب‌افتاده)' : 'طلب'), h('b', null, fnT(rc.remaining))));
     if (d.kind) kids.push(h('small', { class: 'muted' }, `پول رسیده تا امروز: درآمد ${fnT(d.events.reduce((a, e) => a + e.income, 0))} · سهم کارشناس کل ${fnT(d.expert)} · هزینهٔ مستقیم ${fnT(d.cost)} · سود ${fnT(d.profit)}`));
     if (edit) {
-      const fp = h('input', { dir: 'ltr', inputmode: 'numeric', value: t.finalPrice || '', placeholder: 'تومان' });
-      const ra = h('input', { dir: 'ltr', inputmode: 'numeric', value: t.reducedAmount || '', placeholder: 'تومان' });
+      const fp = moneyInput({ value: t.finalPrice || '', placeholder: 'تومان' });
+      const ra = moneyInput({ value: t.reducedAmount || '', placeholder: 'تومان' });
       const sd = fnDateField(t.saleDate || '', { placeholder: 'خالی = امروز', empty: true });
       const costs = (t.directCosts || []).map((c) => ({ ...c }));
       const split = Array.isArray(t.expertSplit) ? t.expertSplit.map((s) => ({ ...s })) : [];
       const costBox = h('div', { class: 'ld-svc' });
       const drawCosts = () => costBox.replaceChildren(...costs.map((c, i) => h('div', { class: 'crm-row' },
         h('input', { value: c.title || '', placeholder: 'شرح هزینه', oninput: (e) => { c.title = e.target.value; } }),
-        h('input', { dir: 'ltr', inputmode: 'numeric', style: 'width:120px', value: c.amount || '', placeholder: 'تومان', oninput: (e) => { c.amount = L.en(e.target.value); } }),
+        moneyInput({ style: 'width:120px', value: c.amount || '', placeholder: 'تومان' }, (d) => { c.amount = d; }),
         h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'حذف', onclick: () => { costs.splice(i, 1); drawCosts(); } }, icon('x', 'sm')))),
         h('button', { class: 'btn ghost sm', type: 'button', onclick: () => { costs.push({ title: '', amount: '' }); drawCosts(); } }, icon('plus', 'sm'), 'هزینهٔ مستقیم'));
       drawCosts();
@@ -303,7 +303,7 @@ function ldTradeBlock(l) {
         h('div', { class: 'ld-payact-row' },
           h('button', { class: 'btn primary sm', type: 'button', onclick: async () => {
             if (sd.check()) return;
-            const body = { finalPrice: L.en(fp.value), reducedAmount: L.en(ra.value), saleDate: sd.input.value, directCosts: costs, expertSplit: split };
+            const body = { finalPrice: moneyDigits(fp.value), reducedAmount: moneyDigits(ra.value), saleDate: sd.input.value, directCosts: costs, expertSplit: split };
             if (await ldPayPost(l, '/trade', body, 'معامله ذخیره شد')) fnRecvBadge();
           } }, 'ذخیرهٔ معامله'),
           rc && t.finalPrice && l.stage !== 'settled' ? h('button', { class: 'btn sm', type: 'button', onclick: async () => {
