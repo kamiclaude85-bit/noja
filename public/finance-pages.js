@@ -125,11 +125,12 @@ function fnLedgerDialog(row, preset, done) {
       if (t === 'expert_payout') body.userId = user.value;
       if (t === 'draw' || t === 'contribution') body.partner = partner.value;
       if (t === 'expense') { body.paidBy = paidBy.value; body.cat = cat.value; }
-      e.currentTarget.disabled = true;
+      const btn = e.currentTarget; // null after an await
+      btn.disabled = true;
       try {
         await api(row ? `/api/finance/ledger/${row.id}` : '/api/finance/ledger', { method: 'POST', body });
         close(); toast('ثبت شد.'); if (done) done();
-      } catch (ex) { err.textContent = ex.message; e.currentTarget.disabled = false; }
+      } catch (ex) { err.textContent = ex.message; } finally { btn.disabled = false; }
     } }, 'ثبت')]);
 }
 
