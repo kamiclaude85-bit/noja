@@ -117,8 +117,11 @@ function updateShell() {
   badge('calls', due, 'red');
   const al = alerts();
   const bellN = $('#bellCount');
-  bellN.textContent = al.length ? fa(al.length) : '';
-  bellN.hidden = !al.length;
+  // the online panel adds the user's own alerts from the server (alerts-page.js) to the reminders
+  const bellTotal = al.length + (App.host && typeof Alerts !== 'undefined' ? Alerts.unread : 0);
+  bellN.textContent = bellTotal ? fa(bellTotal) : '';
+  bellN.hidden = !bellTotal;
+  if (App.host && typeof alertsStart === 'function') alertsStart();
   for (const el of $$('[data-live]')) el.hidden = !App.state.busy;
 
   const acc = $('#account');
@@ -189,16 +192,23 @@ function showLogin() {
 
 const bellBtn = $('#bellBtn');
 const bellPop = $('#bellPop');
+function drawBellPop() {
+  const al = alerts();
+  const ic = { call: 'phone', visit: 'calendar', sold: 'alert', drop: 'trend' };
+  const mine = App.host && typeof alertsBellItems === 'function' ? alertsBellItems() : [];
+  bellPop.replaceChildren(h('h3', null, 'یادآوری‌ها'),
+    ...(mine.length ? [h('a', { class: 'link', href: '#', style: 'margin:0 12px', onclick: (ev) => { ev.preventDefault(); alertsRead('all'); bellPop.hidden = true; } }, 'همه را خوانده‌شده کن'), ...mine] : []),
+    ...(al.length ? al.slice(0, 20).map((x) => h('a', { class: `alert-item k-${x.kind}`, href: `#/ads?open=${x.token}` },
+      icon(ic[x.kind]), h('div', null, h('b', null, x.text), h('small', null, x.sub))))
+      : (mine.length ? [] : [h('p', { class: 'muted', style: 'margin:8px 12px' }, 'یادآوری‌ای نیست.')])));
+}
 bellBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   const open = bellPop.hidden;
   if (open) {
-    const al = alerts();
-    const ic = { call: 'phone', visit: 'calendar', sold: 'alert', drop: 'trend' };
-    bellPop.replaceChildren(h('h3', null, 'یادآوری‌ها'),
-      ...(al.length ? al.slice(0, 20).map((x) => h('a', { class: `alert-item k-${x.kind}`, href: `#/ads?open=${x.token}` },
-        icon(ic[x.kind]), h('div', null, h('b', null, x.text), h('small', null, x.sub))))
-        : [h('p', { class: 'muted', style: 'margin:8px 12px' }, 'یادآوری‌ای نیست.')]));
+    drawBellPop();
+    // the user's own alerts come from the server: fetch the newest and draw again if it is still open
+    if (App.host && typeof alertsRefresh === 'function') alertsRefresh().then(() => { if (!bellPop.hidden) drawBellPop(); });
   }
   bellPop.hidden = !open;
   bellBtn.setAttribute('aria-expanded', String(open));

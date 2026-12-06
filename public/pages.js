@@ -1968,6 +1968,7 @@ const SETTINGS_SECTIONS = [
   ['sources', 'منبع‌های لید', 'user', ['finance.settings'], 'host'],
   ['sms', 'پیامک', 'phone', ['settings.manage']],
   ['notify', 'یادآور گوشی', 'bell', ['settings.manage']],
+  ['alerts', 'اعلان‌های من', 'bell', [], 'host'],
   ['bot', 'ربات و جستجو', 'sliders', ['market.bot']],
   ['cloud', 'پنل آنلاین', 'refresh', [], 'pc'],
   ['users', 'کاربران و نقش‌ها', 'user', ['users.manage'], 'host', '#/users'],
@@ -1993,6 +1994,7 @@ async function renderSettings(view, params = new URLSearchParams()) {
   else if (tab === 'sources') drawSources(body);
   else if (tab === 'sms') renderNotify(body, 'sms');
   else if (tab === 'notify') renderNotify(body);
+  else if (tab === 'alerts') renderAlertsSettings(body);
   else if (tab === 'bot') {
     body.replaceChildren(capsCard(), lifeCard(), dailyCheckCard(allAds().map((a) => ({ a, f: adFlags(a) }))) || '',
       botVersionCard(), savedSearchesCard(() => renderSettings(view, params)), App.host ? '' : siteLoginCard(), App.host ? '' : quitCard());

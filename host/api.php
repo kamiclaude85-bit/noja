@@ -17,6 +17,8 @@ require __DIR__ . '/lib/leadvisit.php';
 require __DIR__ . '/lib/finance.php';
 require __DIR__ . '/lib/sellmatch.php';
 require __DIR__ . '/lib/contacts.php';
+require __DIR__ . '/lib/push.php';
+require __DIR__ . '/lib/alerts.php';
 
 $path = '/' . ltrim((string) ($_GET['p'] ?? ''), '/');
 if ($path === '/') $path = '/' . ltrim(preg_replace('#^.*?/api/#', '', parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: ''), '/');
@@ -109,6 +111,9 @@ try {
 
     // ---------- the signed-in person, users, roles, the activity log (lib/users.php) ----------
     if (preg_match('#^/(me|users|roles|activity)(/|$)#', $path)) users_route($path, $method);
+
+    // ---------- alerts for each expert: the bell, the choices, phone push (lib/alerts.php, lib/push.php) ----------
+    if (preg_match('#^/alerts(/|$)#', $path)) alerts_route($path, $method);
 
     // ---------- money: trades, funds, ledger, receivables, report (lib/finance.php; finance.* permissions) ----------
     if (preg_match('#^/finance(/|$)#', $path)) finance_route($path, $method);

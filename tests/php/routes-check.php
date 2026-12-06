@@ -9,7 +9,7 @@ define('RADYAB', true);
 $dir = $argv[1];
 require $dir . '/lib/boot.php';
 
-$sources = [$dir . '/api.php', $dir . '/lib/leads.php', $dir . '/lib/users.php', $dir . '/lib/finance.php'];
+$sources = [$dir . '/api.php', $dir . '/lib/leads.php', $dir . '/lib/users.php', $dir . '/lib/finance.php', $dir . '/lib/alerts.php'];
 $found = [];
 foreach ($sources as $f) {
     $code = file_get_contents($f);

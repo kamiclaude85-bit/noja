@@ -287,3 +287,7 @@ a.fn-tile:hover { border-color: var(--brand-accent); }
   .main a.f-row, .main summary { min-height: 40px; align-items: center; }
   .main a.link, .main a.tab { display: inline-flex; align-items: center; min-height: 40px; min-width: 40px; }
 }
+
+/* the user's own alerts in the bell: unread ones stand out */
+.alert-item.unread { box-shadow: inset 3px 0 0 var(--brand-accent, #ff5a00); }
+.alert-item.unread b { font-weight: 800; }
