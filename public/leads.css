@@ -134,8 +134,8 @@
   .ld-search input { width: 120px; }
 }
 @media (max-width: 640px) {
-  .ld-head { flex-direction: column; align-items: stretch; }
-  .ld-tools { justify-content: space-between; }
+  .ld-head { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+  .ld-tools { justify-content: space-between; min-width: 0; max-width: 100%; }
   .ld-search { flex: 1 1 100%; min-width: 0; }
   .ld-search input { width: 100%; min-width: 0; }
   .ld-tools .btn { flex: 1 1 0; justify-content: center; }
@@ -251,8 +251,9 @@
 .fn-row.late { box-shadow: inset 3px 0 0 var(--bad); padding-inline-start: 8px; }
 .fn-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .fn-main b { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.fn-nums { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
-.fn-act { display: inline-flex; gap: 4px; }
+.fn-nums { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; min-width: 0; max-width: 100%; }
+.tablewrap { overflow-x: auto; max-width: 100%; }
+.fn-act { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .fn-funds { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
 .fn-fund { border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 12px; background: var(--surface); }
 .fn-fund.off { opacity: .6; }
@@ -275,3 +276,14 @@
 .fn-tile { text-decoration: none; color: inherit; }
 a.fn-tile:hover { border-color: var(--brand-accent); }
 .fn-tile small { font-size: 12px; }
+/* phone and touch screens: every control is at least 40px (tap target); mouse desktops look the same as before */
+@media (max-width: 560px), (pointer: coarse) {
+  :is(.main, .drawer, .dialog, .modal) :is(button, .btn, select, .chip-btn, .ld-tablink),
+  :is(.main, .drawer, .dialog, .modal) input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="file"]),
+  .bot-chip { min-height: 40px; }
+  :is(.main, .drawer, .dialog, .modal) :is(button, .btn) { min-width: 40px; }
+  :is(.dialog, .drawer, .modal) .btn { max-width: 100%; white-space: normal; text-align: center; }
+  .bot-chip { height: 40px; }
+  .main a.f-row, .main summary { min-height: 40px; align-items: center; }
+  .main a.link, .main a.tab { display: inline-flex; align-items: center; min-height: 40px; min-width: 40px; }
+}
