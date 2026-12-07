@@ -21,6 +21,7 @@ require __DIR__ . '/lib/sellmatch.php';
 require __DIR__ . '/lib/contacts.php';
 require __DIR__ . '/lib/push.php';
 require __DIR__ . '/lib/alerts.php';
+require __DIR__ . '/lib/vardast.php';
 
 radyab_config();
 // one-time: the saved searches' token lists become rows (idempotent; the old blob is kept as searches_legacy)
@@ -33,6 +34,7 @@ try { $al = alerts_tick(); } catch (Throwable $e) { err_record('php', $e->getMes
 // the manager dashboard's counters are built here, once a minute, and read from the cache by the panels
 try { dash_manager_cached(true); } catch (Throwable $e) { err_record('php', $e->getMessage(), basename($e->getFile()), $e->getLine(), ''); }
 backup_now(false);
+vardast_purge(false); // seen Vardast event ids: 30 days
 err_purge(false); // the error log keeps 90 days
 mem_guard('cron');
 echo "ok, sent $sent, alerts " . $al['made'] . ($al['dry'] ? ' (dry run)' : '') . "\n";

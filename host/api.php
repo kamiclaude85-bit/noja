@@ -19,6 +19,7 @@ require __DIR__ . '/lib/sellmatch.php';
 require __DIR__ . '/lib/contacts.php';
 require __DIR__ . '/lib/push.php';
 require __DIR__ . '/lib/alerts.php';
+require __DIR__ . '/lib/vardast.php';
 
 $path = '/' . ltrim((string) ($_GET['p'] ?? ''), '/');
 if ($path === '/') $path = '/' . ltrim(preg_replace('#^.*?/api/#', '', parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: ''), '/');
@@ -67,6 +68,11 @@ try {
         story_prune(7);
         json_out(200, ['ok' => true, 'size' => strlen($data)]);
     }
+
+    // ---------- Vardast webhook (public, signed) and its settings card (settings.manage) ----------
+    if ($path === '/vardast-webhook' && $method === 'POST') vardast_receive();
+    if ($path === '/vardast/settings' && $method === 'GET') json_out(200, vardast_public());
+    if ($path === '/vardast/settings' && $method === 'POST') json_out(200, vardast_secret_set(body_json(2000)));
 
     // ---------- «پیگیری لید»: the online panel (session), the PC panel (bot key), machines (intake key) ----------
     if ($path === '/lead-intake' || $path === '/leads' || strpos($path, '/leads/') === 0) leads_route($path, $method);

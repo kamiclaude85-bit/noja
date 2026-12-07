@@ -20,7 +20,7 @@ declare(strict_types=1);
 
 if (!defined('RADYAB')) { http_response_code(403); exit('Forbidden'); }
 
-const ALERT_EVENTS = ['ad_match' => 'آگهی تازهٔ جورشده', 'special' => 'پیشنهاد ویژه', 'price_drop' => 'کاهش قیمت', 'sold' => 'آگهی فروخته شد'];
+const ALERT_EVENTS = ['ad_match' => 'آگهی تازهٔ جورشده', 'special' => 'پیشنهاد ویژه', 'price_drop' => 'کاهش قیمت', 'sold' => 'آگهی فروخته شد', 'new_lead' => 'لید جدید'];
 const ALERT_DEFAULTS = ['dryRun' => true, 'quiet' => ['enabled' => true, 'from' => 22, 'to' => 8], 'pushCap' => 20, 'smsCap' => 3, 'specialPct' => 10, 'relay' => ['url' => '', 'key' => '']];
 const ALERT_KEEP_MS = 60 * 86400000;
 const ALERT_HELD_MAX_MS = 20 * 3600000;

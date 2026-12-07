@@ -21,6 +21,8 @@ function route_rules(): array {
         // sign-in and machines
         [['POST', 'DELETE'], '#^/session$#', 'public', null],
         [['POST'], '#^/lead-intake$#', 'public', null],
+        [['POST'], '#^/vardast-webhook$#', 'public', null],
+        [['GET', 'POST'], '#^/vardast/settings$#', 'perm', 'settings.manage'],
         // the bot: its own key only
         [['POST'], '#^/bot/sync$#', 'bot', null],
         [['GET'], '#^/bot/ads$#', 'bot', null],

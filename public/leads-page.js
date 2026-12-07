@@ -1052,7 +1052,7 @@ async function ldSettings(body) {
       const days = dayBoxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => Number(i.dataset.d));
       try { const r = await api('/api/leads/settings', { method: 'POST', body: { work: { days, from: Number(L.en(wFrom.value)), to: Number(L.en(wTo.value)) } } }); LD.data.work = r.work; toast('ذخیره شد'); } catch (e) { toast(e.message, 'err'); }
     } }, 'ذخیره')));
-  body.replaceChildren(h('div', { class: 'ld-settings' }, smsCard, keysCard, ldWeightsCard(st.weights), workCard, ldChineseCard(st.chinese)));
+  body.replaceChildren(h('div', { class: 'ld-settings' }, smsCard, keysCard, await ldVardastCard(base), ldWeightsCard(st.weights), workCard, ldChineseCard(st.chinese)));
 }
 
 /** Share of the automatic leads (machine intake and imports) per user, and the owner's «redistribute open leads». */
@@ -1148,3 +1148,24 @@ function ldChineseCard(saved) {
 // (online panel only: the PC panel never asks for leads)
 setInterval(() => { if (App.host && !document.hidden && location.hash.split('?')[0] !== '#/leads') ldLoad().catch(() => {}); }, 120000);
 setTimeout(() => { if (App.host) ldLoad().catch(() => {}); }, 3000);
+
+/** «اتصال وردست»: the webhook secret is write-only; the card shows only set / not set, the last event and the address to give Vardast. Needs settings.manage (hidden without it). */
+async function ldVardastCard(base) {
+  let st;
+  try { st = await api('/api/vardast/settings'); } catch (_) { return null; }
+  const url = `${base}vardast-webhook`;
+  const secret = h('input', { type: 'password', dir: 'ltr', autocomplete: 'off', placeholder: st.configured ? 'برای عوض‌کردن، کلید تازه را بنویس' : 'کلید امضای وردست' });
+  const state = h('b', null, st.configured ? 'تنظیم شده' : 'تنظیم نشده');
+  const last = h('span', { class: 'muted' }, st.lastAt ? `آخرین رویداد ${agoFa(st.lastAt)} · ${st.lastType} · ${st.lastResult}` : 'هنوز رویدادی نرسیده');
+  return h('section', { class: 'card' },
+    h('h2', { class: 'card-h' }, 'اتصال وردست'),
+    h('p', { class: 'muted' }, 'لید و سفارش اینستاگرام از وردست اینجا می‌آید. شمارهٔ تکراری لید تازه نمی‌سازد و یادداشت می‌شود. کلید فقط نوشته می‌شود و دوباره نشان داده نمی‌شود.'),
+    h('div', null, 'وضعیت: ', state), last,
+    h('pre', { dir: 'ltr' }, url),
+    h('label', { class: 'field' }, h('span', null, 'کلید امضا (secret)'), secret),
+    h('div', { class: 'card-actions' },
+      h('button', { class: 'btn sm', type: 'button', onclick: () => navigator.clipboard && navigator.clipboard.writeText(url).then(() => toast('نشانی کپی شد')) }, 'کپی نشانی'),
+      h('button', { class: 'btn primary sm', type: 'button', onclick: async () => {
+        try { await api('/api/vardast/settings', { method: 'POST', body: { secret: secret.value } }); secret.value = ''; state.textContent = 'تنظیم شده'; toast('ذخیره شد'); } catch (e) { toast(e.message, 'err'); }
+      } }, 'ذخیره')));
+}
