@@ -151,14 +151,38 @@ function vardast_apply(string $type, string $eid, array $d): string {
     ], false, now_ms());
     if ($res['status'] === 'created') {
         $lead = lead_load($res['id']);
-        if ($lead) {
-            $cache = [];
-            $u = alerts_event_user($lead, $cache);
-            if ($u) alerts_emit($u, 'new_lead', 'new_lead:' . $lead['id'], 'لید جدید', trim(($lead['name'] ?? '') . ' · ' . VARDAST_SOURCE, ' ·'), '#/leads');
-        }
+        if ($lead) vardast_alert_new_lead($lead, $text);
         return 'لید تازه';
     }
     return 'یادداشت';
+}
+
+/**
+ * Instant «لید جدید» alert for a lead Vardast just made (never for the duplicate note). Goes to the assignee; with none,
+ * to every active user who may view leads. The alerts system decides by the user's own alert settings and the dry-run flag
+ * (dry-run = a log line only). Never throws. Under vardast_receive it runs after the answer has been sent.
+ * $GLOBALS['vardast_alert_sender'] replaces alerts_emit (tests).
+ */
+function vardast_alert_new_lead(array $lead, string $text): void {
+    $run = function () use ($lead, $text): void {
+        try {
+            $send = $GLOBALS['vardast_alert_sender'] ?? 'alerts_emit';
+            $s = alerts_settings();
+            $to = [];
+            $a = (string) ($lead['assignedTo'] ?? '');
+            if ($a !== '') { $cache = []; if (($u = alerts_event_user($lead, $cache))) $to[] = $u; }
+            else foreach (users_all() as $u) if ($u['active'] && perm_has(user_perms($u), 'leads.view')) $to[] = $u;
+            $line = mb_substr(trim(preg_replace('/s+/u', ' ', $text)), 0, 70);
+            $body = trim(trim((string) ($lead['name'] ?? '')) . ($line !== '' ? ' — ' . $line : ''), ' —');
+            foreach ($to as $u) {
+                try { $send($u, 'new_lead', 'new_lead:' . $lead['id'], 'لید جدید از اینستاگرام', $body, '#/leads?id=' . $lead['id'], $s); }
+                catch (Throwable $e) { err_record('php', 'vardast alert: ' . $e->getMessage(), basename($e->getFile()), $e->getLine(), ''); }
+            }
+        } catch (Throwable $e) {
+            try { err_record('php', 'vardast alert: ' . $e->getMessage(), basename($e->getFile()), $e->getLine(), ''); } catch (Throwable $e2) { /* never fail the webhook */ }
+        }
+    };
+    if (!empty($GLOBALS['vardast_defer'])) $GLOBALS['vardast_after'][] = $run; else $run();
 }
 
 /** The public entry: POST /api/vardast-webhook. Reads the raw bytes once and answers at once. */
@@ -166,6 +190,19 @@ function vardast_receive(): void {
     $raw = (string) file_get_contents('php://input', false, null, 0, VARDAST_MAX_BODY + 1);
     $h = [];
     foreach (['x-vardast-timestamp' => 'HTTP_X_VARDAST_TIMESTAMP', 'x-vardast-signature' => 'HTTP_X_VARDAST_SIGNATURE', 'x-vardast-event' => 'HTTP_X_VARDAST_EVENT', 'x-vardast-event-id' => 'HTTP_X_VARDAST_EVENT_ID'] as $k => $s) $h[$k] = (string) ($_SERVER[$s] ?? '');
+    $GLOBALS['vardast_defer'] = true;
+    $GLOBALS['vardast_after'] = [];
     [$code, $body] = vardast_handle($raw, $h);
-    json_out($code, $body);
+    // answer first, then the alerts (push can take seconds): the webhook never waits for them
+    ignore_user_abort(true);
+    http_response_code($code);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    header('Connection: close');
+    $out = json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    header('Content-Length: ' . strlen($out));
+    echo $out;
+    if (function_exists('fastcgi_finish_request')) fastcgi_finish_request(); else { while (ob_get_level() > 0) @ob_end_flush(); flush(); }
+    foreach ($GLOBALS['vardast_after'] as $job) { try { $job(); } catch (Throwable $e) { /* nothing */ } }
+    exit;
 }

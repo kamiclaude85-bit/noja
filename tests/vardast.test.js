@@ -36,6 +36,11 @@ const e5 = ev('evt_5', 'webhook.verification', {});
 const e6 = ev('evt_6', 'something.else', {});
 const e7 = ev('evt_7', 'lead.created', { full_name: 'x', phone_number: '+989121110009' });
 
+const x1 = ev('evt_x1', 'lead.created', { full_name: 'نیما', phone_number: '+989121110004', username: 'nima_t', platform: 'IG', contact_id: 'c4' });
+const x2 = ev('evt_x2', 'lead.created', { full_name: 'نیما دوباره', phone_number: '+989121110004', username: 'nima_t', platform: 'IG', contact_id: 'c4' });
+const x3 = ev('evt_x3', 'lead.created', { full_name: 'پیام', phone_number: '+989121110005', username: 'payam_t', platform: 'IG', contact_id: 'c5' });
+const extra = [mk(x1), mk(x2), mk(x3)];
+
 const cases = [
   mk(e1),                                                          // 0 ok → lead 1
   mk(e7, { sig: sig(NOW, e7, 'wrong-secret') }),                   // 1 bad signature
@@ -68,7 +73,7 @@ const RADYAB_DB_SQLITE = __DIR__ . '/data/radyab.sqlite';
 const RADYAB_BOT_KEY = 'rk_test';
 `);
   const scn = path.join(dir, 'scenario.json');
-  fs.writeFileSync(scn, JSON.stringify({ secret: SECRET, now: NOW, cases }));
+  fs.writeFileSync(scn, JSON.stringify({ secret: SECRET, now: NOW, cases, extra }));
   const raw = execFileSync(php, ['-d', 'display_errors=1', path.join(ROOT, 'tests', 'php', 'vardast-check.php'), site, scn], { encoding: 'utf8', maxBuffer: 1 << 24 });
   const start = raw.indexOf('{"');
   assert.ok(start >= 0, 'the PHP check printed no result: ' + raw.slice(0, 600));
@@ -79,6 +84,9 @@ const RADYAB_BOT_KEY = 'rk_test';
   eq(o.codes, [200, 401, 401, 401, 200, 200, 200, 200, 200, 200, 401], 'signature ok / bad / old / future / rotation / duplicate / note / order / verification / unknown');
   ok(o.bodies[5].duplicate === true, 'the same event id again is a duplicate');
   ok(o.bodies[9].ignored === true, 'an unknown event type is ignored');
+  eq(o.extra, [{ code: 200, calls: 1 }, { code: 200, calls: 0 }, { code: 200, calls: 0 }], 'new lead → one alert at once; the duplicate phone (a note) → none; a sender that throws → still 200');
+  ok(o.callInfo[0] === 'new_lead' && o.callInfo[1] === 'لید جدید از اینستاگرام' && o.callInfo[2].includes('نیما') && o.callInfo[3].startsWith("#/leads?id="), 'alert: kind, title, name in the body, click opens that lead');
+  eq(o.leadsAfter, 5, 'the lead of the throwing case was still made (3 + 2)');
   eq(o.bigBody, 413, 'over 256 KB is refused');
   eq(o.leadCount, 3, 'three leads: the duplicate phone made no fourth');
   eq(o.lead1.source, 'اینستاگرام (وردست)', 'source name');

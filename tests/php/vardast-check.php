@@ -42,4 +42,16 @@ $out['public'] = vardast_public();
 $pdo->prepare('INSERT INTO radyab_vardast_events (id, at, result) VALUES (?, ?, ?)')->execute(['evt_old', now_ms() - 31 * 86400000, 'x']);
 $out['purged'] = vardast_purge(true);
 $out['eventsLeft'] = (int) $pdo->query('SELECT COUNT(*) FROM radyab_vardast_events')->fetchColumn();
+// instant alert: a counting sender, then a throwing one; the answer is 200 either way
+$calls = [];
+$GLOBALS['vardast_alert_sender'] = function ($u, $k, $d, $t, $b, $url) use (&$calls) { $calls[] = [$k, $t, $b, $url]; return null; };
+$out['extra'] = [];
+foreach ($S['extra'] as $i => $c) {
+    if ($i === 2) $GLOBALS['vardast_alert_sender'] = function () { throw new RuntimeException('sender down'); };
+    $before = count($calls);
+    [$code] = vardast_handle($c['raw'], $c['headers'], $S['now']);
+    $out['extra'][] = ['code' => $code, 'calls' => count($calls) - $before];
+}
+$out['callInfo'] = $calls[0] ?? null;
+$out['leadsAfter'] = count(leads_all());
 echo json_encode($out, JSON_UNESCAPED_UNICODE);
