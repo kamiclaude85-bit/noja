@@ -361,7 +361,7 @@ function lead_guard_patch(array $rec, array $patch): array {
 function leads_all(): array {
     leads_table();
     $out = [];
-    foreach (db()->query('SELECT rec, version FROM radyab_leads ORDER BY created DESC')->fetchAll() as $r) {
+    foreach (db()->query('SELECT rec, version FROM radyab_leads ORDER BY created DESC, id DESC')->fetchAll() as $r) {
         $rec = jdec($r['rec']);
         if (!is_array($rec)) continue;
         $rec['version'] = (int) $r['version'];

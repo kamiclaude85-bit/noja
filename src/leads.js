@@ -269,6 +269,9 @@
     return P;
   }
 
+  /** Newest lead first: by created time, then id; a lead without a created time goes last. */
+  const byNewest = (a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0) || String(b.id || '').localeCompare(String(a.id || ''));
+
   /** Today's queue: { due, wait } — urgent first, then timed calls and new leads, then unanswered, then the rest. */
   function queue(leads, plans, now = Date.now()) {
     const T = dayOf(now);
@@ -284,7 +287,7 @@
     due.sort((a, b) => {
       const x = plans.get(a.id);
       const y = plans.get(b.id);
-      return (grp(a) - grp(b)) || (RANK[x.kind] - RANK[y.kind]) || (x.at - y.at);
+      return (grp(a) - grp(b)) || (RANK[x.kind] - RANK[y.kind]) || (x.at - y.at) || byNewest(a, b);
     });
     wait.sort((a, b) => (a.callRetryAt || 0) - (b.callRetryAt || 0));
     return { due, wait };
@@ -500,7 +503,7 @@
     TYPES, BUY_STAGES, SELL_STAGES, LOST, CLOSED, CAD, RETRY_HOURS, SMS_AT, MONTHLY, PER_DAY, INTERVAL, RANK, WD, MN, CHIPS, HCHIPS, NA_RE,
     DAY, HOUR, dayOf, dayStart, atHour, jalali, jd, relDay, ago, clock, fa, en,
     parseDays, parseHour, atOf, nextOf, nextAfterNa, naStreak, callsOf, isNa,
-    stagesOf, stageLabel, normStage, stageOf, legacyUnpaid, inspectionPatch, DECISION_MS, isPaid, refundable, PAID_STAGES, isOpen, isClosed, isPartner, plan, buildPlans, queue, act, applyPatch, phoneKey, noteId,
+    stagesOf, stageLabel, normStage, stageOf, legacyUnpaid, inspectionPatch, DECISION_MS, isPaid, refundable, PAID_STAGES, isOpen, isClosed, isPartner, plan, buildPlans, queue, byNewest, act, applyPatch, phoneKey, noteId,
   };
   root.NojaLeads = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -136,6 +136,7 @@ async function renderLeads(view, params) {
   if (!LD.loaded) view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'list' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' }))));
   await ldLoad();
   ldDraw();
+  if (params && params.get('id') && ldLead(params.get('id'))) ldDrawer(params.get('id')); // from an alert: «#/leads?id=…» opens that lead
   clearInterval(LD.timer);
   // other people's work: look again every 30 s, but never rebuild the page under the cursor —
   // only the tab counts change and a small bar offers the redraw
@@ -854,8 +855,7 @@ function ldAll() {
   if (!F[LD.filter]) LD.filter = 'open';
   const hay = (l) => P.normalizeText(L.en(`${l.name || ''} ${l.phone || ''} ${L.phoneKey(l.phone)} ${l.instagram || ''} ${LP.wantLine(l.want)} ${(l.own && l.own.model) || ''}`));
   let list = q ? LD.data.leads.filter((l) => hay(l).includes(q)) : base.filter(F[LD.filter][1]);
-  const key = (l) => { const pl = LD.plans.get(l.id); return pl ? pl.at : 1e15 - (l.createdAt || 0); };
-  list.sort((a, b) => key(a) - key(b));
+  list.sort(L.byNewest); // newest first by created time (not by updates or due time)
   const total = list.length;
   list = list.slice(0, LD.limit);
   const nxt = (l) => { const pl = LD.plans.get(l.id); if (!pl) return h('span', { class: 'muted' }, '—'); const w = pl.was || pl.at; const late = L.dayOf(w) < L.dayOf(now); return h('span', { class: `ld-nxc${late ? ' late' : ''}` }, late ? `عقب‌افتاده ${L.ago(w, now)}` : L.relDay(pl.day, now)); };
