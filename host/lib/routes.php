@@ -20,6 +20,7 @@ function route_rules(): array {
     return [
         // sign-in and machines
         [['POST', 'DELETE'], '#^/session$#', 'public', null],
+        [['POST'], '#^/session/otp(/resend)?$#', 'public', null],
         [['POST'], '#^/lead-intake$#', 'public', null],
         [['POST'], '#^/vardast-webhook$#', 'public', null],
         [['GET', 'POST'], '#^/vardast/settings$#', 'perm', 'settings.manage'],
@@ -81,6 +82,8 @@ function route_rules(): array {
         // settings, backups and the bot package
         [['GET', 'POST'], '#^/settings/notify$#', 'perm', 'settings.manage'],
         [['POST'], '#^/notify/(find-chat|test)$#', 'perm', 'settings.manage'],
+        [['GET', 'POST'], '#^/smslogin$#', 'perm', 'settings.manage'],
+        [['POST'], '#^/smslogin/test$#', 'perm', 'settings.manage'],
         [['GET', 'POST'], '#^/bot-release$#', 'perm', 'backup.manage'],
         [['GET', 'POST'], '#^/backups$#', 'perm', 'backup.manage'],
         [['POST'], '#^/backups/restore$#', 'perm', 'backup.manage'],

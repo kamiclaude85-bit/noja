@@ -2100,6 +2100,38 @@ function drawBroker(box) {
 }
 
 /** «یادآوری روی گوشی»: bale / telegram / SMS, what to send, quiet hours. */
+/** «ورود دومرحله‌ای با پیامک»: the templates, the line, a test to my own number, and the switch (only after a test went through). The key is the SMS card's. */
+async function smsLoginCard() {
+  let st;
+  try { st = await api('/api/smslogin'); } catch (_) { return null; }
+  const login = h('input', { dir: 'ltr', inputmode: 'numeric', value: st.loginTemplate, placeholder: '814468', 'aria-label': 'شناسهٔ قالب ورود' });
+  const alertT = h('input', { dir: 'ltr', inputmode: 'numeric', value: st.alertTemplate, placeholder: '223091', 'aria-label': 'شناسهٔ قالب اعلان' });
+  const line = h('input', { dir: 'ltr', inputmode: 'numeric', value: st.line, placeholder: st.lineEffective || 'همان خط پیامک بالا', 'aria-label': 'شمارهٔ خط' });
+  const redraw = (box, r) => { const next = card(r); box.replaceWith(next); };
+  const card = (cur) => {
+    st = cur;
+    const call = async (btn, fn, ok) => { btn.disabled = true; try { const r = await fn(); toast(ok); return r; } catch (e) { toast(e.message, 'err'); } finally { btn.disabled = false; } };
+    const sec = h('section', { class: 'card' });
+    const saveBtn = h('button', { class: 'btn', type: 'button', onclick: async (e) => { const r = await call(e.currentTarget, () => api('/api/smslogin', { method: 'POST', body: { loginTemplate: login.value, alertTemplate: alertT.value, line: line.value } }), 'ذخیره شد.'); if (r) redraw(sec, r); } }, 'ذخیره');
+    const testBtn = h('button', { class: 'btn primary', type: 'button', disabled: !st.hasKey, onclick: async (e) => {
+      const r = await call(e.currentTarget, async () => { await api('/api/smslogin', { method: 'POST', body: { loginTemplate: login.value, alertTemplate: alertT.value, line: line.value } }); return api('/api/smslogin/test', { method: 'POST', body: {} }); }, 'کد آزمایشی فرستاده شد؛ به گوشی‌تان رسید؟');
+      if (r) redraw(sec, r.settings);
+    } }, icon('bell', 'sm'), 'ارسال آزمایشی به شمارهٔ من');
+    const onBox = h('input', { type: 'checkbox', checked: st.on, disabled: !st.testOk && !st.on, onchange: async (e) => { const r = await call(e.target, () => api('/api/smslogin', { method: 'POST', body: { on: e.target.checked } }), e.target.checked ? 'ورود با پیامک روشن شد.' : 'ورود با پیامک خاموش شد.'); if (r) redraw(sec, r); else e.target.checked = !e.target.checked; } });
+    sec.append(h('div', { class: 'card-h' }, h('h2', null, icon('shield', 'sm'), 'ورود دومرحله‌ای با پیامک'), st.on ? h('span', { class: 'stage s-bought' }, icon('check', 'sm'), 'روشن') : h('span', { class: 'stage' }, 'خاموش')),
+      h('p', { class: 'muted', style: 'margin:0 0 8px' }, 'بعد از رمز، کد ۴ رقمی با قالب sms.ir به موبایل کاربر می‌رود (۳ دقیقه، ۳ بار تلاش، ارسال دوباره بعد از ۶۰ ثانیه، ۵ پیامک در ساعت). کاربری که موبایل ندارد فقط با رمز وارد می‌شود. کلید API همان کارت پیامک بالاست.'),
+      h('div', { class: 'sms-grid' },
+        h('label', { class: 'field' }, h('span', null, 'شناسهٔ قالب ورود (پارامتر CODE)'), login),
+        h('label', { class: 'field' }, h('span', null, 'شناسهٔ قالب اعلان (پارامتر NAME؛ هنوز فرستاده نمی‌شود)'), alertT),
+        h('label', { class: 'field' }, h('span', null, 'شمارهٔ خط (خالی = خط کارت پیامک)'), line),
+        h('div', { class: 'crm-row' }, saveBtn, testBtn),
+        h('label', { class: 'check' }, onBox, 'ورود با پیامک روشن باشد'),
+        h('p', { class: 'muted', style: 'font-size:13px;margin:0' }, st.testOk ? 'آخرین ارسال آزمایشی موفق بود.' : 'روشن‌کردن فقط بعد از یک ارسال آزمایشیِ رسیده ممکن است. اگر sms.ir خراب شد و کسی نتوانست وارد شود، در config.php روی هاست خطّ RADYAB_OTP_BYPASS = true (یا فهرست نام‌های کاربری) بگذارید.')));
+    return sec;
+  };
+  return card(st);
+}
+
 async function renderNotify(box, mode = 'notify') {
   if (!box) return;
   let s = await api('/api/settings/notify').catch(() => null);
@@ -2159,6 +2191,7 @@ async function renderNotify(box, mode = 'notify') {
         smsPanel(),
         h('p', { class: 'muted', style: 'font-size:13px' }, 'کلید پیامک «تماس گرفتیم» به لیدها هم از همین‌جا برمی‌دارد. روش ارسال یادآوری‌ها در «یادآور گوشی» انتخاب می‌شود.')));
       if (App.host && can('leads.settings')) drawLeadMsgs(box);
+      if (App.host && can('settings.manage')) smsLoginCard().then((c) => { if (c && box.isConnected) box.append(c); });
       return;
     }
     const ch = s.channel;

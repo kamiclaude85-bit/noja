@@ -20,6 +20,7 @@ require __DIR__ . '/lib/contacts.php';
 require __DIR__ . '/lib/push.php';
 require __DIR__ . '/lib/alerts.php';
 require __DIR__ . '/lib/vardast.php';
+require __DIR__ . '/lib/otp.php';
 
 $path = '/' . ltrim((string) ($_GET['p'] ?? ''), '/');
 if ($path === '/') $path = '/' . ltrim(preg_replace('#^.*?/api/#', '', parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: ''), '/');
@@ -102,12 +103,48 @@ try {
                 json_out(401, ['error' => 'نام کاربری یا رمز درست نیست.']);
             }
             login_cleared($name);
+            // second step: a 4-digit code by SMS (lib/otp.php); the password alone is not a session then
+            if (otp_required($u)) {
+                unset($_SESSION['radyab_user'], $_SESSION['radyab_uid']);
+                $_SESSION['otp_uid'] = $u['id'];
+                $_SESSION['otp_at'] = now_ms();
+                $r = otp_send_login($u);
+                if (!$r['ok'] && $r['error'] === 'send') { unset($_SESSION['otp_uid'], $_SESSION['otp_at']); act_log('login_fail', $u['name'], 'پیامک ورود نرفت', null, null, null, ['id' => '', 'name' => '']); json_out(503, ['error' => 'ارسال پیامک ناموفق بود؛ کمی بعد دوباره امتحان کنید.']); }
+                if (!$r['ok'] && $r['error'] === 'cap') { unset($_SESSION['otp_uid'], $_SESSION['otp_at']); json_out(429, ['error' => 'سقف پیامک ورود در این ساعت پر شد؛ بعداً دوباره امتحان کنید.', 'retryAfter' => $r['wait']]); }
+                json_out(200, ['ok' => true, 'otp' => true, 'mobile' => otp_mask((string) otp_mobile((string) $u['phone'])), 'resendIn' => $r['ok'] ? intdiv(OTP_COOLDOWN_MS, 1000) : (int) $r['wait']]);
+            }
             session_regenerate_id(true);
             session_login($u);
             db()->prepare('UPDATE radyab_users SET last_login = ?, last_seen = ? WHERE id = ?')->execute([now_ms(), now_ms(), $u['id']]);
             act_log('login', $u['name'], '', null, null, null, ['id' => $u['id'], 'name' => $u['name']]);
             json_out(200, ['ok' => true, 'mustChange' => $u['mustChange']]);
         }
+    }
+    if ($path === '/session/otp' || $path === '/session/otp/resend') {
+        session_start_safe();
+        if ($method !== 'POST') json_out(405, ['error' => 'روش نامعتبر']);
+        $uid = (string) ($_SESSION['otp_uid'] ?? '');
+        $u = $uid !== '' && now_ms() - (int) ($_SESSION['otp_at'] ?? 0) < OTP_PENDING_MS ? user_by_id($uid) : null;
+        if (!$u || !$u['active']) { unset($_SESSION['otp_uid'], $_SESSION['otp_at']); json_out(401, ['error' => 'نشست ورود تمام شد؛ دوباره با رمز وارد شوید.', 'restart' => true]); }
+        if ($path === '/session/otp/resend') {
+            $r = otp_send_login($u);
+            if ($r['ok']) json_out(200, ['ok' => true, 'resendIn' => intdiv(OTP_COOLDOWN_MS, 1000)]);
+            if ($r['error'] === 'send') json_out(503, ['error' => 'ارسال پیامک ناموفق بود؛ کمی بعد دوباره امتحان کنید.']);
+            json_out(429, ['error' => $r['error'] === 'cap' ? 'سقف پیامک ورود در این ساعت پر شد.' : 'کمی صبر کنید و دوباره بزنید.', 'retryAfter' => $r['wait']]);
+        }
+        $b = body_json(2000);
+        $res = otp_check($uid, (string) ($b['code'] ?? ''));
+        if ($res['status'] !== 'ok') {
+            act_log('login_fail', $u['name'], 'کد پیامک: ' . $res['status'], null, null, null, ['id' => '', 'name' => '']);
+            if (in_array($res['status'], ['locked', 'expired', 'none'], true)) { unset($_SESSION['otp_uid'], $_SESSION['otp_at']); json_out(401, ['error' => $res['status'] === 'locked' ? 'سه بار کد را اشتباه زدید؛ دوباره با رمز وارد شوید.' : 'کد منقضی شد؛ دوباره با رمز وارد شوید.', 'restart' => true]); }
+            json_out(401, ['error' => 'کد درست نیست (' . $res['left'] . ' بار دیگر فرصت دارید).', 'left' => $res['left']]);
+        }
+        unset($_SESSION['otp_uid'], $_SESSION['otp_at']);
+        session_regenerate_id(true);
+        session_login($u);
+        db()->prepare('UPDATE radyab_users SET last_login = ?, last_seen = ? WHERE id = ?')->execute([now_ms(), now_ms(), $u['id']]);
+        act_log('login', $u['name'], 'با کد پیامک', null, null, null, ['id' => $u['id'], 'name' => $u['name']]);
+        json_out(200, ['ok' => true, 'mustChange' => $u['mustChange']]);
     }
 
     register_shutdown_function('mem_guard', 'api ' . $method . ' ' . $path);
@@ -307,6 +344,10 @@ try {
     if ($path === '/settings/notify' && $method === 'POST') { $r = notify_update(body_json(100000)); act_log('settings_change', 'یادآوری گوشی', ''); json_out(200, $r); }
     if ($path === '/notify/find-chat' && $method === 'POST') json_out(200, notify_find_chat());
     if ($path === '/notify/test' && $method === 'POST') { notify_test(); json_out(200, ['ok' => true]); }
+    // SMS sign-in settings (lib/otp.php): the key is the one of the SMS card
+    if ($path === '/smslogin' && $method === 'GET') json_out(200, otp_public());
+    if ($path === '/smslogin' && $method === 'POST') { $r = otp_save(body_json(5000)); act_log('settings_change', 'ورود با پیامک', ''); json_out(200, $r); }
+    if ($path === '/smslogin/test' && $method === 'POST') { $u = perm_user(); if (!$u) json_out(401, ['error' => 'وارد نشده‌اید.']); json_out(200, otp_test_send($u)); }
 
     // ---------- the bot package for remote updates (raw zip; ?version=…&sha256=…) ----------
     if ($path === '/bot-release' && $method === 'GET') json_out(200, bot_release_info() ?: ['version' => null]);

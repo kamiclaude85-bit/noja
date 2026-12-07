@@ -53,7 +53,7 @@ async function main() {
     // exactly these are open without a session; a new one must be added here on purpose
     assert.deepEqual(rc.open.map((x) => x.replace(/ .*? /, ' ')).sort(), [
       'bot #^/bot/ads$#', 'bot #^/bot/release$#', 'bot #^/bot/release/zip$#', 'bot #^/bot/story$#', 'bot #^/bot/sync$#', 'bot #^/leads/match-feed$#', 'bot #^/leads/matches$#',
-      'public #^/lead-intake$#', 'public #^/session$#'].sort());
+      'public #^/lead-intake$#', 'public #^/session$#', 'public #^/session/otp(/resend)?$#', 'public #^/vardast-webhook$#'].sort());
 
     // ---------- setup, the owner ----------
     const form = new URLSearchParams({ user: 'owner', pass: 'owner-pass-123', pass2: 'owner-pass-123' });
