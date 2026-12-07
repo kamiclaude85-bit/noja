@@ -142,24 +142,39 @@
   // ---------- money ----------
   const UNIT = { 'میلیارد': 1e9, 'میلیون': 1e6, 'هزار': 1e3 };
   const AMOUNT = /(\d+(?:\.\d+)?)\s*(میلیارد|میلیون|هزار)?(?:\s*و\s*(\d+(?:\.\d+)?)\s*(میلیون|هزار))?\s*(تومان|تومن|دلار|درهم|یورو)?/g;
+  const TAIL = /^\s*و\s*(\d+(?:\.\d+)?)(?!\d)(?!\s*(?:سی|cc|کیلو|km|مدل|سال|هزار|میلیون|میلیارد|نفر|روز))\s*(تومان|تومن)?/i;
   /** Every sum of money in the text: { value, start, end, foreign } (a range «۳.۵ تا ۴ میلیارد» shares the unit). */
   function moneyIn(t) {
     const out = [];
+    let skipUntil = 0;
     for (const m of t.matchAll(AMOUNT)) {
+      if (m.index < skipUntil) continue; // the unitless tail of «۱ میلیارد و ۷۰۰», already taken
       const unit = m[2];
-      const cur = m[5] || '';
+      let cur = m[5] || '';
+      let end = m.index + m[0].length;
       let v = parseFloat(m[1]);
       if (unit) v *= UNIT[unit];
       if (m[3]) v += parseFloat(m[3]) * UNIT[m[4]];
+      else if (unit === 'میلیارد' || unit === 'میلیون') {
+        // «X میلیارد و Y» with Y < 1000 and no unit: Y is millions (thousands after «میلیون»): «۱ میلیارد و ۷۰۰» = 1.7 billion
+        const tail = TAIL.exec(t.slice(end));
+        if (tail && parseFloat(tail[1]) < 1000) {
+          v += parseFloat(tail[1]) * (unit === 'میلیارد' ? 1e6 : 1e3);
+          end += tail[0].length;
+          skipUntil = end;
+          if (!cur && tail[2]) cur = tail[2];
+        }
+      }
       const foreign = /دلار|درهم|یورو/.test(cur);
       const isMoney = foreign || (unit && (unit !== 'هزار' || cur)) || (cur && v >= 1e7);
-      out.push({ value: v, unit, start: m.index, end: m.index + m[0].length, isMoney, foreign, raw: m[0] });
+      out.push({ value: v, unit, start: m.index, end, isMoney, foreign, raw: t.slice(m.index, end) });
     }
-    // «۳.۵ تا ۴ میلیارد», «۶۰۰ تا ۷۰۰ میلیون»: the first number takes the unit of the second
+    // «۳.۵ تا ۴ میلیارد», «۶۰۰ تا ۷۰۰ میلیون»: the first number takes the unit of the second (and the other way round: «۲ میلیارد تا ۲.۵»)
     for (let i = 0; i + 1 < out.length; i++) {
       const a = out[i];
       const b = out[i + 1];
       if (!a.unit && b.unit && /^\s*(تا|الی|-)\s*$/.test(t.slice(a.end, b.start))) { a.value *= UNIT[b.unit]; a.isMoney = b.isMoney; a.foreign = b.foreign; a.pair = b; }
+      else if (a.unit && a.isMoney && !b.unit && b.value < 1000 && /^\s*(تا|الی|-)\s*$/.test(t.slice(a.end, b.start)) && !/^\s*(?:سی|cc|کیلو|km|مدل|سال|نفر|روز)/i.test(t.slice(b.end))) { b.value *= UNIT[a.unit]; b.unit = a.unit; b.isMoney = true; a.pair = b; }
       else if (a.isMoney && b.isMoney && /^\s*(تا|الی|-)\s*$/.test(t.slice(a.end, b.start))) a.pair = b;
     }
     return out.filter((x) => x.isMoney && x.value > 0);
@@ -366,6 +381,12 @@
         if (vals.size > 1 || (r && others.length)) { w.priceMax = Math.max(w.priceMax, ...others.map((m) => m.value)); incomplete.push('برای مدل‌ها بودجه‌های جدا گفته'); }
       }
     }
+    // Sanity guard: an impossible range (max over 30 billion toman, or min over max) is not saved as a filter
+    let budgetGuard = false;
+    if (w.priceMax > 30e9 || (w.priceMin && w.priceMin > w.priceMax)) {
+      w.priceMin = null; w.priceMax = null; budgetGuard = true;
+      incomplete.push('بودجه نامشخص — بازبینی شود');
+    }
     if (/قسطی|اقساط|قسط/.test(rest)) w.installment = true;
 
     // With two models or more, a year, gearbox or body condition said next to one of them is that
@@ -388,7 +409,7 @@
     out.visitCity = w.visitCity;
 
     if (!w.priceMax && !(type === 'trade' && (w.models.length || w.cash))) {
-      if (!incomplete.includes('بودجه به ارز است')) incomplete.push('بودجه معلوم نیست');
+      if (!budgetGuard && !incomplete.includes('بودجه به ارز است')) incomplete.push('بودجه معلوم نیست');
     }
     if (!w.models.length && !w.priceMax) incomplete.push('مدل یا بودجه‌ای نگفته');
     if (type === 'trade' && !w.models.length && !w.priceMax && !w.body.length) incomplete.push('ماشینی که می‌خواهد معلوم نیست');

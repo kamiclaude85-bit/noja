@@ -162,3 +162,18 @@ test('a row of the export as an incoming lead: created_at, ids for merging, the 
   const tmr = LP.importRow((await rows())[31], 'x');
   assert.equal(L.dayOf(tmr.fields.nextCall), L.dayOf(tmr.createdAt) + 1, '«تماس فردا» is the day after the message');
 });
+
+test('budget: «X میلیارد و Y» (Y < 1000) is X billion + Y million; each side of a range keeps its unit; the guard drops impossible ranges', () => {
+  const w = (t) => LP.parseRequest(`بودجه: ${t}`);
+  let r = w('۱ میلیارد و ۷۰۰ تا ۲ میلیارد تومان');
+  assert.equal(r.want.priceMin, 1.7e9); assert.equal(r.want.priceMax, 2e9);
+  r = w('۸۰۰ تا ۹۰۰ میلیون');
+  assert.equal(r.want.priceMin, 800e6); assert.equal(r.want.priceMax, 900e6);
+  r = w('۲ میلیارد و ۵۰۰');
+  assert.equal(r.want.priceMax, 2.5e9);
+  r = w('حدود ۱ میلیارد');
+  assert.equal(r.want.priceMax, 1e9);
+  r = w('۷۰۰ تا ۵۰۰۰ میلیارد');
+  assert.equal(r.want.priceMax, null); assert.equal(r.want.priceMin, null);
+  assert.ok(r.incomplete.includes('بودجه نامشخص — بازبینی شود'));
+});
