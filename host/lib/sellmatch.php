@@ -37,6 +37,7 @@ function sm_rows(string $where = '', array $args = []): array
 function sm_save(array $m, bool $new): void
 {
     sm_table();
+    dash_cache_drop();
     if ($new) db()->prepare('INSERT INTO radyab_matches (id, buyer_id, seller_id, status, rec) VALUES (?, ?, ?, ?, ?)')->execute([$m['id'], $m['buyerId'], $m['sellerId'], $m['status'], jenc($m)]);
     else db()->prepare('UPDATE radyab_matches SET status = ?, rec = ? WHERE id = ?')->execute([$m['status'], jenc($m), $m['id']]);
 }

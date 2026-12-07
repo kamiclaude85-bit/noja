@@ -349,7 +349,7 @@ function userIsTyping() {
   return el && /INPUT|TEXTAREA|SELECT/.test(el.tagName) && el.type !== 'checkbox' && el.type !== 'button';
 }
 
-let lastTouch = 0; // the user's last pointer / key / wheel; the dashboard and the runs page do not redraw under a hand
+let lastTouch = Date.now(); // the user's last pointer / key / wheel; the dashboard and the runs page do not redraw under a hand
 for (const ev of ['pointerdown', 'keydown', 'wheel']) window.addEventListener(ev, () => { lastTouch = Date.now(); }, { passive: true, capture: true });
 
 App.onChange((what) => {
@@ -379,7 +379,14 @@ window.addEventListener('hashchange', render);
   await Promise.all([App.refreshState(), App.refreshAds(true), loadCatalog()]);
   applyPerms(); // (again: whether this is the online panel is known now)
   render();
-  setInterval(() => { App.refreshState(); App.refreshAds(); }, 15000);
-  setInterval(updateShell, 60000); // due-call times move on even without new data
-  setInterval(() => { if (liveIds().length) updateLiveBar(); }, 5000); // the ad being read changes often
+  // Polling: nothing while the tab is hidden (one refresh the moment it is shown again), and every 60 s
+  // instead of 15 s when nobody has touched the page for 2 minutes.
+  const poll = () => {
+    if (!document.hidden) { App.refreshState(); App.refreshAds(); }
+    setTimeout(poll, Date.now() - lastTouch > 120000 ? 60000 : 15000);
+  };
+  setTimeout(poll, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { App.refreshState(); App.refreshAds(); } });
+  setInterval(() => { if (!document.hidden) updateShell(); }, 60000); // due-call times move on even without new data
+  setInterval(() => { if (!document.hidden && liveIds().length) updateLiveBar(); }, 5000); // the ad being read changes often
 })();

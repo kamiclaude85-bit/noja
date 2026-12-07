@@ -96,7 +96,7 @@ function alertsStart() {
   window.addEventListener('appinstalled', () => { Alerts.deferred = null; alertsInstallButton(); });
   alertsInstallButton();
   alertsRefresh();
-  Alerts.timer = setInterval(alertsRefresh, 60000);
+  Alerts.timer = setInterval(() => { if (!document.hidden) alertsRefresh(); }, 60000);
 }
 
 // ---------- settings ← اعلان‌ها ----------

@@ -30,6 +30,8 @@ leads_alert_tick();
 // per-expert alerts: new fits, price drops, sold; held ones after quiet hours; the phone queue.
 // A failure here is logged and must not stop the backup below.
 try { $al = alerts_tick(); } catch (Throwable $e) { err_record('php', $e->getMessage(), basename($e->getFile()), $e->getLine(), ''); $al = ['made' => 0, 'dry' => true]; }
+// the manager dashboard's counters are built here, once a minute, and read from the cache by the panels
+try { dash_manager_cached(true); } catch (Throwable $e) { err_record('php', $e->getMessage(), basename($e->getFile()), $e->getLine(), ''); }
 backup_now(false);
 err_purge(false); // the error log keeps 90 days
 mem_guard('cron');

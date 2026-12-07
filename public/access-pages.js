@@ -70,8 +70,9 @@ function passwordDialog() {
     h('button', { class: 'btn primary', type: 'button', onclick: async (e) => {
       err.textContent = '';
       if (n1.value !== n2.value) { err.textContent = 'دو رمز تازه یکی نیستند.'; return; }
-      e.currentTarget.disabled = true;
-      try { await api('/api/me/password', { method: 'POST', body: { old: old.value, new: n1.value } }); close(); toast('رمز عوض شد.'); } catch (ex) { err.textContent = ex.message; e.currentTarget.disabled = false; }
+      const btn = e.currentTarget; // null after an await
+      if (btn) btn.disabled = true;
+      try { await api('/api/me/password', { method: 'POST', body: { old: old.value, new: n1.value } }); close(); toast('رمز عوض شد.'); } catch (ex) { err.textContent = ex.message; if (btn) btn.disabled = false; }
     } }, 'ذخیره')]);
 }
 

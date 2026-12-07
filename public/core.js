@@ -396,6 +396,25 @@ App.relevantPosts = (posts, criteria) => {
 // that analyse them. The laptop server sends everything at once and the answer has no «scope».
 App.rawAds = new Map();
 App.archiveLoaded = false;
+/**
+ * The ads come a page at a time (limit + after, 300 each), never as one 16 MB answer: a short read each,
+ * so a colleague's save or the bot's check-in never waits behind a long one. The first page carries the
+ * version, the searches and the lists; the ads of every page are put together. The laptop server ignores
+ * `limit` and answers everything in the first page (no `next`), which ends the loop.
+ */
+App.fetchAdPages = async (query) => {
+  let first = null;
+  const ads = [];
+  let after = '';
+  for (let n = 0; n < 1000; n++) {
+    const r = await api(`/api/ads?${query}&limit=300${after ? `&after=${encodeURIComponent(after)}` : ''}`);
+    if (!first) { first = r; if (r.unchanged) return r; }
+    for (const a of r.ads) ads.push(a);
+    if (!r.next) break;
+    after = r.next;
+  }
+  return { ...first, ads };
+};
 let adsFullAt = 0;
 let adsBusy = null;
 App.refreshAds = async (force) => {
@@ -407,7 +426,7 @@ App.refreshAds = async (force) => {
 App.ensureArchive = async () => {
   if (App.archiveLoaded || (typeof canAds === 'function' && !canAds())) return false;
   try {
-    const r = await api('/api/ads?scope=old');
+    const r = await App.fetchAdPages('scope=old');
     for (const a of r.ads) if (a.post) { P.fixMileage(a.post); App.rawAds.set(a.token, a); }
     App.archiveLoaded = true;
     App.deriveAds(r);
@@ -421,7 +440,7 @@ App.loadAds = async (force) => {
   try {
     // a delta when we hold the ads; the whole live set at the start, on demand (force) and every 10 minutes
     const wantDelta = !force && App.version && App.rawAds.size && Date.now() - adsFullAt < 10 * 60 * 1000;
-    const r = await api(`/api/ads?scope=live${wantDelta ? `&since=${App.version}` : ''}`);
+    const r = await App.fetchAdPages(`scope=live${wantDelta ? `&since=${App.version}` : ''}`);
     if (r.unchanged) return false;
     // the full reload every 10 minutes: when the version is the same nothing was written, so no redraw
     if (!force && !r.delta && App.version && r.version === App.version && App.rawAds.size) { adsFullAt = Date.now(); return false; }

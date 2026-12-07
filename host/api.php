@@ -118,7 +118,7 @@ try {
 
     // ---------- money: trades, funds, ledger, receivables, report (lib/finance.php; finance.* permissions) ----------
     if (preg_match('#^/finance(/|$)#', $path)) finance_route($path, $method);
-    if ($path === '/dashboard/manager' && $method === 'GET') json_out(200, fin_dashboard() + ['sellMatch' => sm_summary()]);
+    if ($path === '/dashboard/manager' && $method === 'GET') json_out(200, dash_manager_cached());
 
     // ---------- error log (lib/errors.php) ----------
     if ($path === '/log-error' && $method === 'POST') {
@@ -156,7 +156,7 @@ try {
         $scope = in_array($_GET['scope'] ?? '', ['live', 'old'], true) ? $_GET['scope'] : 'all';
         // a delta (only what changed) is for a panel that already holds the ads; 'old' is always whole
         $delta = ($since > 0 && $scope !== 'old') ? $since : 0;
-        json_out(200, export_ads($scope, $delta, true, max(0, (int) ($_GET['limit'] ?? 0)), (string) ($_GET['after'] ?? '')) + [
+        json_out(200, export_ads($scope, $delta, true, min(1000, max(0, (int) ($_GET['limit'] ?? 0))), (string) ($_GET['after'] ?? '')) + [
             'stages' => CRM_STAGES, 'activeStages' => CRM_ACTIVE_STAGES, 'rejectReasons' => CRM_REJECT_REASONS, 'callResults' => CRM_CALL_RESULTS,
         ]);
     }

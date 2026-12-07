@@ -35,6 +35,7 @@ function db(): PDO {
         // The panel and the bot's check-ins can write at the same moment: wait instead of failing.
         $pdo->exec('PRAGMA busy_timeout = 8000');
         $pdo->exec('PRAGMA journal_mode = WAL');
+        $pdo->exec('PRAGMA synchronous = NORMAL'); // safe with WAL; far fewer disk syncs per write
     } else {
         $pdo = new PDO('mysql:host=' . RADYAB_DB_HOST . ';dbname=' . RADYAB_DB_NAME . ';charset=utf8mb4', RADYAB_DB_USER, RADYAB_DB_PASS);
     }
@@ -50,6 +51,10 @@ function radyab_schema(PDO $pdo, string $driver): void {
     $pdo->exec("CREATE TABLE IF NOT EXISTS radyab_kv (k VARCHAR(64) PRIMARY KEY, v $text NOT NULL)$engine");
     // One row per ad: the whole record as JSON; seq = last change (any), crm_seq = last follow-up change.
     $pdo->exec("CREATE TABLE IF NOT EXISTS radyab_ads (token VARCHAR(32) PRIMARY KEY, rec $text NOT NULL, seq BIGINT NOT NULL DEFAULT 0, crm_seq BIGINT NOT NULL DEFAULT 0)$engine");
+    // the delta (seq) and the bot's follow-up check (crm_seq) read by these: without an index each is a full scan of every ad
+    foreach (['seq', 'crm_seq'] as $col) {
+        try { $pdo->exec('CREATE INDEX ' . ($driver === 'sqlite' ? 'IF NOT EXISTS ' : '') . "radyab_ads_$col ON radyab_ads ($col)"); } catch (Throwable $e) { /* there */ }
+    }
     $pdo->exec("CREATE TABLE IF NOT EXISTS radyab_runs (id VARCHAR(64) PRIMARY KEY, data $text NOT NULL, summary $text NOT NULL, created BIGINT NOT NULL)$engine");
     // «پیگیری لید»: one row per lead (lib/leads.php); version: for two people writing at once
     $pdo->exec("CREATE TABLE IF NOT EXISTS radyab_leads (id VARCHAR(32) PRIMARY KEY, rec $text NOT NULL, version INT NOT NULL DEFAULT 1, seq BIGINT NOT NULL DEFAULT 0, phone VARCHAR(16) NOT NULL DEFAULT '', created BIGINT NOT NULL DEFAULT 0)$engine");
@@ -93,6 +98,11 @@ function kv_get(string $k, $default = null) {
 
 function kv_set(string $k, $v): void {
     db()->prepare('REPLACE INTO radyab_kv (k, v) VALUES (?, ?)')->execute([$k, jenc($v)]);
+}
+
+/** The manager dashboard's numbers are cached in kv; whatever they are made of changed: the next read rebuilds them. */
+function dash_cache_drop(): void {
+    try { db()->exec("DELETE FROM radyab_kv WHERE k = 'dash_manager'"); } catch (Throwable $e) { /* the 5-minute limit still ends it */ }
 }
 
 /** Global change counter (the panel asks «anything new since version X?»). */

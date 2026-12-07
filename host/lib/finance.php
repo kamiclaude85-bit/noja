@@ -582,6 +582,7 @@ function fin_ledger_clean(array $b, array $base): array
 function fin_ledger_save(array $r, bool $new): void
 {
     fin_ledger_table();
+    dash_cache_drop();
     if ($new) db()->prepare('INSERT INTO radyab_ledger (id, month, rec) VALUES (?, ?, ?)')->execute([$r['id'], fin_month($r['date']), jenc($r)]);
     else db()->prepare('UPDATE radyab_ledger SET month = ?, rec = ? WHERE id = ?')->execute([fin_month($r['date']), jenc($r), $r['id']]);
 }
@@ -863,6 +864,23 @@ function fin_dashboard(): array
 }
 
 /**
+ * The manager dashboard from the cache (kv «dash_manager»): cron.php rebuilds it every minute, any change to
+ * a lead / visit / match / ledger row drops it, and it never lives past the day or 5 minutes. Same numbers as
+ * fin_dashboard() + sm_summary(), but built once instead of by every open panel.
+ */
+function dash_manager_cached(bool $force = false): array
+{
+    $today = jalali_date(now_ms());
+    if (!$force) {
+        $c = kv_get('dash_manager');
+        if (is_array($c) && ($c['day'] ?? '') === $today && now_ms() - (int) ($c['at'] ?? 0) < 300000 && is_array($c['data'] ?? null)) return $c['data'];
+    }
+    $data = fin_dashboard() + ['sellMatch' => sm_summary()];
+    kv_set('dash_manager', ['day' => $today, 'at' => now_ms(), 'data' => $data]);
+    return $data;
+}
+
+/**
  * «حساب من»: the statement of the SIGNED-IN user only. It takes no user id (a changed id in the address changes nothing):
  * his leads, the deals he earned from, the fee income of those, his share (by his own pct history), paid and still owed.
  */
@@ -927,6 +945,7 @@ function finance_route(string $path, string $method): void
         if ($method === 'DELETE') {
             fin_ledger_table();
             db()->prepare('DELETE FROM radyab_ledger WHERE id = ?')->execute([$m[1]]);
+            dash_cache_drop();
             act_log('ledger_delete', $old['type'], fa_num($old['amount']) . ' — ' . $old['date']);
             json_out(200, ['ok' => true]);
         }

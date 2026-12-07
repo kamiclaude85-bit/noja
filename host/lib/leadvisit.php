@@ -47,6 +47,7 @@ function visit_load(string $id): ?array
 function visit_save(array $v, bool $new): void
 {
     visits_table();
+    dash_cache_drop();
     if ($new) db()->prepare('INSERT INTO radyab_visits (id, lead_id, at, status, rec) VALUES (?, ?, ?, ?, ?)')->execute([$v['id'], $v['leadId'], $v['at'], $v['status'], jenc($v)]);
     else db()->prepare('UPDATE radyab_visits SET lead_id = ?, at = ?, status = ?, rec = ? WHERE id = ?')->execute([$v['leadId'], $v['at'], $v['status'], jenc($v), $v['id']]);
 }

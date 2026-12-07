@@ -404,6 +404,7 @@ function lead_insert(array $rec): array {
     db()->prepare('INSERT INTO radyab_leads (id, rec, version, seq, phone, created) VALUES (?, ?, 1, ?, ?, ?)')
         ->execute([$rec['id'], jenc($store), next_seq(), lead_phone_key($rec['phone'] ?? ''), (int) ($rec['createdAt'] ?? now_ms())]);
     if (function_exists('sm_on_lead')) sm_on_lead($rec);
+    dash_cache_drop();
     return $rec;
 }
 
@@ -417,6 +418,7 @@ function lead_update(array $rec, int $expect): ?array {
     $st->execute([jenc($store), $expect + 1, next_seq(), lead_phone_key($rec['phone'] ?? ''), $rec['id'], $expect]);
     if ($st->rowCount() !== 1) return null;
     if (function_exists('sm_on_lead')) sm_on_lead($rec);
+    dash_cache_drop();
     return $rec;
 }
 
@@ -552,6 +554,7 @@ function lead_delete(string $id): void {
     leads_table();
     db()->prepare('DELETE FROM radyab_leads WHERE id = ?')->execute([$id]);
     next_seq();
+    dash_cache_drop();
 }
 
 // ---------- leads that come in (machine intake, Excel import) ----------

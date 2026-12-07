@@ -80,7 +80,8 @@ function ldVisitDialog(l, visit, preset) {
       const at = new Date(when.value).getTime();
       if (!Number.isFinite(at)) { err.textContent = 'زمان بازدید را مشخص کنید.'; return; }
       const body = { carTitle: title.value, carUrl: url.value, adToken: token, price: price.value.trim() ? (Number(L.en(price.value)) || 0) * 1e6 : 0, at, place: place.value, expertId: expert.value, note: note.value };
-      e.currentTarget.disabled = true;
+      const btn = e.currentTarget; // null after an await
+      if (btn) btn.disabled = true;
       try {
         if (visit) await api(`/api/leads/visits/${visit.id}`, { method: 'POST', body });
         else await api('/api/leads/visits', { method: 'POST', body: { ...body, leadId: l.id, fromMatch: preset && preset.fromMatch ? preset.fromMatch : '' } });
@@ -88,7 +89,7 @@ function ldVisitDialog(l, visit, preset) {
         await Promise.all([vsLoad(), ldLoad()]);
         if (VS.view && document.body.contains(VS.view)) vsDraw();
         ldRefreshCard(l.id);
-      } catch (ex) { err.textContent = ex.message; e.currentTarget.disabled = false; }
+      } catch (ex) { err.textContent = ex.message; if (btn) btn.disabled = false; }
     } }, 'ثبت')]);
 }
 
@@ -113,9 +114,10 @@ function ldInspectDialog(l, preset) {
       const now = ldNow();
       const r = L.inspectionPatch(l, { carTitle: car.value.trim(), visitId: p.visitId, at: now, cost: cost.value.trim() ? Number(L.en(cost.value)) : '', reportUrl: link.value.trim(), result: result.value, reportGivenAt: given.querySelector('input').checked ? now : 0, note: note.value }, items, now);
       if (r.blocked) { err.textContent = r.msg; return; }
-      e.currentTarget.disabled = true;
+      const btn = e.currentTarget; // null after an await
+      if (btn) btn.disabled = true;
       const { inspection, ...patch } = r;
-      if (await ldSend(l, patch, 'کارشناسی ثبت شد')) { close(); ldRefreshCard(l.id); } else e.currentTarget.disabled = false;
+      if (await ldSend(l, patch, 'کارشناسی ثبت شد')) { close(); ldRefreshCard(l.id); } else if (btn) btn.disabled = false;
     } }, 'ثبت')]);
 }
 

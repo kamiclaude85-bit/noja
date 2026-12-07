@@ -1471,14 +1471,14 @@ async function pollRun() {
       if (!first) refreshBrowser();
       if (!ACTIVE_RUN.includes(run.status)) { App.refreshAds(); App.refreshState(); }
     }
-    if (ACTIVE_RUN.includes(run.status)) RUN.timer = setTimeout(pollRun, 1200);
+    if (ACTIVE_RUN.includes(run.status)) RUN.timer = setTimeout(pollRun, document.hidden ? 8000 : 1200);
   } catch (e) {
     if (!RUN) return;
     if (e.status === 404) {
       RUN.box.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'empty' }, icon('alert'), h('b', null, 'این جستجو پیدا نشد'), h('a', { class: 'btn', href: '#/' }, 'بازگشت'))));
       return;
     }
-    RUN.timer = setTimeout(pollRun, 3000);
+    RUN.timer = setTimeout(pollRun, document.hidden ? 10000 : 3000);
   }
 }
 

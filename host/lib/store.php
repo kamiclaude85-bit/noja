@@ -102,7 +102,8 @@ function export_ads(string $scope = 'all', int $since = 0, bool $thin = false, i
     searches_ready();
     $searches = kv_get('searches', []) ?: [];
     $counts = [];
-    foreach (db()->query('SELECT skey, COUNT(*) AS c FROM radyab_search_tokens GROUP BY skey')->fetchAll() as $r) $counts[$r['skey']] = (int) $r['c'];
+    // the counts and the searches list go with the first page only (a later page is just ads)
+    if ($after === '') foreach (db()->query('SELECT skey, COUNT(*) AS c FROM radyab_search_tokens GROUP BY skey')->fetchAll() as $r) $counts[$r['skey']] = (int) $r['c'];
     $ads = [];
     $ver = (int) kv_get('seq', 0);
     $life = life_cfg($searches);
@@ -142,7 +143,7 @@ function export_ads(string $scope = 'all', int $since = 0, bool $thin = false, i
         if (count($rows) < 300) break;
     }
     $list = [];
-    foreach ($searches as $key => $s) {
+    foreach ($after === '' ? $searches : [] as $key => $s) {
         $list[] = ['key' => (string) $key, 'criteria' => $s['criteria'] ?? null, 'lastRunAt' => $s['lastRunAt'] ?? null,
             'createdAt' => $s['createdAt'] ?? null, 'count' => $counts[st_key((string) $key)] ?? 0, 'auto' => $s['auto'] ?? null, 'fill' => $s['fill'] ?? null];
     }
@@ -374,6 +375,24 @@ function public_run(array $run): array {
 }
 
 // ---------- queue for the bot ----------
+/**
+ * The order the bot gets its line in: what a person asked for now goes before the automatic searches
+ * («تکمیل آمار», auto). Only the places of the searches are exchanged among themselves; a command keeps its
+ * place (a «move / remove» refers to a search that must already be there). The bot's protocol is unchanged.
+ */
+function queue_order(array $rows): array {
+    $slots = []; $keyed = [];
+    foreach ($rows as $i => $r) {
+        if ($r['kind'] !== 'scan') continue;
+        $b = jdec($r['body']);
+        $slots[] = $i;
+        $keyed[] = [(!empty($b['fill']) || !empty($b['auto'])) ? 1 : 0, count($keyed), $r];
+    }
+    usort($keyed, function ($a, $b) { return $a[0] <=> $b[0] ?: $a[1] <=> $b[1]; });
+    foreach ($slots as $j => $i) $rows[$i] = $keyed[$j][2];
+    return $rows;
+}
+
 function queue_add(string $kind, array $body): string {
     $id = rand_id(4);
     db()->prepare('INSERT INTO radyab_queue (id, kind, body, created, taken) VALUES (?, ?, ?, ?, 0)')->execute([$id, $kind, jenc($body), now_ms()]);
@@ -390,7 +409,7 @@ function panel_state(): array {
     $b = bot_status();
     $st = $b['state'];
     $queue = [];
-    foreach (db()->query("SELECT id, body, created FROM radyab_queue WHERE kind = 'scan' AND taken = 0 ORDER BY created")->fetchAll() as $q) {
+    foreach (queue_order(db()->query("SELECT id, kind, body, created FROM radyab_queue WHERE kind = 'scan' AND taken = 0 ORDER BY created")->fetchAll()) as $q) {
         $queue[] = ['id' => $q['id'], 'createdAt' => (int) $q['created'], 'criteria' => jdec($q['body'])];
     }
     return [
@@ -497,7 +516,7 @@ function bot_sync(array $in): array {
 
     // Hand over queued searches and commands (each one only once).
     $queue = [];
-    foreach ($pdo->query('SELECT id, kind, body, created FROM radyab_queue WHERE taken = 0 ORDER BY created')->fetchAll() as $q) {
+    foreach (queue_order($pdo->query('SELECT id, kind, body, created FROM radyab_queue WHERE taken = 0 ORDER BY created')->fetchAll()) as $q) {
         $queue[] = ['id' => $q['id'], 'kind' => $q['kind'], 'body' => jdec($q['body']), 'createdAt' => (int) $q['created']];
     }
     if ($queue) $pdo->prepare('UPDATE radyab_queue SET taken = ? WHERE taken = 0')->execute([$now]);
