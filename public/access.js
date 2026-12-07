@@ -58,7 +58,7 @@ function applyBrand() {
 
 /** The menu: an item without a permission is hidden, and so is a heading with nothing under it. */
 function applyPerms() {
-  for (const a of $$('[data-perm]')) a.dataset.denied = canAny(a.dataset.perm) ? '' : '1';
+  for (const a of $$('[data-perm]')) a.dataset.denied = a.dataset.perm === 'any' || canAny(a.dataset.perm) ? '' : '1'; // «any»: every signed-in user
   for (const el of $$('[data-perm]')) el.hidden = !!el.dataset.denied || (el.hasAttribute('data-host-only') && !App.host);
   for (const nav of $$('nav.nav')) {
     let group = null; let any = false;

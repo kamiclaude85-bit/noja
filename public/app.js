@@ -256,7 +256,7 @@ function markNav(route) {
   const tab = route.params.get('tab');
   const key = route.name === 'ads' && route.params.get('view') === 'calls' ? 'calls' : route.name === 'run' ? 'runs'
     : route.name === 'leads' && tab === 'report' ? 'report'
-      : route.name === 'settings' && tab === 'backup' ? 'backup' : route.name;
+      : route.name === 'settings' && tab === 'backup' ? 'backup' : route.name === 'settings' && tab === 'alerts' && App.host ? 'myAlerts' : route.name;
   for (const a of $$('[data-nav]')) a.setAttribute('aria-current', a.dataset.nav === key ? 'page' : 'false');
   // the group of the open page is never folded
   for (const g of $$('.nav-group')) if ($('[aria-current="page"]', g)) { g.classList.remove('closed'); $('.nav-group-h', g).setAttribute('aria-expanded', 'true'); }
@@ -275,7 +275,9 @@ function render() {
   if (PAGE.name && PAGE.name !== route.name) freshFilters(); // another page: its filters start empty
   PAGE = { name: route.name, route, update: null };
   // a page the user may not open says so; an operator (who may only add leads) gets the plain form
-  if (!pageAllowed(route.name)) {
+  // «اعلان‌های من» is for every signed-in user of the online panel, whatever else he may open in the settings
+  const myAlerts = route.name === 'settings' && App.host && route.params.get('tab') === 'alerts';
+  if (!myAlerts && !pageAllowed(route.name)) {
     const home = homeRoute();
     if (route.name === 'dash' && home && home !== '#/') { location.replace(home); return; }
     setTitle('مجوز ندارید'); renderNoAccess(view); return;

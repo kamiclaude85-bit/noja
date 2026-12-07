@@ -27,7 +27,7 @@ test('every permission the pages, the menu and the cards mention exists', () => 
     for (const m of read(f).matchAll(/\b((?:dash|leads|market|deals|commission|reports|sms|users|settings|backup|activity|errors)\.[a-z_]+)\b(?!\()/g)) used.add(m[1]);
   }
   for (const m of read('public/index.html').matchAll(/data-perm="([^"]+)"/g)) for (const p of m[1].split(/\s+/)) used.add(p);
-  const unknown = [...used].filter((p) => !catalog.has(p) && !/\.(php|js|css|json|html)$/.test(p));
+  const unknown = [...used].filter((p) => p !== 'any' && !catalog.has(p) && !/\.(php|js|css|json|html)$/.test(p));
   assert.deepEqual(unknown, [], 'a permission that perm.php does not have');
 });
 
