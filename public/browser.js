@@ -149,10 +149,14 @@ function renderFilters(force) {
   if (!force && box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') { updateSellerCounts(); return; }
   B.optSig = optSig;
 
+  // price (million) and km are grouped while typing and kept as plain digits; the year is not
   const rangeInput = (key, ph) => {
-    const input = h('input', { inputmode: 'numeric', placeholder: ph, value: f[key], 'aria-label': ph });
+    const money = key === 'priceMin' || key === 'priceMax' || key === 'kmMax';
     let t = null;
-    input.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { B.filters[key] = input.value; saveFilters(); renderResults(); }, 300); });
+    const set = (v) => { clearTimeout(t); t = setTimeout(() => { B.filters[key] = v; saveFilters(); renderResults(); }, 300); };
+    if (money) return moneyInput({ placeholder: ph, value: f[key], 'aria-label': ph }, set);
+    const input = h('input', { inputmode: 'numeric', placeholder: ph, value: f[key], 'aria-label': ph });
+    input.addEventListener('input', () => set(input.value));
     return input;
   };
   const chipGroup = (key, label) => {
@@ -661,8 +665,8 @@ function crmSection(p) {
     onchange: (e) => act({ action: 'set', phone: e.target.value }) });
   const tel = c.phone ? `tel:${P.toEnDigits(c.phone).replace(/[^\d+]/g, '')}` : null;
 
-  const offer = h('input', { inputmode: 'numeric', placeholder: 'میلیون تومان', value: c.offer ? String(Math.round(c.offer / 1e6)) : '', 'aria-label': 'قیمت پیشنهادی من',
-    onchange: (e) => { const n = numIn(e.target.value); act({ action: 'set', offer: n == null ? null : n * 1e6 }); } });
+  const offer = moneyInput({ placeholder: 'میلیون تومان', value: c.offer ? String(Math.round(c.offer / 1e6)) : '', 'aria-label': 'قیمت پیشنهادی من',
+    onchange: (e) => { const n = numIn(moneyDigits(e.target.value)); act({ action: 'set', offer: n == null ? null : n * 1e6 }); } });
 
   const noteBox = h('textarea', { rows: 2, placeholder: 'یادداشت: چه گفت؟ چه چیزی را باید بپرسم؟' });
 

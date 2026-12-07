@@ -560,9 +560,9 @@ function ldEditForm(l) {
     h('h3', { class: 'd-h' }, 'ماشینی که می‌خواهد'),
     h('div', { class: 'ld-eg' },
       f('مدل‌ها (با ویرگول)', inp('w.models', (w.models || []).map((m) => m.label).join('، ')), 'wide'),
-      f('بودجه از (میلیون)', inp('w.priceMin', mil(w.priceMin), { inputmode: 'numeric' })), f('بودجه تا (میلیون)', inp('w.priceMax', mil(w.priceMax), { inputmode: 'numeric' })),
+      f('بودجه از (میلیون)', moneyInput({ 'data-k': 'w.priceMin', value: mil(w.priceMin) })), f('بودجه تا (میلیون)', moneyInput({ 'data-k': 'w.priceMax', value: mil(w.priceMax) })),
       f('سال از', inp('w.yearMin', w.yearMin, { inputmode: 'numeric' })), f('سال تا', inp('w.yearMax', w.yearMax, { inputmode: 'numeric' })),
-      f('کارکرد تا (هزار کیلومتر)', inp('w.kmMax', w.kmMax ? Math.round(w.kmMax / 1000) : '', { inputmode: 'numeric' })),
+      f('کارکرد تا (هزار کیلومتر)', moneyInput({ 'data-k': 'w.kmMax', value: w.kmMax ? Math.round(w.kmMax / 1000) : '' })),
       f('گیربکس', sel('w.gearbox', w.gearbox, [['', 'فرقی ندارد'], ['دنده‌ای', 'دنده‌ای'], ['اتوماتیک', 'اتوماتیک']])),
       f('رنگ', inp('w.colors', (w.colors || []).join('، '))), f('بدنه', inp('w.body', (w.body || []).join('، '), { placeholder: 'سدان، شاسی‌بلند…' })),
       f('ساخت', sel('w.origin', (w.origin || [])[0] || '', [['', 'فرقی ندارد'], ['iranian', 'ایرانی'], ['assembled', 'مونتاژ'], ['imported', 'وارداتی']])),
@@ -572,7 +572,7 @@ function ldEditForm(l) {
     h('div', { class: 'chips' }, chk('w.noChinese', w.noChinese, 'بدون چینی'), chk('w.installment', w.installment, 'قسطی')),
     l.type === 'seller' || l.type === 'trade' ? [h('h3', { class: 'd-h' }, 'ماشین خودش'),
       h('div', { class: 'ld-eg' }, f('مدل', inp('o.model', o.model)), f('سال', inp('o.year', o.year, { inputmode: 'numeric' })),
-        f('کارکرد (هزار)', inp('o.km', o.km ? Math.round(o.km / 1000) : '', { inputmode: 'numeric' })), f('وضعیت بدنه', inp('o.body', o.body)),
+        f('کارکرد (هزار)', moneyInput({ 'data-k': 'o.km', value: o.km ? Math.round(o.km / 1000) : '' })), f('وضعیت بدنه', inp('o.body', o.body)),
         l.type === 'seller' ? f('قیمت درخواستی (تومان)', moneyInput({ 'data-k': 'o.price', value: o.price || '' })) : null,
         l.type === 'seller' ? f('وضعیت ماشین', sel('o.status', o.status || 'available', [['available', 'آمادهٔ فروش'], ['reserved', 'رزرو'], ['sold', 'فروخته شد'], ['withdrawn', 'پس گرفته شد']])) : null)] : null,
     f('متن درخواست اصلی', h('textarea', { 'data-k': 'request', rows: 3, value: l.request || '' }), 'wide'),
@@ -605,19 +605,19 @@ async function ldSaveEdit(l, form) {
   set.urgent = !!v('urgent');
   set.smsOnly = !!v('smsOnly');
   if (!set.urgent) set.urgentWhy = '';
-  const mil = (k) => { const n = ldNum(v(k)); return n == null ? null : n * 1e6; };
+  const mil = (k) => { const n = ldNum(moneyDigits(v(k))); return n == null ? null : n * 1e6; };
   const want = {
     ...(l.want || {}),
     models: ldModels(v('w.models')), exclude: ldModels(v('w.exclude')),
     priceMin: mil('w.priceMin'), priceMax: mil('w.priceMax'),
     yearMin: ldNum(v('w.yearMin')) ? P.normalizeYear(ldNum(v('w.yearMin'))) : null, yearMax: ldNum(v('w.yearMax')) ? P.normalizeYear(ldNum(v('w.yearMax'))) : null,
-    kmMax: ldNum(v('w.kmMax')) != null ? ldNum(v('w.kmMax')) * 1000 : null,
+    kmMax: ldNum(moneyDigits(v('w.kmMax'))) != null ? ldNum(moneyDigits(v('w.kmMax'))) * 1000 : null,
     gearbox: v('w.gearbox') || '', colors: ldList(v('w.colors')), body: ldList(v('w.body')), origin: v('w.origin') ? [v('w.origin')] : [],
     bodyCond: v('w.bodyCond') || '', visitCity: String(v('w.visitCity') || '').trim(), noChinese: !!v('w.noChinese'), installment: !!v('w.installment'),
   };
   set.want = want;
   if (form.querySelector('[data-k="o.model"]')) {
-    const km = ldNum(v('o.km'));
+    const km = ldNum(moneyDigits(v('o.km')));
     const om = String(v('o.model') || '').trim();
     set.own = { model: om, keys: ldModels(om)[0] ? ldModels(om)[0].keys : [], year: ldNum(v('o.year')) ? P.normalizeYear(ldNum(v('o.year'))) : null, km: km != null ? km * 1000 : null, body: String(v('o.body') || '').trim(),
       ...(set.type === 'seller' ? { price: Number(String(L.en(v('o.price') || '')).replace(/[^0-9]/g, '')) || 0, status: v('o.status') || 'available' } : {}) };

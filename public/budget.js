@@ -191,11 +191,11 @@ function renderBudget(view, params) {
   search.addEventListener('keydown', (e) => { if (e.key === 'Enter' && search.value.trim()) { e.preventDefault(); takeTyped(); } });
 
   // ---- 2. budget, model year, mileage ----
-  const fromIn = h('input', { inputmode: 'numeric', placeholder: 'مثلاً ۱۰۰۰', value: s.from });
-  const toIn = h('input', { inputmode: 'numeric', placeholder: 'مثلاً ۲۰۰۰', value: s.to });
+  const fromIn = moneyInput({ placeholder: 'مثلاً ۱۰۰۰', value: s.from });
+  const toIn = moneyInput({ placeholder: 'مثلاً ۲۰۰۰', value: s.to });
   const yMinIn = h('input', { inputmode: 'numeric', placeholder: 'مثلاً ۹۵', value: s.yearMin });
   const yMaxIn = h('input', { inputmode: 'numeric', placeholder: 'مثلاً ۱۴۰۲', value: s.yearMax });
-  const km = h('input', { inputmode: 'numeric', placeholder: 'مثلاً ۱۵۰٬۰۰۰', value: s.kmMax });
+  const km = moneyInput({ placeholder: 'مثلاً ۱۵۰٬۰۰۰', value: s.kmMax });
 
   // ---- 3. more filters (folded) ----
   const gear = h('select', null, [['', 'فرقی نمی‌کند'], ['automatic', 'اتوماتیک'], ['manual', 'دنده‌ای']].map(([v, t]) => h('option', { value: v, selected: s.gearbox === v }, t)));
@@ -213,7 +213,7 @@ function renderBudget(view, params) {
 
   // ---- 4. how the bot works (folded) ----
   const speed = h('select', null, [['slow', 'آهسته — طبیعی‌ترین رفتار'], ['normal', 'معمولی'], ['fast', 'سریع']].map(([v, t]) => h('option', { value: v, selected: (s.speed || 'slow') === v }, t)));
-  const maxAds = h('input', { inputmode: 'numeric', value: s.maxAds });
+  const maxAds = moneyInput({ value: s.maxAds });
   const link = h('input', { dir: 'ltr', placeholder: 'https://divar.ir/s/tehran/car/…', value: s.link });
   const recheck = h('input', { type: 'checkbox' });
   const bot = h('details', { class: 'adv', open: BUDGET_OPEN.bot ?? !!s.link, ontoggle: (e) => { BUDGET_OPEN.bot = e.target.open; } },
@@ -270,9 +270,9 @@ function renderBudget(view, params) {
   // What is typed stays, even if the page redraws itself before a button is pressed.
   const keep = () => {
     BUDGET_TYPED = search.value;
-    save({ from: fromIn.value.trim(), to: toIn.value.trim(), yearMin: yMinIn.value.trim(), yearMax: yMaxIn.value.trim(), kmMax: km.value.trim(),
+    save({ from: moneyDigits(fromIn.value), to: moneyDigits(toIn.value), yearMin: yMinIn.value.trim(), yearMax: yMaxIn.value.trim(), kmMax: moneyDigits(km.value),
       gearbox: gear.value, personal: personal.checked, bodyOk: bodyOk.checked, chassisOk: chassisOk.checked,
-      speed: speed.value, maxAds: maxAds.value.trim(), link: link.value.trim() });
+      speed: speed.value, maxAds: moneyDigits(maxAds.value), link: link.value.trim() });
   };
   form.addEventListener('input', keep);
   form.addEventListener('change', keep);

@@ -714,14 +714,14 @@ function renderPrices(view, params) {
   if (seenYears.length) for (let y = Math.max(...seenYears); y >= Math.min(...seenYears) - 3; y--) years.push(y);
   const ySel = h('select', { name: 'year', 'aria-label': 'سال' }, years.map((y) => h('option', { value: y }, faYear(y))));
   const tSel = h('select', { name: 'trim', 'aria-label': 'تیپ' });
-  const km = h('input', { name: 'km', inputmode: 'numeric', placeholder: 'مثلاً ۸۰٬۰۰۰' });
+  const km = moneyInput({ name: 'km', placeholder: 'مثلاً ۸۰٬۰۰۰' });
   const body = h('select', { name: 'body', 'aria-label': 'بدنه' }, BODY_OPTIONS.map(([v, t]) => h('option', { value: v }, t)));
   // what was chosen before the page redrew itself (same model only)
   const mem = MY_CAR.model === modelKey ? { ...MY_CAR } : {};
   if (mem.year && years.includes(mem.year)) ySel.value = String(mem.year);
-  if (mem.km) km.value = mem.km;
+  if (mem.km) km.value = moneyGroup(moneyDigits(mem.km));
   if (mem.body) body.value = mem.body;
-  const keep = () => Object.assign(MY_CAR, { model: modelKey, year: Number(ySel.value), trim: tSel.value, km: km.value, body: body.value });
+  const keep = () => Object.assign(MY_CAR, { model: modelKey, year: Number(ySel.value), trim: tSel.value, km: moneyDigits(km.value), body: body.value });
   // trims of that year if read, else every trim of the model (value: the normalized trim)
   const allTrims = Array.from(new Map(mine.map((g) => [P.normalizeText(g.trim), g.trim || 'بدون تیپ'])).entries());
   const fillTrims = () => {
@@ -739,7 +739,7 @@ function renderPrices(view, params) {
   const calc = () => {
     const m = marketFor(Number(ySel.value), tSel.value);
     const g = m && m.g;
-    const r = g && NojaDeals.myCarPrice(g, { mileage: P.parseNumber(km.value), body: body.value });
+    const r = g && NojaDeals.myCarPrice(g, { mileage: P.parseNumber(moneyDigits(km.value)), body: body.value });
     myBox.replaceChildren(...(r ? [
       h('p', { class: 'my-line' }, 'آگهی‌تان را با ', h('b', null, price(r.sellList)), ' ثبت کنید.', h('small', null, ' کمی بالاتر از قیمت بازار است تا جای چانه بماند.')),
       h('p', { class: 'my-line' }, 'اگر عجله دارید، تا ', h('b', null, price(r.sellFast)), ' پایین بیایید.', h('small', null, ' کمتر از این نفروشید.')),
@@ -798,8 +798,8 @@ function renderPrices(view, params) {
     for (const [k, v] of Array.from(q.entries())) if (v === '' || v == null) q.delete(k);
     location.hash = `#/prices?${q}`;
   };
-  const kmIn = h('input', { inputmode: 'numeric', placeholder: 'مثلاً ۶۰٬۰۰۰', value: kmVal != null ? fa(kmVal) : '', 'aria-label': 'کارکرد ماشین' });
-  const applyKm = () => { const n = P.parseNumber(kmIn.value); setParam({ km: n != null ? String(n < 1000 && n > 0 ? n * 1000 : n) : '' }); };
+  const kmIn = moneyInput({ placeholder: 'مثلاً ۶۰٬۰۰۰', value: kmVal != null ? String(kmVal) : '', 'aria-label': 'کارکرد ماشین' });
+  const applyKm = () => { const n = P.parseNumber(moneyDigits(kmIn.value)); setParam({ km: n != null ? String(n < 1000 && n > 0 ? n * 1000 : n) : '' }); };
   kmIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyKm(); } });
   kmIn.addEventListener('change', applyKm);
   const kmBox = h('section', { class: 'card km-box' },
