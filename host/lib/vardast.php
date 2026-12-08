@@ -168,14 +168,16 @@ function vardast_alert_new_lead(array $lead, string $text): void {
         try {
             $send = $GLOBALS['vardast_alert_sender'] ?? 'alerts_emit';
             $s = alerts_settings();
-            $to = [];
+            $cache = [];
             $a = (string) ($lead['assignedTo'] ?? '');
-            if ($a !== '') { $cache = []; if (($u = alerts_event_user($lead, $cache))) $to[] = $u; }
-            else foreach (users_all() as $u) if ($u['active'] && perm_has(user_perms($u), 'leads.view')) $to[] = $u;
+            // the assignee, or with none every user who may view leads; plus the owners/managers who follow the team (one entry each)
+            if ($a !== '') $to = alerts_recipients($lead, $cache);
+            else { $viewers = []; foreach (users_all() as $u) if ($u['active'] && perm_has(user_perms($u), 'leads.view')) $viewers[] = $u; $to = alerts_recipients($lead, $cache, $viewers); }
             $line = mb_substr(trim(preg_replace('/s+/u', ' ', $text)), 0, 70);
             $body = trim(trim((string) ($lead['name'] ?? '')) . ($line !== '' ? ' — ' . $line : ''), ' —');
-            foreach ($to as $u) {
-                try { $send($u, 'new_lead', 'new_lead:' . $lead['id'], 'لید جدید از اینستاگرام', $body, '#/leads?id=' . $lead['id'], $s); }
+            foreach ($to as $r) {
+                $u = $r['user'];
+                try { $send($u, 'new_lead', 'new_lead:' . $lead['id'], alerts_team_prefix($lead, $r) . 'لید جدید از اینستاگرام', $body, '#/leads?id=' . $lead['id'], $s); }
                 catch (Throwable $e) { err_record('php', 'vardast alert: ' . $e->getMessage(), basename($e->getFile()), $e->getLine(), ''); }
             }
         } catch (Throwable $e) {

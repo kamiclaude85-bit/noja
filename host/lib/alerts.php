@@ -75,10 +75,21 @@ function alerts_prefs_default(): array {
     return ['bell' => true, 'push' => true, 'sms' => false, 'events' => array_fill_keys(array_keys(ALERT_EVENTS), true)];
 }
 
+/** Owners and managers (every right on leads, not «own leads only», may assign): the people who may follow the whole team. */
+function alerts_team_eligible(?array $u): bool {
+    if (!$u || !$u['active']) return false;
+    $p = user_perms($u);
+    return perm_has($p, '*') || (perm_has($p, 'leads.view') && perm_has($p, 'leads.assign') && !perm_has($p, 'leads.own_only'));
+}
+
 function alerts_prefs(string $userId): array {
     $all = kv_get('alert_prefs', []);
     $p = is_array($all[$userId] ?? null) ? $all[$userId] : [];
     $d = alerts_prefs_default();
+    // «اعلان‌های تیم»: every event of every expert too; on by default for an owner/manager, never for the others
+    $elig = alerts_team_eligible(user_by_id($userId));
+    $d['team'] = $elig && (!array_key_exists('team', $p) || (bool) $p['team']);
+    $d['teamAllowed'] = $elig;
     foreach (['bell', 'push', 'sms'] as $k) if (array_key_exists($k, $p)) $d[$k] = (bool) $p[$k];
     foreach (array_keys(ALERT_EVENTS) as $k) if (isset($p['events']) && is_array($p['events']) && array_key_exists($k, $p['events'])) $d['events'][$k] = (bool) $p['events'][$k];
     return $d;
@@ -90,10 +101,12 @@ function alerts_prefs_save(string $userId, $patch): array {
     $cur = alerts_prefs($userId);
     $p = is_array($patch) ? $patch : [];
     foreach (['bell', 'push', 'sms'] as $k) if (array_key_exists($k, $p)) $cur[$k] = (bool) $p[$k];
+    if (array_key_exists('team', $p) && !empty($cur['teamAllowed'])) $cur['team'] = (bool) $p['team'];
+    unset($cur['teamAllowed']);
     if (is_array($p['events'] ?? null)) foreach (array_keys(ALERT_EVENTS) as $k) if (array_key_exists($k, $p['events'])) $cur['events'][$k] = (bool) $p['events'][$k];
     $all[$userId] = $cur;
     kv_set('alert_prefs', $all);
-    return $cur;
+    return alerts_prefs($userId);
 }
 
 // ---------- the record (the bell) ----------
@@ -235,6 +248,32 @@ function alerts_event_user(array $lead, array &$cache): ?array {
     return $cache[$uid];
 }
 
+/**
+ * Who is told about an event of this lead: the assignee (or $base, when the caller knows better) and every owner/manager whose
+ * «team» choice is on. One entry for each user, whatever the reasons. [['user' => …, 'team' => bool]]; team = he hears it only
+ * as a team member (his title then names the expert).
+ */
+function alerts_recipients(array $lead, array &$cache, ?array $base = null): array {
+    $out = [];
+    foreach ($base ?? array_filter([alerts_event_user($lead, $cache)]) as $u) $out[(string) $u['id']] = ['user' => $u, 'team' => false];
+    if (!isset($cache['_team'])) {
+        $cache['_team'] = [];
+        foreach (users_all() as $u) {
+            if (!alerts_team_eligible($u) || !alerts_prefs((string) $u['id'])['team']) continue;
+            if (perm_has(user_perms($u), 'market.ads') || perm_has(user_perms($u), 'leads.view')) $cache['_team'][] = $u;
+        }
+    }
+    foreach ($cache['_team'] as $u) if (!isset($out[(string) $u['id']])) $out[(string) $u['id']] = ['user' => $u, 'team' => true];
+    return array_values($out);
+}
+/** «[parsa] » for a team member's title; nothing for the assignee himself or a lead without an expert. */
+function alerts_team_prefix(array $lead, array $rcpt): string {
+    if (empty($rcpt['team'])) return '';
+    $n = trim((string) ($lead['assignedToName'] ?? ''));
+    if ($n === '' && (string) ($lead['assignedTo'] ?? '') !== '') { $x = user_by_id((string) $lead['assignedTo']); $n = $x ? (string) $x['name'] : ''; }
+    return $n !== '' ? '[' . $n . '] ' : '';
+}
+
 /** Was any of these alerts (keys) already made for the user (dry ones count)? */
 function alerts_has(string $userId, array $keys): bool {
     $st = db()->prepare('SELECT COUNT(*) FROM radyab_alerts WHERE user_id = ? AND dedupe = ?');
@@ -264,12 +303,21 @@ function alerts_scan(array $s): int {
     $made = 0;
     foreach (leads_all() as $l) {
         if (empty($matches[$l['id']]) || in_array($l['stage'] ?? 'new', LEAD_CLOSED_STAGES, true) || !in_array($l['type'] ?? 'buyer', ['buyer', 'trade'], true)) continue;
-        $u = alerts_event_user($l, $users);
-        if (!$u) continue;
+        $rcpts = alerts_recipients($l, $users);
+        if (!$rcpts) continue;
         $m = $matches[$l['id']];
         $name = (string) ($l['name'] ?? '') !== '' ? (string) $l['name'] : 'لید';
         $max = (int) ($l['want']['priceMax'] ?? 0);
         $url = '#/leads?open=' . $l['id'];
+        // one alert for each recipient (assignee and team viewers, never twice for one person); true when any was made
+        $emitAll = function (string $kind, string $dedupe, string $title, string $body, array $onceKeys = []) use ($rcpts, $l, $url, $s): bool {
+            $any = false;
+            foreach ($rcpts as $r) {
+                if ($onceKeys && alerts_has((string) $r['user']['id'], $onceKeys)) continue;
+                if (alerts_emit($r['user'], $kind, $dedupe, alerts_team_prefix($l, $r) . $title, $body, $url, $s)) $any = true;
+            }
+            return $any;
+        };
         $good = array_flip((array) ($m['good'] ?? []));
         foreach (array_slice((array) ($m['tokens'] ?? []), 0, 60) as $t) {
             if (!is_string($t)) continue;
@@ -278,21 +326,20 @@ function alerts_scan(array $s): int {
             $p = $rec['post'];
             $label = (string) ($p['title'] ?? 'آگهی') . ' · ' . fa_price($p['price'] ?? null) . ' تومان';
             if (!empty($rec['removed'])) {
-                if ((int) $rec['removed'] > $base && $now - (int) $rec['removed'] < 2 * 86400000 && alerts_emit($u, 'sold', "sold:{$l['id']}:$t", 'آگهی فروخته شد', "$label — برای $name", $url, $s)) $made++;
+                if ((int) $rec['removed'] > $base && $now - (int) $rec['removed'] < 2 * 86400000 && $emitAll('sold', "sold:{$l['id']}:$t", 'آگهی فروخته شد', "$label — برای $name")) $made++;
                 continue;
             }
             // «a new fit» is told once per ad, as an ordinary fit or as a special offer, never as both
             // (a later price drop into the special range is a price_drop, not a second «new»)
-            if (isset($good[$t]) && (int) ($rec['firstSeenAt'] ?? 0) > $base && $now - (int) $rec['firstSeenAt'] < 2 * 86400000
-                && !alerts_has((string) $u['id'], ["ad_match:{$l['id']}:$t", "special:{$l['id']}:$t"])) {
+            if (isset($good[$t]) && (int) ($rec['firstSeenAt'] ?? 0) > $base && $now - (int) $rec['firstSeenAt'] < 2 * 86400000) {
                 $price = (int) ($p['price'] ?? 0);
                 $special = $max > 0 && $price > 0 && $price <= $max * (1 - $s['specialPct'] / 100);
                 $kind = $special ? 'special' : 'ad_match';
-                if (alerts_emit($u, $kind, "$kind:{$l['id']}:$t", $special ? 'پیشنهاد ویژه' : 'آگهی تازه جور شد', "$label — برای $name", $url, $s)) $made++;
+                if ($emitAll($kind, "$kind:{$l['id']}:$t", $special ? 'پیشنهاد ویژه' : 'آگهی تازه جور شد', "$label — برای $name", ["ad_match:{$l['id']}:$t", "special:{$l['id']}:$t"])) $made++;
             }
             [$cur, $prev, $at] = alerts_last_prices($rec);
             if ($prev > 0 && $cur > 0 && $cur < $prev && $at > $base && $now - $at < 2 * 86400000) {
-                if (alerts_emit($u, 'price_drop', "price_drop:{$l['id']}:$t:$cur", 'کاهش قیمت', "$label (قبلاً " . fa_price($prev) . ") — برای $name", $url, $s)) $made++;
+                if ($emitAll('price_drop', "price_drop:{$l['id']}:$t:$cur", 'کاهش قیمت', "$label (قبلاً " . fa_price($prev) . ") — برای $name")) $made++;
             }
         }
     }

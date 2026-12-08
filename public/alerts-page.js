@@ -116,6 +116,7 @@ async function renderAlertsSettings(body) {
     h('div', { class: 'fn-list' },
       check('زنگ در پنل', () => P.bell, (v) => { P.bell = v; }, false, 'همیشه ثبت می‌شود؛ این فقط نمایش است.'),
       check('اعلان روی گوشی', () => P.push, (v) => { P.push = v; }, !r.pushAvailable, r.quiet.enabled ? `بین ساعت ${fa(r.quiet.from)} تا ${fa(r.quiet.to)} نگه داشته می‌شود و صبح می‌رسد.` : ''),
+      P.teamAllowed ? check('اعلان‌های تیم', () => P.team, (v) => { P.team = v; }, false, 'هر رویداد لیدهای همهٔ کارشناس‌ها هم به شما می‌رسد؛ عنوانش با نام کارشناس شروع می‌شود، مثلاً «[نام] لید جدید…».') : null,
       check('پیامک (فقط موارد مهم)', () => P.sms, (v) => { P.sms = v; }, !r.smsReady || !r.hasPhone, !r.hasPhone ? 'شمارهٔ شما در «کاربران» ثبت نشده.' : (!r.smsReady ? 'پیامک هنوز تنظیم نشده.' : ALERT_KINDS_NOTE.special))));
   const events = h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'چه چیزهایی؟')),
     h('p', { class: 'muted', style: 'margin:0 0 8px' }, 'برای لیدهایی که به شما سپرده شده‌اند.'),

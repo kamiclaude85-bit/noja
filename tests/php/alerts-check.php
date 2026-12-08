@@ -18,6 +18,8 @@ perm_tables();
 $pdo->prepare('INSERT INTO radyab_users (id, username, name, phone, hash, role, active, must_change, created) VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?)')
     ->execute(['u1', 'expert1', 'کارشناس یک', '09120000001', 'x', 'sales', now_ms()]);
 $u1 = user_by_id('u1');
+// the owner follows the team by default (tests/teamalerts.test.js); here only the assignee is under test
+alerts_prefs_save('owner', ['team' => false]);
 $out['u1HasView'] = perm_has(user_perms($u1), 'leads.view');
 
 // ---------- quiet hours (22 → 8) at fixed clock times (Asia/Tehran) ----------
