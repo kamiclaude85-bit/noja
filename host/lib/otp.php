@@ -202,3 +202,47 @@ function otp_test_send(array $u): array {
     kv_set('smslogin', $s);
     return ['ok' => true, 'mobile' => otp_mask($mobile)] + ['settings' => otp_public()];
 }
+
+// ---------- SMS-first sign-in: mobile → code → session (the password tab is a separate method) ----------
+const OTP_IP_MAX_SENDS_HOUR = 20;
+
+/** The active user with this mobile (any spelling), or null. */
+function otp_user_by_mobile(string $mobile): ?array {
+    foreach (users_all() as $u) if ($u['active'] && otp_mobile((string) $u['phone']) === $mobile) return $u;
+    return null;
+}
+/** Is the SMS tab on offer? (switched on, template and key present) */
+function otp_sms_available(): bool { $s = otp_settings(); return $s['on'] && (int) $s['loginTemplate'] > 0 && otp_api_key() !== ''; }
+
+/**
+ * Asks for a code. The answer never depends on whether the number belongs to a user: every request counts against the
+ * mobile and against the address (60 s apart, 5 an hour for a mobile, 20 an hour for an address); only a real, active
+ * user with SMS login on gets a message. ['ok' => true] | ['ok' => false, 'wait' => seconds].
+ */
+function otp_sms_request(string $rawMobile, string $ip, ?int $now = null): array {
+    $now = $now ?? now_ms();
+    $mobile = otp_mobile($rawMobile);
+    $mk = 'm:' . ($mobile ?? 'bad:' . substr(hash('sha256', $rawMobile), 0, 16));
+    $ik = 'ip:' . $ip;
+    $can = otp_can_send($mk, $now);
+    if (!$can['ok']) return ['ok' => false, 'wait' => $can['wait']];
+    [$n] = otp_recent($ik, $now);
+    if ($n >= OTP_IP_MAX_SENDS_HOUR) return ['ok' => false, 'wait' => 600];
+    otp_log_send($mk, $now);
+    otp_log_send($ik, $now);
+    if ($mobile === null || !otp_sms_available()) return ['ok' => true];
+    $u = otp_user_by_mobile($mobile);
+    if (!$u) return ['ok' => true];
+    otp_send_login($u, $now); // a failure is the same silence to the caller (the code is dropped inside)
+    return ['ok' => true];
+}
+
+/** Checks mobile + code. The user, or null (one answer for every kind of failure). Wrong guesses also count against the mobile and the address. */
+function otp_sms_verify(string $rawMobile, string $code, string $ip): ?array {
+    $mobile = otp_mobile($rawMobile);
+    $name = 'sms:' . ($mobile ?? substr(hash('sha256', $rawMobile), 0, 16));
+    $u = $mobile !== null && otp_sms_available() ? otp_user_by_mobile($mobile) : null;
+    if ($u && otp_check((string) $u['id'], $code)['status'] === 'ok') { login_cleared($name); return $u; }
+    login_failed($name, $ip);
+    return null;
+}

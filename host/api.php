@@ -103,16 +103,6 @@ try {
                 json_out(401, ['error' => 'نام کاربری یا رمز درست نیست.']);
             }
             login_cleared($name);
-            // second step: a 4-digit code by SMS (lib/otp.php); the password alone is not a session then
-            if (otp_required($u)) {
-                unset($_SESSION['radyab_user'], $_SESSION['radyab_uid']);
-                $_SESSION['otp_uid'] = $u['id'];
-                $_SESSION['otp_at'] = now_ms();
-                $r = otp_send_login($u);
-                if (!$r['ok'] && $r['error'] === 'send') { unset($_SESSION['otp_uid'], $_SESSION['otp_at']); act_log('login_fail', $u['name'], 'پیامک ورود نرفت', null, null, null, ['id' => '', 'name' => '']); json_out(503, ['error' => 'ارسال پیامک ناموفق بود؛ کمی بعد دوباره امتحان کنید.']); }
-                if (!$r['ok'] && $r['error'] === 'cap') { unset($_SESSION['otp_uid'], $_SESSION['otp_at']); json_out(429, ['error' => 'سقف پیامک ورود در این ساعت پر شد؛ بعداً دوباره امتحان کنید.', 'retryAfter' => $r['wait']]); }
-                json_out(200, ['ok' => true, 'otp' => true, 'mobile' => otp_mask((string) otp_mobile((string) $u['phone'])), 'resendIn' => $r['ok'] ? intdiv(OTP_COOLDOWN_MS, 1000) : (int) $r['wait']]);
-            }
             session_regenerate_id(true);
             session_login($u);
             db()->prepare('UPDATE radyab_users SET last_login = ?, last_seen = ? WHERE id = ?')->execute([now_ms(), now_ms(), $u['id']]);
@@ -120,26 +110,24 @@ try {
             json_out(200, ['ok' => true, 'mustChange' => $u['mustChange']]);
         }
     }
-    if ($path === '/session/otp' || $path === '/session/otp/resend') {
+    // SMS-first sign-in (lib/otp.php): which methods are on, ask for a code, check it
+    if ($path === '/session/methods' && $method === 'GET') json_out(200, ['sms' => otp_sms_available()]);
+    if ($path === '/session/sms' && $method === 'POST') {
         session_start_safe();
-        if ($method !== 'POST') json_out(405, ['error' => 'روش نامعتبر']);
-        $uid = (string) ($_SESSION['otp_uid'] ?? '');
-        $u = $uid !== '' && now_ms() - (int) ($_SESSION['otp_at'] ?? 0) < OTP_PENDING_MS ? user_by_id($uid) : null;
-        if (!$u || !$u['active']) { unset($_SESSION['otp_uid'], $_SESSION['otp_at']); json_out(401, ['error' => 'نشست ورود تمام شد؛ دوباره با رمز وارد شوید.', 'restart' => true]); }
-        if ($path === '/session/otp/resend') {
-            $r = otp_send_login($u);
-            if ($r['ok']) json_out(200, ['ok' => true, 'resendIn' => intdiv(OTP_COOLDOWN_MS, 1000)]);
-            if ($r['error'] === 'send') json_out(503, ['error' => 'ارسال پیامک ناموفق بود؛ کمی بعد دوباره امتحان کنید.']);
-            json_out(429, ['error' => $r['error'] === 'cap' ? 'سقف پیامک ورود در این ساعت پر شد.' : 'کمی صبر کنید و دوباره بزنید.', 'retryAfter' => $r['wait']]);
-        }
         $b = body_json(2000);
-        $res = otp_check($uid, (string) ($b['code'] ?? ''));
-        if ($res['status'] !== 'ok') {
-            act_log('login_fail', $u['name'], 'کد پیامک: ' . $res['status'], null, null, null, ['id' => '', 'name' => '']);
-            if (in_array($res['status'], ['locked', 'expired', 'none'], true)) { unset($_SESSION['otp_uid'], $_SESSION['otp_at']); json_out(401, ['error' => $res['status'] === 'locked' ? 'سه بار کد را اشتباه زدید؛ دوباره با رمز وارد شوید.' : 'کد منقضی شد؛ دوباره با رمز وارد شوید.', 'restart' => true]); }
-            json_out(401, ['error' => 'کد درست نیست (' . $res['left'] . ' بار دیگر فرصت دارید).', 'left' => $res['left']]);
-        }
-        unset($_SESSION['otp_uid'], $_SESSION['otp_at']);
+        $r = otp_sms_request((string) ($b['mobile'] ?? ''), login_ip());
+        if (!$r['ok']) json_out(429, ['error' => 'کمی صبر کنید و دوباره امتحان کنید.', 'retryAfter' => $r['wait']]);
+        json_out(200, ['ok' => true, 'message' => 'اگر شماره ثبت شده باشد کد فرستاده می‌شود.', 'resendIn' => intdiv(OTP_COOLDOWN_MS, 1000)]);
+    }
+    if ($path === '/session/sms/verify' && $method === 'POST') {
+        session_start_safe();
+        $b = body_json(2000);
+        $ip = login_ip();
+        $key = 'sms:' . (otp_mobile((string) ($b['mobile'] ?? '')) ?? substr(hash('sha256', (string) ($b['mobile'] ?? '')), 0, 16));
+        $left = login_locked($key, $ip);
+        if ($left > 0) json_out(429, ['error' => 'چند بار کد اشتباه وارد شد. چند دقیقه بعد دوباره امتحان کنید.', 'retryAfter' => $left]);
+        $u = otp_sms_verify((string) ($b['mobile'] ?? ''), (string) ($b['code'] ?? ''), $ip);
+        if (!$u) { act_log('login_fail', 'sms', 'کد پیامک نادرست', null, null, null, ['id' => '', 'name' => '']); json_out(401, ['error' => 'کد درست نیست یا منقضی شده؛ دوباره کد بگیرید.']); }
         session_regenerate_id(true);
         session_login($u);
         db()->prepare('UPDATE radyab_users SET last_login = ?, last_seen = ? WHERE id = ?')->execute([now_ms(), now_ms(), $u['id']]);

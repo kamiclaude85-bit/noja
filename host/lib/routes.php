@@ -20,7 +20,8 @@ function route_rules(): array {
     return [
         // sign-in and machines
         [['POST', 'DELETE'], '#^/session$#', 'public', null],
-        [['POST'], '#^/session/otp(/resend)?$#', 'public', null],
+        [['GET'], '#^/session/methods$#', 'public', null],
+        [['POST'], '#^/session/sms(/verify)?$#', 'public', null],
         [['POST'], '#^/lead-intake$#', 'public', null],
         [['POST'], '#^/vardast-webhook$#', 'public', null],
         [['GET', 'POST'], '#^/vardast/settings$#', 'perm', 'settings.manage'],

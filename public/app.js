@@ -160,76 +160,96 @@ $('#logoutBtn').addEventListener('click', async () => {
   showLogin();
 });
 
-// ---------- online panel: sign in ----------
+// ---------- online panel: sign in (tab 1: SMS code, tab 2: user name + password; each is a whole way in by itself) ----------
 let LOGIN_SHOWN = false;
 function showLogin() {
   if (LOGIN_SHOWN) return;
   LOGIN_SHOWN = true;
   document.body.classList.add('signed-out');
-  const err = h('p', { class: 'form-error', role: 'alert' });
-  const btn = h('button', { class: 'btn primary lg', type: 'submit' }, 'ورود');
-  const form = h('form', { class: 'login-card', autocomplete: 'on' },
-    h('img', { src: 'icons/icon48.png', alt: '', width: 48, height: 48 }),
-    h('h1', null, 'ردیاب'),
-    h('label', { class: 'field' }, h('span', null, 'نام کاربری'), h('input', { name: 'user', autocomplete: 'username', dir: 'ltr', required: true })),
-    h('label', { class: 'field' }, h('span', null, 'رمز'), h('input', { name: 'pass', type: 'password', autocomplete: 'current-password', dir: 'ltr', required: true })),
-    err, btn);
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    err.textContent = '';
-    btn.disabled = true;
-    try {
-      const r = await api('/api/session', { method: 'POST', body: { user: form.elements.user.value.trim(), pass: form.elements.pass.value } });
-      if (r && r.otp) { showOtpStep(form, r); return; }
-      location.reload();
-    } catch (ex) {
-      err.textContent = ex.status === 403 ? 'درخواست توسط هاست مسدود شد.' : ex.status === 401 ? 'نام کاربری یا رمز درست نیست.' : ex.message;
-      btn.disabled = false;
-    }
-  });
-  document.body.append(h('div', { class: 'login-screen' }, form));
-  form.elements.user.focus();
-}
+  const card = h('div', { class: 'login-card' });
+  document.body.append(h('div', { class: 'login-screen' }, card));
+  const head = [h('img', { src: 'icons/icon48.png', alt: '', width: 48, height: 48 }), h('h1', null, 'ردیاب')];
 
-/** The second step of the sign-in: the 4-digit code sent by SMS (the limits are the server's: 3 minutes, 3 tries, resend after 60 s). */
-function showOtpStep(form, first) {
-  const err = h('p', { class: 'form-error', role: 'alert' });
-  const code = h('input', { name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 4, dir: 'ltr', required: true, 'aria-label': 'کد ۴ رقمی', style: 'text-align:center;letter-spacing:.5em;font-size:1.4em' });
-  const btn = h('button', { class: 'btn primary lg', type: 'submit' }, 'تأیید و ورود');
-  const again = h('button', { class: 'btn ghost', type: 'button' }, 'ارسال دوبارهٔ کد');
-  let left = Number(first.resendIn) || 60;
-  let timer = null;
-  const tick = () => { again.disabled = left > 0; again.textContent = left > 0 ? `ارسال دوباره (${faDigits(left)} ثانیه)` : 'ارسال دوبارهٔ کد'; if (left > 0) left--; else clearInterval(timer); };
-  const run = () => { clearInterval(timer); tick(); timer = setInterval(tick, 1000); };
-  const back = () => { clearInterval(timer); location.reload(); };
-  const otp = h('form', { class: 'login-card', autocomplete: 'off' },
-    h('img', { src: 'icons/icon48.png', alt: '', width: 48, height: 48 }),
-    h('h1', null, 'کد پیامکی'),
-    h('p', { class: 'muted' }, `کد ۴ رقمی به ${faDigits(first.mobile || '')} پیامک شد. ۳ دقیقه اعتبار دارد.`),
-    h('label', { class: 'field' }, h('span', null, 'کد'), code), err, btn, again);
-  otp.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    err.textContent = '';
-    btn.disabled = true;
-    try {
-      await api('/api/session/otp', { method: 'POST', body: { code: code.value.trim() } });
-      location.reload();
-    } catch (ex) {
-      err.textContent = ex.message;
+  const passForm = () => {
+    const err = h('p', { class: 'form-error', role: 'alert' });
+    const btn = h('button', { class: 'btn primary lg', type: 'submit' }, 'ورود');
+    const form = h('form', { autocomplete: 'on' },
+      h('label', { class: 'field' }, h('span', null, 'نام کاربری'), h('input', { name: 'user', autocomplete: 'username', dir: 'ltr', required: true })),
+      h('label', { class: 'field' }, h('span', null, 'رمز'), h('input', { name: 'pass', type: 'password', autocomplete: 'current-password', dir: 'ltr', required: true })),
+      err, btn);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.textContent = '';
+      btn.disabled = true;
+      try {
+        await api('/api/session', { method: 'POST', body: { user: form.elements.user.value.trim(), pass: form.elements.pass.value } });
+        location.reload();
+      } catch (ex) {
+        err.textContent = ex.status === 403 ? 'درخواست توسط هاست مسدود شد.' : ex.status === 401 ? 'نام کاربری یا رمز درست نیست.' : ex.message;
+        btn.disabled = false;
+      }
+    });
+    return form;
+  };
+
+  const smsForm = () => {
+    const err = h('p', { class: 'form-error', role: 'alert' });
+    const msg = h('p', { class: 'muted' });
+    const mobile = h('input', { name: 'mobile', type: 'tel', inputmode: 'tel', autocomplete: 'tel', dir: 'ltr', required: true, placeholder: '09xxxxxxxxx' });
+    const code = h('input', { name: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 4, dir: 'ltr', 'aria-label': 'کد ۴ رقمی', style: 'text-align:center;letter-spacing:.5em;font-size:1.4em' });
+    const codeRow = h('label', { class: 'field', hidden: true }, h('span', null, 'کد ۴ رقمی'), code);
+    const btn = h('button', { class: 'btn primary lg', type: 'submit' }, 'ارسال کد');
+    const again = h('button', { class: 'btn ghost', type: 'button', hidden: true }, 'ارسال دوبارهٔ کد');
+    let step = 1, left = 0, timer = null;
+    const tick = () => { again.disabled = left > 0; again.textContent = left > 0 ? `ارسال دوباره (${faDigits(left)} ثانیه)` : 'ارسال دوبارهٔ کد'; if (left > 0) left--; else clearInterval(timer); };
+    const run = () => { clearInterval(timer); tick(); timer = setInterval(tick, 1000); };
+    const ask = async () => {
+      const r = await api('/api/session/sms', { method: 'POST', body: { mobile: mobile.value.trim() } });
+      step = 2; left = Number(r.resendIn) || 60;
+      msg.textContent = r.message || 'اگر شماره ثبت شده باشد کد فرستاده می‌شود.';
+      codeRow.hidden = false; again.hidden = false; btn.textContent = 'تأیید و ورود';
+      run(); code.focus();
+    };
+    const form = h('form', { autocomplete: 'off' },
+      h('label', { class: 'field' }, h('span', null, 'شمارهٔ موبایل'), mobile), msg, codeRow, err, btn, again);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.textContent = '';
+      btn.disabled = true;
+      try {
+        if (step === 1) await ask();
+        else { await api('/api/session/sms/verify', { method: 'POST', body: { mobile: mobile.value.trim(), code: code.value.trim() } }); location.reload(); return; }
+      } catch (ex) {
+        err.textContent = ex.message;
+        if (ex.body && Number(ex.body.retryAfter) > 0 && step === 2) { left = Math.min(Number(ex.body.retryAfter), 3600); run(); }
+        if (step === 2) { code.value = ''; code.focus(); }
+      }
       btn.disabled = false;
-      if (ex.body && ex.body.restart) setTimeout(back, 2500);
-      else { code.value = ''; code.focus(); }
-    }
-  });
-  again.addEventListener('click', async () => {
-    err.textContent = '';
-    again.disabled = true;
-    try { const r = await api('/api/session/otp/resend', { method: 'POST', body: {} }); left = Number(r.resendIn) || 60; run(); code.focus(); }
-    catch (ex) { err.textContent = ex.message; const ra = ex.body && Number(ex.body.retryAfter); left = ra > 0 ? Math.min(ra, 3600) : 0; run(); if (ex.body && ex.body.restart) setTimeout(back, 2500); }
-  });
-  form.replaceWith(otp);
-  run();
-  code.focus();
+    });
+    again.addEventListener('click', async () => {
+      err.textContent = '';
+      again.disabled = true;
+      try { await ask(); } catch (ex) { err.textContent = ex.message; const ra = ex.body && Number(ex.body.retryAfter); left = ra > 0 ? Math.min(ra, 3600) : 0; run(); }
+    });
+    return form;
+  };
+
+  const draw = (sms) => {
+    if (!sms) { card.replaceChildren(...head, passForm()); card.querySelector('input').focus(); return; }
+    const body = h('div');
+    const tabs = h('div', { class: 'login-tabs', role: 'tablist', style: 'display:flex;gap:6px;margin:8px 0' });
+    const show = (which) => {
+      body.replaceChildren(which === 'sms' ? smsForm() : passForm());
+      for (const t of tabs.children) t.classList.toggle('primary', t.dataset.tab === which);
+      body.querySelector('input').focus();
+    };
+    for (const [k, label] of [['sms', 'با پیامک'], ['pass', 'نام کاربری و رمز']]) tabs.append(h('button', { class: 'btn', type: 'button', role: 'tab', 'data-tab': k, onclick: () => show(k) }, label));
+    card.replaceChildren(...head, tabs, body);
+    show('sms');
+  };
+  draw(false);
+  // the SMS tab only when the server says SMS sign-in is on
+  api('/api/session/methods').then((m) => { if (m && m.sms) draw(true); }).catch(() => {});
 }
 
 const bellBtn = $('#bellBtn');

@@ -2119,7 +2119,7 @@ async function smsLoginCard() {
     } }, icon('bell', 'sm'), 'ارسال آزمایشی به شمارهٔ من');
     const onBox = h('input', { type: 'checkbox', checked: st.on, disabled: !st.testOk && !st.on, onchange: async (e) => { const r = await call(e.target, () => api('/api/smslogin', { method: 'POST', body: { on: e.target.checked } }), e.target.checked ? 'ورود با پیامک روشن شد.' : 'ورود با پیامک خاموش شد.'); if (r) redraw(sec, r); else e.target.checked = !e.target.checked; } });
     sec.append(h('div', { class: 'card-h' }, h('h2', null, icon('shield', 'sm'), 'ورود دومرحله‌ای با پیامک'), st.on ? h('span', { class: 'stage s-bought' }, icon('check', 'sm'), 'روشن') : h('span', { class: 'stage' }, 'خاموش')),
-      h('p', { class: 'muted', style: 'margin:0 0 8px' }, 'بعد از رمز، کد ۴ رقمی با قالب sms.ir به موبایل کاربر می‌رود (۳ دقیقه، ۳ بار تلاش، ارسال دوباره بعد از ۶۰ ثانیه، ۵ پیامک در ساعت). کاربری که موبایل ندارد فقط با رمز وارد می‌شود. کلید API همان کارت پیامک بالاست.'),
+      h('p', { class: 'muted', style: 'margin:0 0 8px' }, 'این کلید فقط زبانهٔ «با پیامک» صفحهٔ ورود را روشن می‌کند: شمارهٔ موبایل ← کد ۴ رقمی sms.ir (۳ دقیقه، ۳ بار تلاش، ارسال دوباره بعد از ۶۰ ثانیه، ۵ پیامک در ساعت). زبانهٔ «نام کاربری و رمز» همیشه جداگانه کار می‌کند. کلید API همان کارت پیامک بالاست.'),
       h('div', { class: 'sms-grid' },
         h('label', { class: 'field' }, h('span', null, 'شناسهٔ قالب ورود (پارامتر CODE)'), login),
         h('label', { class: 'field' }, h('span', null, 'شناسهٔ قالب اعلان (پارامتر NAME؛ هنوز فرستاده نمی‌شود)'), alertT),
