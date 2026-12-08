@@ -98,14 +98,15 @@ function vardast_handle(string $raw, array $h, ?int $nowS = null): array {
     if (!preg_match('/^\d{9,12}$/', $ts) || abs($nowS - (int) $ts) > VARDAST_SKEW_S) { vardast_note('?', '', 'رد: زمان'); return [401, ['ok' => false, 'error' => 'timestamp']]; }
     if (!vardast_sig_ok($secret, $ts, $raw, (string) ($h['x-vardast-signature'] ?? ''))) { vardast_note('?', '', 'رد: امضا'); return [401, ['ok' => false, 'error' => 'signature']]; }
     $j = json_decode($raw, true);
-    if (!is_array($j)) return [400, ['ok' => false, 'error' => 'json']];
+    if (!is_array($j)) { vardast_note('?', '', 'رد: JSON نامعتبر · ' . strlen($raw) . ' بایت'); return [400, ['ok' => false, 'error' => 'json']]; }
     $type = (string) ($j['type'] ?? $h['x-vardast-event'] ?? '');
     $eid = (string) ($j['id'] ?? $h['x-vardast-event-id'] ?? '');
     $d = is_array($j['data'] ?? null) ? $j['data'] : [];
     $phone = (string) ($d['phone_number'] ?? '');
     if ($type === 'webhook.verification') { vardast_note($type, '', 'تأیید اتصال'); return [200, ['ok' => true]]; }
     if ($type !== 'lead.created' && $type !== 'order.created') { vardast_note($type ?: '?', '', 'نادیده'); return [200, ['ok' => true, 'ignored' => true]]; }
-    if (!preg_match('/^[A-Za-z0-9._:-]{1,100}$/', $eid)) return [400, ['ok' => false, 'error' => 'event_id']];
+    // an event without a usable id is still a lead: the id is then the hash of the body (the same delivery twice stays one event)
+    if (!preg_match('/^[A-Za-z0-9._:-]{1,100}$/', $eid)) { vardast_note($type, $phone, 'شناسهٔ رویداد نامعتبر؛ با هش بدنه ادامه یافت'); $eid = 'raw:' . sha1($raw); }
 
     vardast_table();
     vardast_purge();
@@ -115,14 +116,18 @@ function vardast_handle(string $raw, array $h, ?int $nowS = null): array {
         vardast_note($type, $phone, 'تکراری'); // the same event id came before
         return [200, ['ok' => true, 'duplicate' => true]];
     }
-    $result = 'خطا';
     try {
         $result = vardast_apply($type, $eid, $d);
     } catch (Throwable $e) {
         err_record('php', 'vardast: ' . $e->getMessage(), basename($e->getFile()), $e->getLine(), '');
+        // a failed event must not stay «seen»: its id goes, so the retry (we answer 500) is processed and the lead is not lost
+        try { db()->prepare('DELETE FROM radyab_vardast_events WHERE id = ?')->execute([$eid]); } catch (Throwable $e2) { /* the retry then reads «duplicate» */ }
+        vardast_note($type, $phone, 'خطا (دوباره امتحان می‌شود): ' . mb_substr(preg_replace('/d{6,}/', '#', $e->getMessage()), 0, 80));
+        return [500, ['ok' => false, 'error' => 'retry']];
     }
     db()->prepare('UPDATE radyab_vardast_events SET result = ? WHERE id = ?')->execute([mb_substr($result, 0, 24), $eid]);
-    vardast_note($type, $phone, $result);
+    // no phone: the names of the fields (never the values) say what Vardast really sent
+    vardast_note($type, $phone, $result === 'بدون شماره' ? $result . ' · فیلدها: ' . implode(',', array_map(function ($k) { return mb_substr((string) $k, 0, 24); }, array_slice(array_keys($d), 0, 12))) : $result);
     return [200, ['ok' => true]];
 }
 

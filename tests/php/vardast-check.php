@@ -54,4 +54,23 @@ foreach ($S['extra'] as $i => $c) {
 }
 $out['callInfo'] = $calls[0] ?? null;
 $out['leadsAfter'] = count(leads_all());
+// ---------- drops: no event id · bad JSON · a failure that must be retried ----------
+$cnt = function (string $key) { return lead_by_phone($key) !== null; };
+[$c0] = vardast_handle($S['drop'][0]['raw'], $S['drop'][0]['headers'], $S['now']);
+$out['drop'] = ['noId' => [$c0, $cnt('09121110006')]];
+[$c1] = vardast_handle($S['drop'][1]['raw'], $S['drop'][1]['headers'], $S['now']);
+$badLog = (int) $pdo->query("SELECT COUNT(*) FROM radyab_log WHERE action = 'vardast' AND detail LIKE '%JSON%'")->fetchColumn();
+$out['drop']['badJson'] = [$c1, $badLog > 0];
+$pdo->exec("CREATE TRIGGER vd_block BEFORE INSERT ON radyab_leads BEGIN SELECT RAISE(ABORT, 'disk full 09121110007'); END");
+[$c2] = vardast_handle($S['drop'][2]['raw'], $S['drop'][2]['headers'], $S['now']);
+$out['drop']['failed'] = [$c2, (int) $pdo->query("SELECT COUNT(*) FROM radyab_vardast_events WHERE id = 'evt_f1'")->fetchColumn() > 0];
+$pdo->exec('DROP TRIGGER vd_block');
+[$c3] = vardast_handle($S['drop'][2]['raw'], $S['drop'][2]['headers'], $S['now']);
+$out['drop']['retry'] = [$c3, $cnt('09121110007')];
+$nop = ['type' => 'lead.created', 'id' => 'evt_np', 'data' => ['full_name' => 'x', 'contact' => 'y']];
+$rawNp = json_encode($nop);
+$tsNp = (string) $S['now'];
+vardast_handle($rawNp, ['x-vardast-timestamp' => $tsNp, 'x-vardast-signature' => 'v1=' . hash_hmac('sha256', $tsNp . '.' . $rawNp, $S['secret'])], $S['now']);
+$out['drop']['noPhone'] = (string) $pdo->query("SELECT detail FROM radyab_log WHERE action = 'vardast' AND detail LIKE '%فیلدها%' ORDER BY id DESC LIMIT 1")->fetchColumn();
+$out['drop']['logHasPhone'] = strpos(json_encode($pdo->query("SELECT detail FROM radyab_log WHERE action = 'vardast'")->fetchAll(PDO::FETCH_COLUMN), JSON_UNESCAPED_UNICODE), '09121110007') !== false;
 echo json_encode($out, JSON_UNESCAPED_UNICODE);

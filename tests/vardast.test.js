@@ -40,6 +40,8 @@ const x1 = ev('evt_x1', 'lead.created', { full_name: 'نیما', phone_number: '
 const x2 = ev('evt_x2', 'lead.created', { full_name: 'نیما دوباره', phone_number: '+989121110004', username: 'nima_t', platform: 'IG', contact_id: 'c4' });
 const x3 = ev('evt_x3', 'lead.created', { full_name: 'پیام', phone_number: '+989121110005', username: 'payam_t', platform: 'IG', contact_id: 'c5' });
 const extra = [mk(x1), mk(x2), mk(x3)];
+// drops: no event id at all · a body that is not JSON · a processing failure that must be retried
+const drop = [mk(JSON.stringify({ type: 'lead.created', data: { full_name: 'بی‌شناسه', phone_number: '+989121110006' } })), mk('not json at all'), mk(ev('evt_f1', 'lead.created', { full_name: 'خطا', phone_number: '+989121110007' }))];
 
 const cases = [
   mk(e1),                                                          // 0 ok → lead 1
@@ -73,7 +75,7 @@ const RADYAB_DB_SQLITE = __DIR__ . '/data/radyab.sqlite';
 const RADYAB_BOT_KEY = 'rk_test';
 `);
   const scn = path.join(dir, 'scenario.json');
-  fs.writeFileSync(scn, JSON.stringify({ secret: SECRET, now: NOW, cases, extra }));
+  fs.writeFileSync(scn, JSON.stringify({ secret: SECRET, now: NOW, cases, extra, drop }));
   const raw = execFileSync(php, ['-d', 'display_errors=1', path.join(ROOT, 'tests', 'php', 'vardast-check.php'), site, scn], { encoding: 'utf8', maxBuffer: 1 << 24 });
   const start = raw.indexOf('{"');
   assert.ok(start >= 0, 'the PHP check printed no result: ' + raw.slice(0, 600));
@@ -87,6 +89,12 @@ const RADYAB_BOT_KEY = 'rk_test';
   eq(o.extra, [{ code: 200, calls: 1 }, { code: 200, calls: 0 }, { code: 200, calls: 0 }], 'new lead → one alert at once; the duplicate phone (a note) → none; a sender that throws → still 200');
   ok(o.callInfo[0] === 'new_lead' && o.callInfo[1] === 'لید جدید از اینستاگرام' && o.callInfo[2].includes('نیما') && o.callInfo[3].startsWith("#/leads?id="), 'alert: kind, title, name in the body, click opens that lead');
   eq(o.leadsAfter, 5, 'the lead of the throwing case was still made (3 + 2)');
+  eq(o.drop.noId, [200, true], 'no event id: the lead is still made');
+  eq(o.drop.badJson, [400, true], 'bad JSON: 400 and a log line');
+  eq(o.drop.failed, [500, false], 'a failing event answers 500 (retry) and its id is released');
+  eq(o.drop.retry, [200, true], 'the retry of the same event id is processed and makes the lead');
+  ok(o.drop.noPhone && o.drop.noPhone.includes('فیلدها: full_name'), 'no phone: the log names the fields, not the values');
+  eq(o.drop.logHasPhone, false, 'the failure line never carries the full phone');
   eq(o.bigBody, 413, 'over 256 KB is refused');
   eq(o.leadCount, 3, 'three leads: the duplicate phone made no fourth');
   eq(o.lead1.source, 'اینستاگرام (وردست)', 'source name');
