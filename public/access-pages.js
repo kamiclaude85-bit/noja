@@ -6,7 +6,7 @@
 const ACT_LABEL = {
   login: 'ورود', logout: 'خروج', login_fail: 'ورود ناموفق', password_change: 'تغییر رمز', password_fail: 'رمز فعلی اشتباه',
   lead_add: 'ثبت لید', lead_edit: 'ویرایش لید', lead_note: 'یادداشت لید', lead_assign: 'واگذاری لید', lead_transfer: 'انتقال لیدها', lead_delete: 'حذف لید', lead_import: 'ورود لید از اکسل', lead_export: 'خروجی لیدها',
-  user_add: 'کاربر تازه', user_edit: 'ویرایش کاربر', user_disable: 'غیرفعال‌سازی کاربر', user_enable: 'فعال‌سازی کاربر', user_reset: 'رمز موقت تازه',
+  user_add: 'کاربر تازه', user_edit: 'ویرایش کاربر', user_disable: 'غیرفعال‌سازی کاربر', user_enable: 'فعال‌سازی کاربر', user_reset: 'رمز موقت تازه', user_delete: 'حذف کاربر',
   role_add: 'نقش تازه', role_edit: 'ویرایش نقش', role_delete: 'حذف نقش',
   search_add: 'جستجوی تازه', search_edit: 'ویرایش جستجو', search_delete: 'حذف جستجو', search_delete_all: 'حذف همهٔ جستجوها', bot_control: 'کنترل ربات',
   settings_change: 'تغییر تنظیمات', backup_make: 'پشتیبان', backup_restore: 'بازگردانی پشتیبان', update: 'آپدیت', errors_clear: 'پاک کردن لاگ خطا',
@@ -28,6 +28,29 @@ function showTempPassword(user, temp) {
  * «انتقال لیدها»: the OPEN leads of one user go to another user, or are split by the weights (preview → apply).
  * Closed leads (deal / sold / lost) stay with the old owner; each moved lead gets a note and the log one entry.
  */
+/** «حذف»: everything of the user (leads, visits, finance lines) goes to the chosen active user, then the user is deleted. */
+function deleteUserDialog(u, users, after) {
+  const targets = users.filter((x) => x.active && x.id !== u.id);
+  const to = h('select', { 'aria-label': 'کاربر مقصد' }, targets.map((x) => h('option', { value: x.id }, x.name)));
+  const ok = h('button', { class: 'btn primary', type: 'button', disabled: !targets.length }, 'حذف کاربر');
+  let busy = false;
+  openDialog(`حذف «${u.name || u.username}»`, h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
+    h('label', { class: 'field' }, h('span', null, 'همهٔ لیدها، بازدیدها و ردیف‌های مالی او به این کاربر برود'), to),
+    h('p', { class: 'muted' }, `کاربر «${u.name || u.username}» برای همیشه حذف می‌شود. نام او در یادداشت‌ها و گزارش فعالیت می‌ماند. این کار برگشت‌پذیر نیست.`)), (close) => [
+    h('button', { class: 'btn', type: 'button', onclick: close }, 'بعداً'),
+    Object.assign(ok, { onclick: async () => {
+      if (busy || !to.value) return;
+      if (!window.confirm(`«${u.name || u.username}» حذف شود و همه‌چیزش به «${to.selectedOptions[0].textContent}» برود؟`)) return;
+      busy = true; ok.disabled = true;
+      try {
+        const r = await api(`/api/users/${encodeURIComponent(u.id)}/delete`, { method: 'POST', body: { to: to.value } });
+        close(); toast(`کاربر حذف شد؛ ${fa(r.total)} مورد منتقل شد (${fa(r.moved.leads)} لید، ${fa(r.moved.visits)} بازدید، ${fa(r.moved.finance)} ردیف مالی).`);
+        if (after) await after();
+      } catch (e) { toast(e.message, 'err'); ok.disabled = false; }
+      busy = false;
+    } })]);
+}
+
 function transferDialog(from, users, after) {
   const targets = users.filter((x) => x.active && x.id !== from.id);
   const to = h('select', { 'aria-label': 'کاربر مقصد' }, targets.map((x) => h('option', { value: x.id }, x.name)), h('option', { value: '' }, 'تقسیم بر اساس وزن‌ها'));
@@ -151,7 +174,8 @@ async function renderUsers(view) {
         h('button', { class: 'btn sm', type: 'button', onclick: async () => {
           if (!window.confirm(`رمز «${u.name}» عوض شود؟ رمز قبلی کار نمی‌کند.`)) return;
           try { const r = await api(`/api/users/${encodeURIComponent(u.id)}/reset`, { method: 'POST', body: {} }); showTempPassword(r.user, r.tempPassword); await load(); draw(); } catch (e) { toast(e.message, 'err'); }
-        } }, 'رمز موقت تازه'))))));
+        } }, 'رمز موقت تازه'),
+        h('button', { class: 'btn sm danger', type: 'button', onclick: () => deleteUserDialog(u, data.users, async () => { await load(); draw(); }) }, 'حذف'))))));
   const rolesTab = () => h('section', { class: 'card' },
     h('div', { class: 'card-h' }, h('h2', null, 'نقش‌ها'), h('div', { class: 'card-actions' }, h('button', { class: 'btn primary sm', type: 'button', onclick: () => roleDialog(null) }, icon('plus', 'sm'), 'نقش تازه'))),
     h('ul', { class: 'items' }, data.roles.map((r) => h('li', { class: 'item' },

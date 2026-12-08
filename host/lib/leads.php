@@ -183,7 +183,7 @@ function lead_redistribute(bool $apply): array {
 /** Name of a user for notes and the log (a removed user keeps his id). */
 function lead_user_name(string $id): string {
     $u = user_by_id($id);
-    return $u ? (string) $u['name'] : ($id === PERM_OWNER_USER ? lead_owner()['name'] : $id);
+    return $u ? (string) $u['name'] : ($id === PERM_OWNER_USER ? lead_owner()['name'] : user_deleted_name($id));
 }
 
 /**

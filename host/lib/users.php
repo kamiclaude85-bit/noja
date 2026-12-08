@@ -165,6 +165,15 @@ function users_route(string $path, string $method): void {
         json_out(200, ['user' => user_public(user_by_id($t['id'])), 'tempPassword' => $temp]);
     }
 
+    if (preg_match('#^/users/([A-Za-z0-9_-]+)/delete$#', $path, $m) && $method === 'POST') {
+        $t = user_by_id($m[1]);
+        if (!$t) json_out(404, ['error' => 'کاربر پیدا نشد.']);
+        users_guard_target($t);
+        $b = body_json(2000);
+        $me = perm_user();
+        json_out(200, user_delete($t['id'], (string) ($b['to'] ?? ''), $me ? (string) $me['id'] : ''));
+    }
+
     // ----- roles -----
     if ($path === '/roles' && $method === 'GET') json_out(200, ['roles' => roles_all()]);
     if ($path === '/roles' && $method === 'POST') {
@@ -232,4 +241,88 @@ function users_guard_role(array $role): void {
 /** Only an owner edits an owner. */
 function users_guard_target(array $t): void {
     if ($t['role'] === PERM_OWNER_ROLE && !perm_is_owner()) json_out(403, ['error' => 'مالک را فقط مالک عوض می‌کند.']);
+}
+
+// ---------- deleting a user: everything he owns goes to another active user, in one transaction ----------
+/** The name of a user who was deleted (kept when he went), or «کاربر حذف‌شده». */
+function user_deleted_name(string $id): string {
+    $m = kv_get('deleted_users');
+    return is_array($m) && !empty($m[$id]) ? (string) $m[$id] : 'کاربر حذف‌شده';
+}
+
+/**
+ * Deletes $id; his leads (open and closed), visits, finance lines and expert shares go to $toId. Notes, the activity log and the
+ * ledger keep his NAME as text, and the name is also stored in kv «deleted_users». Returns the numbers moved.
+ * Guards: not yourself, not the last active owner, the target exists, is active and is somebody else.
+ */
+function user_delete(string $id, string $toId, string $actorId = ''): array {
+    $t = user_by_id($id);
+    if (!$t) throw new CrmError('کاربر پیدا نشد.');
+    if ($actorId !== '' && $actorId === $id) throw new CrmError('خودتان را نمی‌شود حذف کرد.');
+    if ($t['role'] === PERM_OWNER_ROLE && $t['active'] && perm_last_owner($id)) throw new CrmError('آخرین مالک را نمی‌شود حذف کرد.');
+    $to = $toId !== '' ? user_by_id($toId) : null;
+    if (!$to || !$to['active'] || $to['id'] === $id) throw new CrmError('کاربر مقصد درست نیست؛ یک کاربر فعال دیگر انتخاب کنید.');
+    leads_table(); visits_table(); fin_ledger_table(); alerts_tables(); push_tables(); otp_tables();
+    $pdo = db();
+    $moved = ['leads' => 0, 'visits' => 0, 'finance' => 0];
+    $pdo->beginTransaction();
+    try {
+        $now = now_ms();
+        $st = $pdo->query('SELECT id FROM radyab_leads');
+        foreach ($st->fetchAll() as $row) {
+            $rec = lead_load((string) $row['id']);
+            if (!$rec) continue;
+            $hit = (string) ($rec['assignedTo'] ?? PERM_OWNER_USER) === $id;
+            $split = is_array($rec['expertSplit'] ?? null) ? $rec['expertSplit'] : [];
+            $sHit = false;
+            foreach ($split as $s) if ((string) ($s['userId'] ?? '') === $id) $sHit = true;
+            if (!$hit && !$sHit) continue;
+            $v = (int) $rec['version'];
+            if ($hit) { $rec['assignedTo'] = $to['id']; $rec['assignedToName'] = $to['name']; }
+            if ($sHit) {
+                $merged = [];
+                foreach ($split as $s) {
+                    $u = (string) ($s['userId'] ?? '') === $id ? $to['id'] : (string) $s['userId'];
+                    if (isset($merged[$u])) $merged[$u]['pct'] += (float) ($s['pct'] ?? 0); else $merged[$u] = ['userId' => $u, 'pct' => (float) ($s['pct'] ?? 0)];
+                }
+                $rec['expertSplit'] = array_values($merged);
+            }
+            if ($hit) lead_apply_patch($rec, ['notes' => [['id' => 'del:' . $now . ':' . substr((string) $rec['id'], -4), 'kind' => 'note', 'text' => 'منتقل شد از ' . $t['name'] . ' (کاربر حذف شد) به ' . $to['name']]]], $now);
+            if (!lead_update($rec, $v)) throw new CrmError('یک لید هم‌زمان عوض شد؛ دوباره امتحان کنید.');
+            if ($hit) $moved['leads']++;
+        }
+        foreach ($pdo->query('SELECT id, rec FROM radyab_visits')->fetchAll() as $row) {
+            $v = jdec($row['rec']);
+            if (!is_array($v) || (string) ($v['expertId'] ?? '') !== $id) continue;
+            $v['expertId'] = $to['id'];
+            $pdo->prepare('UPDATE radyab_visits SET rec = ? WHERE id = ?')->execute([jenc($v), $row['id']]);
+            $moved['visits']++;
+        }
+        foreach ($pdo->query('SELECT id, rec FROM radyab_ledger')->fetchAll() as $row) {
+            $v = jdec($row['rec']);
+            if (!is_array($v) || (string) ($v['userId'] ?? '') !== $id) continue;
+            $v['userId'] = $to['id'];
+            $pdo->prepare('UPDATE radyab_ledger SET rec = ? WHERE id = ?')->execute([jenc($v), $row['id']]);
+            $moved['finance']++;
+        }
+        // his own leftovers: alerts, phone push, codes, per-user settings
+        foreach (['radyab_alerts', 'radyab_push_subs', 'radyab_push_queue', 'radyab_otp', 'radyab_otp_sends'] as $tb) $pdo->prepare("DELETE FROM $tb WHERE user_id = ?")->execute([$id]);
+        foreach (['alert_prefs', 'lead_weights', 'expert_pct', 'user_partner'] as $k) {
+            $m = kv_get($k);
+            if (is_array($m) && array_key_exists($id, $m)) { unset($m[$id]); kv_set($k, $m); }
+        }
+        $names = kv_get('deleted_users');
+        $names = is_array($names) ? $names : [];
+        $names[$id] = $t['name'] !== '' ? $t['name'] : $t['username'];
+        kv_set('deleted_users', $names);
+        $pdo->prepare('DELETE FROM radyab_users WHERE id = ?')->execute([$id]);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $e;
+    }
+    dash_cache_drop();
+    perm_bump();
+    act_log('user_delete', $t['username'], 'به ' . $to['name'] . ' · ' . $moved['leads'] . ' لید، ' . $moved['visits'] . ' بازدید، ' . $moved['finance'] . ' ردیف مالی');
+    return ['ok' => true, 'moved' => $moved, 'total' => array_sum($moved), 'to' => $to['name']];
 }

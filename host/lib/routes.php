@@ -93,6 +93,7 @@ function route_rules(): array {
         [['GET', 'POST'], '#^/users$#', 'perm', 'users.manage'],
         [['POST'], '#^/users/([A-Za-z0-9_-]+)$#', 'perm', 'users.manage'],
         [['POST'], '#^/users/([A-Za-z0-9_-]+)/reset$#', 'perm', 'users.manage'],
+        [['POST'], '#^/users/([A-Za-z0-9_-]+)/delete$#', 'perm', 'users.manage'],
         [['GET', 'POST'], '#^/roles$#', 'perm', 'users.manage'],
         [['POST', 'DELETE'], '#^/roles/([A-Za-z0-9_-]+)$#', 'perm', 'users.manage'],
         [['GET'], '#^/activity$#', 'perm', 'activity.view'],
