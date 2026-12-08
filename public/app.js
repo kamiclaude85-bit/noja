@@ -166,9 +166,10 @@ function showLogin() {
   if (LOGIN_SHOWN) return;
   LOGIN_SHOWN = true;
   document.body.classList.add('signed-out');
-  const card = h('div', { class: 'login-card' });
-  document.body.append(h('div', { class: 'login-screen' }, card));
-  const head = [h('img', { src: 'icons/icon48.png', alt: '', width: 48, height: 48 }), h('h1', null, 'ردیاب')];
+  const card = h('div', { class: 'login-box' });
+  document.body.append(h('div', { class: 'login-screen' }, h('div', { class: 'login-card' },
+    h('div', { class: 'login-brand' }, h('img', { src: 'icons/icon48.png', alt: '', width: 44, height: 44 }), h('h1', null, 'ردیاب')), card)));
+  const head = [h('h2', null, 'ورود به پنل'), h('p', { class: 'login-sub' }, 'پنل پیگیری لید و آگهی‌های خودرو')];
 
   const passForm = () => {
     const err = h('p', { class: 'form-error', role: 'alert' });
@@ -237,13 +238,13 @@ function showLogin() {
   const draw = (sms) => {
     if (!sms) { card.replaceChildren(...head, passForm()); card.querySelector('input').focus(); return; }
     const body = h('div');
-    const tabs = h('div', { class: 'login-tabs', role: 'tablist', style: 'display:flex;gap:6px;margin:8px 0' });
+    const tabs = h('div', { class: 'login-tabs', role: 'tablist' });
     const show = (which) => {
       body.replaceChildren(which === 'sms' ? smsForm() : passForm());
-      for (const t of tabs.children) t.classList.toggle('primary', t.dataset.tab === which);
+      for (const t of tabs.children) t.classList.toggle('on', t.dataset.tab === which);
       body.querySelector('input').focus();
     };
-    for (const [k, label] of [['sms', 'با پیامک'], ['pass', 'نام کاربری و رمز']]) tabs.append(h('button', { class: 'btn', type: 'button', role: 'tab', 'data-tab': k, onclick: () => show(k) }, label));
+    for (const [k, label] of [['sms', 'با پیامک'], ['pass', 'نام کاربری و رمز']]) tabs.append(h('button', { class: 'login-tab', type: 'button', role: 'tab', 'data-tab': k, onclick: () => show(k) }, label));
     card.replaceChildren(...head, tabs, body);
     show('sms');
   };

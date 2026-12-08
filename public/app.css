@@ -553,12 +553,24 @@ td.good { color: var(--good); }
 
 /* Online panel: sign-in */
 body.signed-out .shell, body.signed-out .bottom-nav { display: none; }
-.login-screen { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; background: var(--surface); }
-.login-card { width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 16px; }
-.login-card img { align-self: center; border-radius: 12px; }
-.login-card h1 { margin: 0 0 8px; text-align: center; font-size: 24px; color: var(--primary); }
-.login-card .form-error { margin: 0; text-align: center; }
-.login-card .form-error:empty { display: none; }
+.login-screen { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px 16px; background: linear-gradient(160deg, var(--surface-2), var(--bg)); }
+.login-card { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 24px; }
+.login-brand { display: flex; align-items: center; justify-content: center; gap: 12px; }
+.login-brand img { border-radius: 12px; }
+.login-brand h1 { margin: 0; font-size: 26px; color: var(--text); }
+.login-box { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 26px 24px; box-shadow: 0 12px 36px rgba(16, 24, 40, .08); display: flex; flex-direction: column; gap: 14px; }
+.login-box h2 { margin: 0; font-size: 20px; }
+.login-sub { margin: -6px 0 0; color: var(--text-3); font-size: 14px; }
+.login-box form { display: flex; flex-direction: column; gap: 14px; }
+.login-box .field input { min-height: 50px; border-radius: 12px; }
+.login-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 5px; background: var(--surface-2); border-radius: 14px; }
+.login-tab { min-height: 42px; border: 0; border-radius: 10px; background: transparent; color: var(--text-3); font: inherit; font-weight: 600; cursor: pointer; }
+.login-tab.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 6px rgba(16, 24, 40, .12); }
+.login-box .btn.primary { background: linear-gradient(135deg, var(--primary), var(--brand-accent)); border: 0; color: #fff; border-radius: 14px; }
+.login-box .btn.primary:hover { filter: brightness(1.1); }
+.login-box .form-error { margin: 0; text-align: center; }
+.login-box .form-error:empty { display: none; }
+.login-box .muted { margin: 0; font-size: 13px; }
 .side-scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 34; }
 .main { min-width: 0; position: relative; }
 .page-title { margin: 0; font-size: 18px; }
