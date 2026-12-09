@@ -116,12 +116,24 @@ function conditionClass(text) {
 }
 
 /** Body condition from the specs AND the text (see parser.bodyCondition). */
-function bodyOf(p) { return (p._deal && p._deal.body) || P.bodyCondition(p); }
+function bodyOf(p) {
+  const man = !p.bodyManual && p._ad && p._ad.crm && p._ad.crm.bodyCondition;
+  return (p._deal && p._deal.body) || P.bodyCondition(man ? { ...p, bodyManual: man } : p);
+}
+/** The body condition set by hand: [key, label, chip class], in the order of the menu. */
+const BODY_MANUAL_LIST = [['clean', 'بی‌رنگ', 'good'], ['partial_paint', 'رنگ‌شدگی جزئی', 'warn'], ['full_paint', 'تمام‌رنگ', 'bad'],
+  ['chassis_hit', 'شاسی ضربه‌خورده', 'bad'], ['replaced_parts', 'قطعه تعویضی', 'warn']];
+/** Which of the five classes an ad falls in (by hand, else by what is read; no damage found = clean). */
+function bodyClassOf(c) {
+  if (!c.level || c.level === 'clean' || c.level === 'minor') return 'clean';
+  return { paint: 'partial_paint', paintMany: 'full_paint', twoTone: 'full_paint', full: 'full_paint', accident: 'chassis_hit', replaced: 'replaced_parts' }[c.level] || 'clean';
+}
 /** «بدنه سالم» filter: clean in the specs and nothing worse written in the text. */
 function bodyClean(p) { return bodyOf(p).level === 'clean'; }
 /** Short body chip for cards: { cls, text, title }. */
 function bodyChip(p) {
   const c = bodyOf(p);
+  if (c.manual) return { cls: c.rank <= 0 ? 'good' : c.rank >= 2 ? 'bad' : '', text: `بدنه: ${c.label} (دستی)`, title: 'وضعیت بدنه را خودتان گذاشته‌اید و روی تشخیص از متن آگهی مقدم است' };
   if (!c.level) return p.body ? { cls: '', text: `بدنه: ${p.body}`, title: p.body } : null;
   if (c.conflict) return { cls: 'bad', text: `بدنه: ${c.label} (در توضیحات)`, title: `مشخصات: ${c.spec[0]}\nتوضیحات: ${c.words.join('، ')}` };
   const text = c.level === 'clean' ? `بدنه: ${p.body || c.label}` : `بدنه: ${c.label}`;

@@ -315,6 +315,7 @@
       priceHistory: ph, priceSince: ph.length ? ph[ph.length - 1].t || null : null,
       lastSeenAt: a.lastSeenAt || a.lastReadAt || a.firstSeenAt || null, lastReadAt: a.lastReadAt || null, firstSeenAt: a.firstSeenAt || (a.post && a.post.firstSeenAt) || null,
       tracked: !!(a.crm && activeStages && activeStages.includes(a.crm.stage)),
+      bodyManual: (a.crm && a.crm.bodyCondition) || null, // set by hand: wins over the text (parser.bodyCondition)
     };
   }
   /**

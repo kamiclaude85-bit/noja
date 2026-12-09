@@ -122,6 +122,14 @@ function crm_apply(array &$rec, array $body, ?int $now = null): void {
             $c['nextCallAt'] = null;
             $log("حذف شد: $reason", 'stage');
             break;
+        case 'bodyCondition':
+            // by hand: one of five values, or '' to clear it; the bot's re-reading of the ad never touches it
+            $v = (string) ($body['value'] ?? '');
+            if ($v === '') { unset($c['bodyCondition'], $c['bodyConditionAt']); break; }
+            if (!in_array($v, ['clean', 'partial_paint', 'full_paint', 'chassis_hit', 'replaced_parts'], true)) throw new CrmError('وضعیت بدنه نامعتبر');
+            $c['bodyCondition'] = $v;
+            $c['bodyConditionAt'] = $now;
+            break;
         case 'restore':
             if ($stage !== 'rejected') break;
             $prev = $c['prevStage'] ?? null;

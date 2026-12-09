@@ -1224,3 +1224,13 @@ tr.sold { opacity: .55; }
 }
 .ld-tabs .ld-tablink { flex: none; display: inline-flex; align-items: center; min-height: 38px; padding: 0 12px; border-radius: var(--r-sm); color: var(--text-2); text-decoration: none; }
 .ld-tabs .ld-tablink:hover { background: var(--surface-2); }
+
+/* body condition set by hand (browser.js bodyTagChip) */
+.bc-wrap { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.bc-chip { border: 0; cursor: pointer; font-family: inherit; min-height: 24px; }
+.bc-chip.warn { background: var(--warn-soft); color: var(--warn); }
+.bc-chip.bc-empty { background: transparent; color: var(--text-3, var(--text-2)); border: 1px dashed var(--border, currentColor); }
+.bc-sheet { background: var(--surface-2); color: var(--text-3, var(--text-2)); }
+.bc-list { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.bc-opt { justify-content: flex-start; min-height: 44px; }
+.bc-opt[aria-pressed="true"] { outline: 2px solid currentColor; }

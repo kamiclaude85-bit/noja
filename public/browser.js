@@ -508,7 +508,7 @@ function renderRow(p, d) {
         p.mileage != null || p.mileageText ? h('span', { class: 'num' }, icon('gauge'), p.mileage != null ? `${fa(p.mileage)} کیلومتر` : p.mileageText, usageChip(p)) : null,
         p.gearbox ? h('span', null, icon('gear'), p.gearbox) : null,
         p.color ? h('span', null, icon('palette'), p.color) : null),
-      h('div', { class: 'conds' }, follow.length ? follow : [bodyCond(p), cond('موتور', p.engine), conditionClass(p.chassis) === 'bad' ? cond('شاسی', p.chassis) : null, ...optionChips(p, 3), ...valueChips(p, 3)])),
+      h('div', { class: 'conds' }, follow.length ? follow : [bodyCond(p), cond('موتور', p.engine), conditionClass(p.chassis) === 'bad' ? cond('شاسی', p.chassis) : null, ...optionChips(p, 3), ...valueChips(p, 3)], bodyTagChip(p))),
     h('div', { class: 'row-side' },
       p.price ? h('div', { class: 'price num' }, formatPrice(p.price), ' ', h('small', null, 'تومان')) : h('div', { class: 'price none' }, p.priceText || 'بدون قیمت'),
       dealBadge(p._deal),
@@ -613,6 +613,34 @@ function openDialog(title, body, actions) {
   if (first) first.focus();
   void prev;
   return close;
+}
+
+/** Set (or, the same value again, clear) the body condition of an ad by hand. */
+async function setBodyCondition(token, value) {
+  try {
+    await App.crm(token, { action: 'bodyCondition', value });
+    await App.refreshAds(true); // the prices of its model are worked out again with the new value
+  } catch (_) { /* App.crm already told the user */ }
+}
+
+/** The small chip beside an ad: its hand-set body condition (a tap opens the five, the same again clears), or a gray note to look at the photos. */
+function bodyTagChip(p) {
+  if (!can('market.ads_edit')) return null;
+  const cur = (p._ad && p._ad.crm && p._ad.crm.bodyCondition) || '';
+  const item = BODY_MANUAL_LIST.find((x) => x[0] === cur);
+  const open = (e) => {
+    e.stopPropagation();
+    const list = h('div', { class: 'bc-list' }, BODY_MANUAL_LIST.map(([key, label, cls]) => h('button', {
+      class: `btn bc-opt ${cls}`, type: 'button', 'aria-pressed': String(key === cur),
+      onclick: () => { close(); setBodyCondition(p.token, key === cur ? '' : key); },
+    }, key === cur ? icon('check', 'sm') : null, label)));
+    const close = openDialog('وضعیت بدنهٔ این آگهی', h('div', null, list, h('p', { class: 'muted' }, 'وقتی بگذاریدش، قیمت معمول مدل با آن حساب می‌شود. دوباره زدن روی همان مقدار، آن را برمی‌دارد.')), (cl) => [h('button', { class: 'btn', type: 'button', onclick: cl }, 'بستن')]);
+  };
+  const sheet = !cur && bodyOf(p).sheet;
+  return h('span', { class: 'bc-wrap' },
+    h('button', { class: `cond bc-chip${item ? ` ${item[2]}` : ' bc-empty'}`, type: 'button', title: 'وضعیت بدنه (دستی)', 'aria-label': 'وضعیت بدنه، دستی', onclick: open, onkeydown: (e) => e.stopPropagation() },
+      item ? item[1] : '+ وضعیت بدنه'),
+    sheet ? h('span', { class: 'cond bc-sheet', title: 'در متن آگهی از کارشناسی نوشته؛ وضعیت بدنه از روی آن حدس زده نمی‌شود' }, 'کارشناسی در عکس‌هاست') : null);
 }
 
 function rejectDialog(token) {

@@ -19,6 +19,7 @@ const STAGES = {
 /** Stages that mean "I am still working on this ad". */
 const ACTIVE_STAGES = ['shortlist', 'calling', 'waiting', 'talking', 'visit', 'visited'];
 const REJECT_REASONS = ['گران است', 'تصادفی / رنگ دارد', 'کارکرد زیاد', 'نمایشگاهی است', 'فروخته شد', 'دور است', 'فروشنده جواب نمی‌دهد', 'دلیل دیگر'];
+const BODY_CONDITIONS = ['clean', 'partial_paint', 'full_paint', 'chassis_hit', 'replaced_parts'];
 const CALL_RESULTS = { answered: 'جواب داد', 'no-answer': 'جواب نداد', off: 'خاموش / در دسترس نیست' };
 
 const HOUR = 60 * 60 * 1000;
@@ -105,6 +106,15 @@ function applyAction(rec, body, now = Date.now()) {
       setStage('visited');
       const note = cleanText(body.note, 2000);
       if (note) c.notes.push({ t: now, text: note, kind: 'note' });
+      break;
+    }
+    case 'bodyCondition': {
+      // by hand: one of the five values, or '' to clear it. The bot's re-reading of the ad never touches it.
+      const v = String(body.value == null ? '' : body.value);
+      if (v === '') { delete c.bodyCondition; delete c.bodyConditionAt; break; }
+      if (!BODY_CONDITIONS.includes(v)) throw new Error('وضعیت بدنه نامعتبر');
+      c.bodyCondition = v;
+      c.bodyConditionAt = now;
       break;
     }
     case 'set': {

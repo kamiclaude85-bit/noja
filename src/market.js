@@ -61,7 +61,7 @@
       const seen = a.firstSeenAt || p.firstSeenAt;
       const at = p.publishedAt && !p.publishedApprox ? p.publishedAt : seen;
       if (!at || !seen || seen - at > FRESH_DAYS * DAY || at < from || at > now) continue;
-      const c = P.bodyCondition(p);
+      const c = P.bodyCondition(a.crm && a.crm.bodyCondition ? { ...p, bodyManual: a.crm.bodyCondition } : p);
       if (c.level === 'accident') continue;
       rows.push({ p, at, price: (a.priceHistory && a.priceHistory[0] && a.priceHistory[0].price) || p.price, factor: c.factor || 1 });
     }

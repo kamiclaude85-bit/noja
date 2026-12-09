@@ -596,6 +596,23 @@ function groupStats(ads) {
   return { count: ads.length, price: avg(prices), year: avg(years), img: withImg ? safeImg(withImg.post.images[0]) : null };
 }
 
+/** Median asking price of the ads of one model by body condition (by hand, else read from the text; no damage found = clean). */
+function bodyClassRows(ads) {
+  const by = new Map();
+  for (const a of ads) {
+    const p = a.post;
+    if (!p || !(p.price > 0) || a.removed) continue;
+    const life = typeof lifeOfAd === 'function' ? lifeOfAd(a) : null;
+    if (life && life.status !== 'active') continue; // old ads do not count in today's prices
+    const c = P.bodyCondition(a.crm && a.crm.bodyCondition ? { ...p, bodyManual: a.crm.bodyCondition } : p);
+    const k = bodyClassOf(c);
+    if (!by.has(k)) by.set(k, []);
+    by.get(k).push(p.price);
+  }
+  const mid = (xs) => { const v = xs.slice().sort((x, y) => x - y); const n = v.length; return n % 2 ? v[(n - 1) / 2] : (v[n / 2 - 1] + v[n / 2]) / 2; };
+  return BODY_MANUAL_LIST.filter(([k]) => by.has(k)).map(([k, label]) => ({ key: k, label, n: by.get(k).length, median: mid(by.get(k)) }));
+}
+
 /** The row of model cards (and the trim chips of the chosen model). `go(model, trim)` navigates. */
 function modelStrip(ads, modelKey, trimKey, go) {
   const groups = modelGroups(ads);
@@ -625,6 +642,10 @@ function modelStrip(ads, modelKey, trimKey, go) {
         trims.map((t) => h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': String(t.key === trimKey), onclick: () => go(modelKey, t.key) },
           t.label, h('small', null, fa(t.ads.length))))] : null,
       h('a', { class: 'chip-btn', href: `#/prices?model=${encodeURIComponent(modelKey)}` }, icon('trend', 'sm'), `قیمت‌یاب ${sel.label}`)));
+    const rows = bodyClassRows(trimKey && sel.trims.get(trimKey) ? sel.trims.get(trimKey).ads : sel.ads);
+    if (rows.length) out.push(h('div', { class: 'quick bc-stats', title: 'قیمت میانهٔ آگهی‌های این مدل، جدا برای هر وضعیت بدنه (مقدار دستی بر متن آگهی مقدم است)' },
+      h('span', { class: 'muted' }, 'قیمت میانه به تفکیک بدنه:'),
+      rows.map((r) => h('span', { class: 'cond' }, `${r.label}: `, h('b', { class: 'num' }, formatPrice(Math.round(r.median))), h('small', { class: 'num' }, ` · ${fa(r.n)} آگهی`)))));
   }
   return out;
 }

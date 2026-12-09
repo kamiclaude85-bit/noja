@@ -294,6 +294,15 @@
     full: { rank: 5, label: 'تمام‌رنگ', factor: 0.76 },
     accident: { rank: 6, label: 'تصادفی / ضربهٔ شاسی', factor: 0.85 },
   };
+  // The body condition set by hand for one ad (crm.bodyCondition). It wins over anything read from the text.
+  // key → [label, level of BODY_LEVELS it counts as]
+  const BODY_MANUAL = {
+    clean: ['بی‌رنگ', 'clean'],
+    partial_paint: ['رنگ‌شدگی جزئی', 'paint'],
+    full_paint: ['تمام‌رنگ', 'full'],
+    chassis_hit: ['شاسی ضربه‌خورده', 'accident'],
+    replaced_parts: ['قطعه تعویضی', 'replaced'],
+  };
   const NUM_WORDS = { یک: 1, یه: 1, دو: 2, سه: 3, چهار: 4, چار: 4, پنج: 5, شش: 6, چند: 3, نیم: 1 };
   const PART = '(?:گلگیر|گل گیر|درب|کاپوت|سقف|صندوق|درب صندوق|ستون|رکاب|درب موتور|درب عقب|درب جلو|پشت آمپر)(?:\\s*(?:ها|های))?(?:\\s*(?:جلو|عقب|راننده|شاگرد|چپ|راست|سمت راننده|سمت شاگرد))?';
   // [regex, level]. Text is normalizeText()-ed (Latin digits, ZWNJ → space).
@@ -407,6 +416,11 @@
    * `conflict`: the specs say better than the text does.
    */
   function bodyCondition(post) {
+    const man = post.bodyManual && BODY_MANUAL[post.bodyManual];
+    if (man) {
+      const ML = BODY_LEVELS[man[1]];
+      return { level: man[1], label: man[0], factor: ML.factor, rank: ML.rank, spec: [], words: [], conflict: false, sheet: false, manual: post.bodyManual };
+    }
     const spec = levelOfSpec(post.body, post.chassis);
     const words = bodyWordsIn(`${post.title || ''}\n${post.description || ''}`);
     let worst = null;
@@ -1117,6 +1131,7 @@
     optionFeatures,
     valueBoost,
     bodyCondition,
+    BODY_MANUAL,
     fullImage,
     bodyWordsIn,
     BODY_LEVELS,
