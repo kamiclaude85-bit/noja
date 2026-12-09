@@ -187,3 +187,25 @@ test('deleting one search while it runs waits for it, keeps every ad, and rememb
   assert.ok(store.loadRun('run_a'), 'its run history stays: the choice was «no»');
   assert.equal(Object.keys(store.db.ads).length, adsBefore, 'the number of ads did not change');
 });
+
+test('a run that finishes while its sync is on the way is sent again (its «تمام شد» reaches the online list)', async () => {
+  const { dir, store, a } = setup();
+  const run = { id: 'run_fin', createdAt: Date.now(), criteria: a, status: 'reading', items: [], posts: {}, errors: {}, stats: {} };
+  store.saveRun(run, true);
+  const scanner = { runs: [], get busy() { return false; }, get current() { return null; }, runById: () => null, free: () => true, control: () => true };
+  const sentRuns = [];
+  const fetch = async (url, o) => {
+    for (const r of JSON.parse(o.body).runs || []) sentRuns.push(r.id + ':' + r.status);
+    if (sentRuns.length === 1 || sentRuns.length === 2) { run.status = 'done'; run.finishedAt = Date.now(); store.saveRun(run, true); } // finishes during the request
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+  const cloud = new Cloud({ store, scanner, dataDir: dir });
+  cloud.fetch = fetch;
+  cloud.cfg = { url: 'http://x/', key: 'k' };
+  store.changes.runs = new Set(['run_fin']);
+  await cloud.sync();
+  await cloud.sync();
+  assert.ok(sentRuns.includes('run_fin:reading'));
+  assert.ok(sentRuns.includes('run_fin:done'), 'the finished state was sent: ' + sentRuns.join(','));
+  assert.equal(store.changes.runs.has('run_fin'), false, 'and then forgotten');
+});

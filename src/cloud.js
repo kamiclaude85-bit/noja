@@ -99,6 +99,11 @@ function requestJson(method, url, { headers = {}, body = null, timeout = 60000 }
   });
 }
 
+/** What of a run shows in the online list: when it changes after being sent, it must be sent again. */
+function runSig(run) {
+  return [run.status, run.finishedAt || 0, Object.keys(run.posts || {}).length, (run.items || []).length, (run.stats && run.stats.newAds) || 0].join('|');
+}
+
 class Cloud {
   // ---------- «پیگیری لید»: the leads live on the host only ----------
   /**
@@ -278,12 +283,13 @@ class Cloud {
       ads.push(a);
     }
     const runs = [];
+    const runSigs = {};
     // 5 at a time; a run whose file is gone (only the newest 30 are kept) is dropped from the
     // list — left in, a few of them held the first places and no run went up (Nov 2026)
     for (const id of Array.from(ch.runs)) {
       if (runs.length >= 5) break;
       const run = this.scanner.runById(id) || s.loadRun(id);
-      if (run) runs.push(this.slimRun(run));
+      if (run) { runs.push(this.slimRun(run)); runSigs[id] = runSig(run); }
       else ch.runs.delete(id);
     }
     // ads seen in a list (not opened): only their time goes up, as a small {token: time} list
@@ -312,7 +318,7 @@ class Cloud {
         // errors of this bot, already cleaned (src/errlog.js): the online panel's error log
         errors: this.errq && this.errq.peek(20).length ? this.errq.peek(20) : undefined,
       },
-      sent: { tokens, seenTokens, runs: runs.map((r) => r.id), searches: ch.searches, events: this.events.length, errors: this.errq ? this.errq.peek(20).length : 0, gone: hasGone ? gone : null },
+      sent: { tokens, seenTokens, runs: runs.map((r) => r.id), runSigs, searches: ch.searches, events: this.events.length, errors: this.errq ? this.errq.peek(20).length : 0, gone: hasGone ? gone : null },
     };
   }
 
@@ -439,7 +445,13 @@ class Cloud {
       const ch = this.store.changes;
       for (const t of sent.tokens) { ch.ads.delete(t); ch.crm.delete(t); ch.seen.delete(t); }
       for (const t of sent.seenTokens || []) ch.seen.delete(t);
-      for (const id of sent.runs) if (!this.scanner.runById(id)) ch.runs.delete(id);
+      // A run that changed while the request was on its way (it finished: «تمام شد») stays in the list, so its last state is sent next time.
+      for (const id of sent.runs) {
+        if (this.scanner.runById(id)) continue;
+        const now = sent.runSigs && sent.runSigs[id] ? this.store.loadRun(id) : null;
+        if (now && runSig(now) !== sent.runSigs[id]) continue;
+        ch.runs.delete(id);
+      }
       if (sent.searches) ch.searches = false;
       if (sent.gone && body.gone) this.store.clearGone(sent.gone); // an older panel does not answer: keep them for later
       this.events.splice(0, sent.events);
