@@ -29,7 +29,7 @@ const SPEEDS = {
   fast: { read: [3500, 8000], gap: [800, 2500], breakEvery: [25, 40], breakLen: [30000, 90000] },
   test: { read: [60, 120], gap: [20, 50], breakEvery: [8, 12], breakLen: [300, 600] }, // automated tests only
 };
-const DEFAULT_DAILY_LIMIT = 2000;
+const DEFAULT_DAILY_LIMIT = 5000;
 /** The morning price check looks at the newest this-many ads of each search, no further. */
 const DAILY_CHECK_ADS = 50;
 /** Divar lists newest ads first: after this many already-known ads in a row, the rest is old. */

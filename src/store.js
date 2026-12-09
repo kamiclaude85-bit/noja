@@ -22,8 +22,8 @@ const CAPS_KEY = '__caps';
 // How long an ad stays «فعال» / «قدیمی» (days not seen), set in «تنظیمات ← ربات»; see deals.js lifeOf
 const LIFE_KEY = '__life';
 const CAP_SITES = ['divar', 'bama', 'hamrah', 'k45'];
-const DEFAULT_CAP = 2000;
-const cleanCap = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 1 ? Math.min(n, 2000) : DEFAULT_CAP; };
+const DEFAULT_CAP = 5000;
+const cleanCap = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 1 ? Math.min(n, 5000) : DEFAULT_CAP; };
 const MAX_BACKUPS = 30;
 /** Backup files: radyab-YYYY-MM-DD(-n).json.gz; older ones from before the rename are noja-…. */
 const BACKUP_NAME_RE = /^(radyab|noja)-\d{4}-\d{2}-\d{2}(-wipe)?(-\d+)?\.json\.gz$/;

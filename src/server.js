@@ -69,7 +69,7 @@ function cleanCriteria(b) {
     maxAgeDays: b.maxAgeDays === undefined || b.maxAgeDays === null || b.maxAgeDays === '' ? 10 : Math.min(Math.max(Number(b.maxAgeDays) || 0, 0), 3650),
     strictYear: !!b.strictYear,
     speed: ['slow', 'normal', 'fast', 'test'].includes(b.speed) ? b.speed : 'normal',
-    dailyLimit: Math.min(Math.max(num(b.dailyLimit) || DEFAULT_DAILY_LIMIT, 1), 2000),
+    dailyLimit: Math.min(Math.max(num(b.dailyLimit) || DEFAULT_DAILY_LIMIT, 1), 5000),
     // Signing in to the site is not needed to read ads (only phone numbers need it, and they are
     // never read). Searches saved with «true» before this change are not held up either.
     requireLogin: false,
@@ -182,7 +182,7 @@ function createServer({ scanner, store, context, notifier, cloud, story = null, 
         if (cloud) cloud.syncSoon();
         return send(res, 200, { ok: true, life });
       }
-      // Daily cap of each site: { divar: 2000, bama: 2000, hamrah: 2000, k45: 2000 }.
+      // Daily cap of each site: { divar: 5000, bama: 5000, hamrah: 5000, k45: 5000 }.
       if (p === '/api/caps' && req.method === 'POST') {
         const caps = store.setCaps(await readBody(req));
         if (cloud) { cloud.syncSoon(); cloud.startPending(); }

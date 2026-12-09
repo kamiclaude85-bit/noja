@@ -1722,7 +1722,7 @@ async function drawCloud(box) {
 
 // ---------- daily cap of each site ----------
 const CAP_SITES = ['divar', 'bama', 'hamrah', 'k45'];
-const capsOf = () => ({ divar: 2000, bama: 2000, hamrah: 2000, k45: 2000, ...(App.caps || {}) });
+const capsOf = () => ({ divar: 5000, bama: 5000, hamrah: 5000, k45: 5000, ...(App.caps || {}) });
 
 /** «تنظیمات»: how many ad pages a day the bot may open on each site, and today's count. */
 /** «تنظیمات ← ربات»: after how many days unseen an ad is «قدیمی», and then «بایگانی». */
@@ -1757,7 +1757,7 @@ function capsCard() {
   const by = App.state.todayBy || {};
   const inputs = {};
   const rows = CAP_SITES.map((id) => {
-    inputs[id] = h('input', { type: 'number', min: 10, max: 2000, step: 10, value: caps[id], inputmode: 'numeric', class: 'num', 'aria-label': `سقف روزانهٔ ${SITE_FA[id]}` });
+    inputs[id] = h('input', { type: 'number', min: 10, max: 5000, step: 10, value: caps[id], inputmode: 'numeric', class: 'num', 'aria-label': `سقف روزانهٔ ${SITE_FA[id]}` });
     const used = by[id] || 0;
     return h('label', { class: 'cap-row' },
       h('span', { class: `src-tag ${id}` }, SITE_FA[id]),
@@ -1773,7 +1773,7 @@ function capsCard() {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     saveBtn.disabled = true;
-    const body = Object.fromEntries(CAP_SITES.map((id) => [id, Number(inputs[id].value) || 2000]));
+    const body = Object.fromEntries(CAP_SITES.map((id) => [id, Number(inputs[id].value) || 5000]));
     try {
       const r = await api('/api/caps', { method: 'POST', body });
       App.caps = r.caps;

@@ -64,7 +64,7 @@ function dashBotCard() {
   return h('section', { class: 'card dash-card', 'data-card': 'bot' }, h('div', { class: 'card-h' }, h('h2', null, 'سلامت ربات')),
     h('div', { class: 'kpis' },
       dashKpi('ربات', on ? 1 : 0, on ? 'روشن' : 'خاموش یا بی‌ارتباط', '#/runs', on ? '' : 'red'),
-      dashKpi('امروز', Number(s.today || 0), `از سقف ${fa(Number(s.dailyLimit || 2000))}`, '#/runs'),
+      dashKpi('امروز', Number(s.today || 0), `از سقف ${fa(Number(s.dailyLimit || 5000))}`, '#/runs'),
       dashKpi('در نوبت', (s.queue || []).length, v ? `نسخهٔ ${v.replace(/^0\.2\.0-/, '')}` : 'جستجو', '#/runs')));
 }
 
