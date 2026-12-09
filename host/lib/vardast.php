@@ -72,10 +72,17 @@ function vardast_note(string $type, string $phone, string $result): void {
     act_log('vardast', mb_substr($type, 0, 30), $result . ' · ' . vardast_mask($phone), null, null, null, ['id' => '', 'name' => 'وردست']);
 }
 
-function vardast_text(array $d, bool $order): string {
+function vardast_text(array $d, bool $order, bool $again = true): string {
     $u = trim((string) ($d['username'] ?? ''));
-    $t = $order ? 'سفارش از وردست' : 'از وردست دوباره آمد';
+    $t = $order ? 'سفارش از وردست' : ($again ? 'از وردست دوباره آمد' : 'لید از وردست');
     if ($u !== '') $t .= ' · اینستاگرام: @' . ltrim($u, '@');
+    // what the customer wrote (the car wanted, a message, form answers): every field we do not already use, as «name: value»
+    $known = ['full_name', 'phone_number', 'username', 'platform', 'contact_id', 'created_at', 'address', 'items', 'id', 'channel_id'];
+    foreach ($d as $k => $v) {
+        if (!is_string($k) || in_array($k, $known, true) || $v === null || $v === '' || $v === [] || $v === false) continue;
+        $s = is_scalar($v) ? trim((string) $v) : json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($s !== '') $t .= "\n" . mb_substr($k, 0, 40) . ': ' . mb_substr($s, 0, 600);
+    }
     if ($order) {
         $addr = trim((string) ($d['address'] ?? ''));
         if ($addr !== '') $t .= "\nآدرس: " . $addr;
@@ -144,7 +151,7 @@ function vardast_apply(string $type, string $eid, array $d): string {
     $order = $type === 'order.created';
     $key = lead_phone_key($d['phone_number'] ?? '');
     if ($key === '') return 'بدون شماره';
-    $text = vardast_text($d, $order);
+    $text = vardast_text($d, $order, lead_by_phone($key) !== null);
     $noteId = 'vd:' . substr(sha1($eid), 0, 20);
     if (($found = lead_by_phone($key))) {
         $user = ltrim(trim((string) ($d['username'] ?? '')), '@');

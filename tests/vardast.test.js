@@ -28,9 +28,9 @@ const sig = (ts, raw, secret = SECRET) => 'v1=' + crypto.createHmac('sha256', se
 const ev = (id, type, data) => JSON.stringify({ id, type, api_version: '2025-01', created_at: NOW, channel_id: 'ch_1', data });
 const mk = (raw, o = {}) => { const ts = o.ts ?? NOW; return { raw, headers: { 'x-vardast-timestamp': String(ts), 'x-vardast-signature': o.sig ?? sig(ts, raw) } }; };
 
-const e1 = ev('evt_1', 'lead.created', { full_name: 'علی آزمایشی', phone_number: '+989121110001', username: 'ali_test', platform: 'IG', contact_id: 'c1' });
+const e1 = ev('evt_1', 'lead.created', { full_name: 'علی آزمایشی', phone_number: '+989121110001', username: 'ali_test', platform: 'IG', contact_id: 'c1', message: 'مزدا ۳ می‌خوام' });
 const e2 = ev('evt_2', 'lead.created', { full_name: 'رضا', phone_number: '+989121110002', username: 'reza_t', platform: 'IG', contact_id: 'c2' });
-const e3 = ev('evt_3', 'lead.created', { full_name: 'علی دوباره', phone_number: '+989121110001', username: 'ali_test', platform: 'IG', contact_id: 'c1' });
+const e3 = ev('evt_3', 'lead.created', { full_name: 'علی دوباره', phone_number: '+989121110001', username: 'ali_test', platform: 'IG', contact_id: 'c1', message: 'مزدا ۳ می‌خوام' });
 const e4 = ev('evt_4', 'order.created', { full_name: 'سارا', phone_number: '+989121110003', username: 'sara_t', platform: 'IG', address: 'تهران، خیابان آزمایش ۱۲', items: [{ title: 'کاور', qty: 2 }] });
 const e5 = ev('evt_5', 'webhook.verification', {});
 const e6 = ev('evt_6', 'something.else', {});
@@ -102,6 +102,7 @@ const RADYAB_BOT_KEY = 'rk_test';
   eq(o.lead1.instagram, 'ali_test', 'instagram username');
   ok(o.lead1.notes.some((t) => t.includes('از وردست دوباره آمد')), 'the second lead.created of the same phone became a note');
   eq(o.lead1.name, 'علی آزمایشی', 'the existing lead was not renamed');
+  ok(o.lead1.notes.some((t) => t.includes('مزدا ۳ می‌خوام')), 'what the customer wrote (any extra field) is kept in the lead text');
   ok(o.lead2 && o.lead2.name === 'رضا', 'rotation: the lead of the second signature value exists');
   ok(o.lead3 && o.lead3.notes.some((t) => t.includes('تهران، خیابان آزمایش ۱۲') && t.includes('کاور')), 'order for an unknown phone made a lead with address and items');
   ok(o.lead1.assignedTo !== '', 'assigned (owner when no rule)');
