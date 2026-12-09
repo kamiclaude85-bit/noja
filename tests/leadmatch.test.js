@@ -193,7 +193,7 @@ test('working hours, health and reports', () => {
   assert.equal(dm.noModel, 1);
 });
 
-test('price band and the «under 2B ⇒ no auto-search» rule', () => {
+test('price band and the «under 1.3B ⇒ no auto-search» rule', () => {
   const M2 = require('../src/leadmatch');
   const B = require('../src/leadbot');
   assert.deepEqual(M2.priceBand({ priceMax: 3e9 }), { lo: 3e9 - 60e6, hi: 3e9 + 60e6, tol: 60e6 });
@@ -203,7 +203,7 @@ test('price band and the «under 2B ⇒ no auto-search» rule', () => {
   assert.equal(b.lo, 2e9 - 60e6);
   assert.equal(b.hi, 3e9 + 60e6);
   const lead = (id, max, extra = {}) => ({ id, type: 'buyer', want: { priceMax: max, models: [{ label: 'پژو ۲۰۶', keys: ['x'] }] }, ...extra });
-  assert.equal(B.autoSearchesFor([lead('a', 1.9e9), lead('b', 5e8)]).length, 0);
+  assert.equal(B.autoSearchesFor([lead('a', 1.29e9), lead('b', 5e8)]).length, 0);
   const s = B.autoSearchesFor([lead('a', 3e9), lead('b', 3e9), lead('c', 1e9)]);
   assert.equal(s.length, 1); // same model and band: one search
 });

@@ -11,7 +11,7 @@ const CRM = require('./crm');
 const M = require('./leadmatch');
 const B = require('./budget');
 
-const MIN_BUDGET = 2e9;          // no auto-search for a budget under 2 billion toman
+const MIN_BUDGET = 1.3e9;        // no auto-search for a budget under 1.3 billion toman (was 2 billion until Dec 2026)
 const AUTO_PER_DAY = 10;         // lead auto-searches a day
 const SAME_SEARCH_MS = 12 * 3600000;
 const AUTO_SITES = ['divar', 'bama', 'hamrah'];
@@ -21,7 +21,7 @@ const leadRank = (l) => (l.want && l.want.cash ? 0 : l.type === 'trade' ? 1 : 2)
 
 /**
  * The searches an open lead with no ad (or a budget too short) needs: one per wanted model, or one by
- * budget when it has no model. Never for a top budget under 2B. Returns [{ id, label, yearMin, yearMax, lo, hi }].
+ * budget when it has no model. Never for a top budget under 1.3B. Returns [{ id, label, yearMin, yearMax, lo, hi }].
  */
 function autoSearchesFor(leads) {
   const out = [];

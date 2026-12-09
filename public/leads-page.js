@@ -770,8 +770,10 @@ function ldUnder2b() {
   for (const l of LD.data.leads) {
     const w = l.want || {};
     if (!L.isOpen(l) || !['buyer', 'trade'].includes(l.type) || !(Number(w.priceMax) > 0 && Number(w.priceMax) < 2e9)) continue;
-    for (const m of (w.models || []).filter((x) => x && x.label)) {
-      const b = brandOf(m.label);
+    // a lead with a budget but no model is listed too (under «بدون مدل مشخص»), not dropped
+    const ms = (w.models || []).filter((x) => x && x.label);
+    for (const m of ms.length ? ms : [{ label: 'بدون مدل مشخص', keys: [], none: true }]) {
+      const b = m.none ? 'بدون مدل مشخص' : brandOf(m.label);
       if (!groups.has(b)) groups.set(b, new Map());
       const g = groups.get(b);
       if (!g.has(m.label)) g.set(m.label, { keys: new Set(), leads: 0 });
@@ -786,7 +788,7 @@ function ldUnder2b() {
     const k = P.modelOf(p).key;
     active.set(k, (active.get(k) || 0) + 1);
   }
-  if (!groups.size) return h('div', { class: 'empty' }, 'لید بازی با بودجهٔ زیر ۲ میلیارد و مدل مشخص نیست.');
+  if (!groups.size) return h('div', { class: 'empty' }, 'لید بازی با بودجهٔ زیر ۲ میلیارد نیست.');
   return h('div', null, [...groups].sort((a, b) => a[0].localeCompare(b[0], 'fa')).map(([brand, models]) => h('section', { class: 'card' },
     h('h2', { class: 'card-h' }, brand),
     [...models].map(([label, e]) => h('div', { class: 'ld-mrow' }, h('span', null, label),

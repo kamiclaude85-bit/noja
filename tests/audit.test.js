@@ -389,8 +389,9 @@ async function main() {
       const { autoSearchesFor, queueAutoSearches } = require(path.join(ROOT, 'src', 'leadbot.js'));
       const M = require(path.join(ROOT, 'src', 'leadmatch.js'));
       const lead = (n, w) => ({ id: 'L' + n, stage: 'active', type: 'buyer', want: { models: [{ label: 'پژو ۲۰۶' }], yearMin: 1395, ...w } });
-      eq('بودجهٔ دقیقاً ۲ میلیارد جستجوی خودکار دارد', 1, autoSearchesFor([lead(1, { priceMax: 2e9 })]).length, 'src/leadbot.js:MIN_BUDGET');
-      eq('بودجهٔ ۲ میلیارد−۱ ندارد', 0, autoSearchesFor([lead(1, { priceMax: 2e9 - 1 })]).length, 'src/leadbot.js:MIN_BUDGET');
+      eq('بودجهٔ دقیقاً ۱٫۳ میلیارد جستجوی خودکار دارد', 1, autoSearchesFor([lead(1, { priceMax: 1.3e9 })]).length, 'src/leadbot.js:MIN_BUDGET');
+      eq('بودجهٔ ۱ میلیارد و ۸۰۰ جستجوی خودکار دارد', 1, autoSearchesFor([lead(1, { priceMax: 1.8e9 })]).length, 'src/leadbot.js:MIN_BUDGET');
+      eq('بودجهٔ ۱٫۳ میلیارد−۱ ندارد', 0, autoSearchesFor([lead(1, { priceMax: 1.3e9 - 1 })]).length, 'src/leadbot.js:MIN_BUDGET');
       eq('دو لید با یک مدل/سال/بازه یک جستجو', 1, autoSearchesFor([lead(1, { priceMax: 3e9 }), lead(2, { priceMax: 3e9 })]).length, 'src/leadbot.js:autoSearchesFor');
       const fakeCloud = () => { const c = { enabled: true, st: {}, pending: [], scanner: { runs: [] }, q: [], enqueue(l) { this.q.push(...l); }, saveState(o) { Object.assign(this.st, o); } }; return c; };
       try {

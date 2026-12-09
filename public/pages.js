@@ -34,7 +34,7 @@ async function rerunSearch(criteria) {
 function dailyCheckCard(ads) {
   const dc = App.dailyCheck;
   if (!dc) return null;
-  const a = { on: false, hour: 9, ...(dc.auto || {}) };
+  const a = { on: false, hour: 6, ...(dc.auto || {}) };
   const last = (dc.criteria && dc.criteria.dailyCheck) || {};
   const today = last.day === new Date().toLocaleDateString('en-CA');
   // searches of the check still waiting or running

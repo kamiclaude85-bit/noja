@@ -469,7 +469,7 @@ class Store {
   ensureDailyCheck() {
     const { DAILY_KEY } = require('./daily');
     if (this.db.searches[DAILY_KEY]) return;
-    this.db.searches[DAILY_KEY] = { tokens: [], createdAt: Date.now(), auto: { on: false, hour: 9, full: false }, criteria: { hidden: true, dailyCheck: {} } };
+    this.db.searches[DAILY_KEY] = { tokens: [], createdAt: Date.now(), auto: { on: true, hour: require('./daily').DEFAULT_HOUR, full: false }, criteria: { hidden: true, dailyCheck: {} } };
     this.changes.searches = true;
     this.scheduleFlush();
   }
