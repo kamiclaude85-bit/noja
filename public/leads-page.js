@@ -758,7 +758,7 @@ async function ldMakeSearch(l, model) {
 }
 
 // ---------- under 2B ----------
-/** Open leads with a top budget under 2 billion toman, grouped brand → model: leads and active ads of each model. */
+/** Leads (open, and closed ones counted apart) with a top budget under 2 billion toman, grouped brand → model: leads and active ads of each model. */
 function ldUnder2b() {
   const now = Date.now();
   const brandOf = (label) => {
@@ -769,17 +769,17 @@ function ldUnder2b() {
   const groups = new Map(); // brand → model label → { keys, leads }
   for (const l of LD.data.leads) {
     const w = l.want || {};
-    if (!L.isOpen(l) || !['buyer', 'trade'].includes(l.type) || !(Number(w.priceMax) > 0 && Number(w.priceMax) < 2e9)) continue;
+    if (l.deleted || !['buyer', 'trade'].includes(l.type) || !(Number(w.priceMax) > 0 && Number(w.priceMax) < 2e9)) continue;
     // a lead with a budget but no model is listed too (under «بدون مدل مشخص»), not dropped
     const ms = (w.models || []).filter((x) => x && x.label);
     for (const m of ms.length ? ms : [{ label: 'بدون مدل مشخص', keys: [], none: true }]) {
       const b = m.none ? 'بدون مدل مشخص' : brandOf(m.label);
       if (!groups.has(b)) groups.set(b, new Map());
       const g = groups.get(b);
-      if (!g.has(m.label)) g.set(m.label, { keys: new Set(), leads: 0 });
+      if (!g.has(m.label)) g.set(m.label, { keys: new Set(), leads: 0, closed: 0 });
       const e = g.get(m.label);
       (m.keys || []).forEach((k) => e.keys.add(k));
-      e.leads++;
+      if (L.isOpen(l)) e.leads++; else e.closed++;
     }
   }
   const active = new Map(); // model key → active ads
@@ -788,11 +788,11 @@ function ldUnder2b() {
     const k = P.modelOf(p).key;
     active.set(k, (active.get(k) || 0) + 1);
   }
-  if (!groups.size) return h('div', { class: 'empty' }, 'لید بازی با بودجهٔ زیر ۲ میلیارد نیست.');
+  if (!groups.size) return h('div', { class: 'empty' }, 'لیدی با بودجهٔ زیر ۲ میلیارد نیست.');
   return h('div', null, [...groups].sort((a, b) => a[0].localeCompare(b[0], 'fa')).map(([brand, models]) => h('section', { class: 'card' },
     h('h2', { class: 'card-h' }, brand),
     [...models].map(([label, e]) => h('div', { class: 'ld-mrow' }, h('span', null, label),
-      h('small', { class: 'num' }, `${fa([...e.keys].reduce((n, k) => n + (active.get(k) || 0), 0))} آگهی فعال · ${fa(e.leads)} لید`))))));
+      h('small', { class: 'num' }, `${fa([...e.keys].reduce((n, k) => n + (active.get(k) || 0), 0))} آگهی فعال · ${fa(e.leads)} لید باز${e.closed ? ` · ${fa(e.closed)} بسته/منصرف` : ""}`))))));
 }
 
 // ---------- health ----------
