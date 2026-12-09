@@ -83,6 +83,7 @@ const RADYAB_BOT_KEY = 'rk_test';
   const o = JSON.parse(raw.slice(start));
 
   eq(o.beforeSecret, 404, 'no secret set: the door is not there');
+  eq(o.challenge, [200, 'abc123XYZ'], 'verification: the challenge comes back as plain text, even unsigned and before a secret is set');
   eq(o.codes, [200, 401, 401, 401, 200, 200, 200, 200, 200, 200, 401], 'signature ok / bad / old / future / rotation / duplicate / note / order / verification / unknown');
   ok(o.bodies[5].duplicate === true, 'the same event id again is a duplicate');
   ok(o.bodies[9].ignored === true, 'an unknown event type is ignored');

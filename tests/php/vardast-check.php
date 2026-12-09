@@ -16,6 +16,7 @@ perm_tables();
 $S = json_decode(file_get_contents($scn), true);
 $out = ['codes' => [], 'bodies' => []];
 $out['beforeSecret'] = vardast_handle('{}', [], $S['now'])[0];   // no secret yet: the door is not there
+$out['challenge'] = vardast_handle('{"id":"evt_v","type":"webhook.verification","data":{"challenge":"abc123XYZ"}}', [], $S['now']);
 kv_set('vardast_secret', $S['secret']);
 foreach ($S['cases'] as $c) {
     [$code, $b] = vardast_handle($c['raw'], $c['headers'], $S['now']);

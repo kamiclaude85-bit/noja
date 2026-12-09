@@ -92,6 +92,14 @@ function vardast_text(array $d, bool $order): string {
 function vardast_handle(string $raw, array $h, ?int $nowS = null): array {
     $nowS = $nowS ?? time();
     if (strlen($raw) > VARDAST_MAX_BODY) return [413, ['ok' => false, 'error' => 'too_large']];
+    // The panel's «تأیید» step: answer with data.challenge (plain text, 200) before anything else, even before a secret is set.
+    if (strpos($raw, 'webhook.verification') !== false) {
+        $v = json_decode($raw, true);
+        if (is_array($v) && ($v['type'] ?? '') === 'webhook.verification' && is_scalar($v['data']['challenge'] ?? null) && strlen((string) $v['data']['challenge']) <= 500) {
+            vardast_note('webhook.verification', '', 'تأیید اتصال');
+            return [200, (string) $v['data']['challenge']];
+        }
+    }
     $secret = vardast_secret();
     if ($secret === '') return [404, ['error' => 'not found']];
     $ts = trim((string) ($h['x-vardast-timestamp'] ?? ''));
@@ -203,10 +211,10 @@ function vardast_receive(): void {
     // answer first, then the alerts (push can take seconds): the webhook never waits for them
     ignore_user_abort(true);
     http_response_code($code);
-    header('Content-Type: application/json; charset=utf-8');
+    header(is_string($body) ? 'Content-Type: text/plain; charset=utf-8' : 'Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
     header('Connection: close');
-    $out = json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $out = is_string($body) ? $body : json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     header('Content-Length: ' . strlen($out));
     echo $out;
     if (function_exists('fastcgi_finish_request')) fastcgi_finish_request(); else { while (ob_get_level() > 0) @ob_end_flush(); flush(); }
