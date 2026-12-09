@@ -20,7 +20,10 @@ if (!defined('RADYAB')) { http_response_code(403); exit('Forbidden'); }
 
 const LEAD_TYPES = ['buyer', 'seller', 'trade', 'partner'];
 // buyer path: new → feasibility → await_pay → active → visit → inspect → sale → transfer → settled (lost from any); the old keys needs/sent/deal are mapped on read (leadpay.php)
-const LEAD_STAGES = ['new', 'feasibility', 'await_pay', 'active', 'visit', 'inspect', 'sale', 'transfer', 'settled', 'needs', 'sent', 'deal', 'priced', 'listed', 'sold', 'lost'];
+// 'handed': the buyer paid and the lead was handed to a case (cases.php); closed, set only by POST /leads/{id}/handoff, never by a patch
+const LEAD_STAGES = ['new', 'feasibility', 'await_pay', 'active', 'visit', 'inspect', 'sale', 'transfer', 'settled', 'needs', 'sent', 'deal', 'priced', 'listed', 'sold', 'lost', 'handed'];
+// the stage sets: closed and sale-plus here, the paid ones (LP_PAID_STAGES) in leadpay.php; src/leads.js has the same ones for the screens
+const LEAD_SALE_PLUS = ['sale', 'transfer', 'settled', 'deal', 'sold'];
 const LEAD_NOTE_KINDS = ['call', 'info', 'event', 'note', 'sms'];
 // the fields a patch may set (anything else is ignored)
 const LEAD_FIELDS = [
@@ -36,6 +39,8 @@ const LEAD_FIELDS = [
     'saleAt' => 'int', 'lostAt' => 'int',
     // phase 5: the external lead source (an id of fin_sources; only who may assign sets it, and never after the deal started)
     'leadSource' => 's40',
+    // «تحویل پرونده»: the case made from this lead — set by the host only (case_handoff)
+    'caseId' => 's40',
 ];
 const LEAD_SMS_DEFAULT = [
     'enabled' => true,
@@ -73,7 +78,7 @@ function lead_owner(): array {
     return ['id' => 'owner', 'name' => is_array($auth) && !empty($auth['user']) ? (string) $auth['user'] : 'مدیر'];
 }
 
-const LEAD_CLOSED_STAGES = ['settled', 'deal', 'sold', 'lost'];
+const LEAD_CLOSED_STAGES = ['settled', 'deal', 'sold', 'lost', 'handed'];
 const LEAD_WEIGHT_DEFAULT_USERS = ['ghavami', 'parsa'];
 
 /** userId → percent as set in the settings; null when never set. */
@@ -315,6 +320,17 @@ function lead_dup_text(array $dup): string {
 
 /** A patch from a user who may not see whole phone numbers or reassign: what he may not change is dropped (a masked echo must never overwrite the real value). */
 function lead_guard_patch(array $rec, array $patch): array {
+    // «handed» and the case link are set by the handoff button only: a patch can neither enter nor leave it
+    if (isset($patch['set']) && is_array($patch['set'])) {
+        unset($patch['set']['caseId']);
+        if (isset($patch['set']['stage']) && is_string($patch['set']['stage'])) {
+            $to = lead_stage_map($patch['set']['stage']);
+            if ($to === 'handed') throw new CrmError('تحویل به پرونده فقط با دکمهٔ «پرداخت شد» ممکن است.');
+            if (($rec['stage'] ?? '') === 'handed') throw new CrmError('این لید به پرونده تحویل شده و به صف پیگیری برنمی‌گردد.');
+        }
+    }
+    if (isset($patch['unset']) && is_array($patch['unset'])) $patch['unset'] = array_values(array_diff($patch['unset'], ['caseId']));
+    if (($rec['stage'] ?? '') === 'handed' && isset($patch['set']['sellStage'])) unset($patch['set']['sellStage']);
     $sc = lead_scope();
     if (!$sc) return $patch;
     $set = is_array($patch['set'] ?? null) ? $patch['set'] : [];
@@ -545,7 +561,7 @@ function lead_log_change(array $old, array $new): void {
 /** A lead with money, a deal, a contract number, a visit or deal costs is never hard-deleted: it would change closed months. */
 function lead_delete_blocked(array $l): bool {
     if (!empty($l['payments']) || !empty($l['saleDate']) || !empty($l['saleAt']) || !empty($l['contractNo']) || !empty($l['expertSplit']) || !empty($l['directCosts'])) return true;
-    if (in_array($l['stage'] ?? '', ['sale', 'transfer', 'settled', 'deal', 'sold'], true)) return true;
+    if (in_array($l['stage'] ?? '', LEAD_SALE_PLUS, true)) return true;
     if (function_exists('visit_rows') && visit_rows('lead_id = ?', [(string) ($l['id'] ?? '')])) return true;
     return false;
 }
@@ -1069,6 +1085,8 @@ function leads_route(string $path, string $method): void {
     if ($path === '/leads/pay-settings' && $method === 'POST') { $r = pay_settings_save(body_json(60000)); act_log('settings_change', 'نرخ‌نامه و پرداخت', ''); json_out(200, $r); }
     if ($path === '/leads/messages' && $method === 'GET') json_out(200, ['messages' => lead_msgs(), 'vars' => LP_MSG_VARS]);
     if ($path === '/leads/messages' && $method === 'POST') { $r = lead_msgs_save(body_json(60000)); act_log('settings_change', 'پیامک‌های مشتری', ''); json_out(200, ['messages' => $r, 'vars' => LP_MSG_VARS]); }
+    // «پرداخت شد»: the case is made from the lead and the lead closed (cases.php); the same case again if clicked twice
+    if (preg_match('#^/leads/(L[a-f0-9]{14})/handoff$#', $path, $m) && $method === 'POST') { $r = case_handoff($m[1]); json_out(200, ['case' => case_for_api($r['case']), 'lead' => lead_for_api($r['lead']), 'created' => $r['created']]); }
     if (preg_match('#^/leads/(L[a-f0-9]{14})/pay$#', $path, $m) && $method === 'POST') json_out(200, ['lead' => lead_for_api(lead_pay_add($m[1], body_json(5000)))]);
     if (preg_match('#^/leads/(L[a-f0-9]{14})/pay/([a-f0-9]{8})$#', $path, $m) && $method === 'POST') { $b = body_json(2000); json_out(200, ['lead' => lead_for_api(lead_pay_decide($m[1], $m[2], (string) ($b['action'] ?? '')))]); }
     if (preg_match('#^/leads/(L[a-f0-9]{14})/contract$#', $path, $m) && $method === 'POST') json_out(200, ['lead' => lead_for_api(lead_contract_set($m[1], body_json(2000)))]);

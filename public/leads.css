@@ -291,3 +291,26 @@ a.fn-tile:hover { border-color: var(--brand-accent); }
 /* the user's own alerts in the bell: unread ones stand out */
 .alert-item.unread { box-shadow: inset 3px 0 0 var(--brand-accent, #ff5a00); }
 .alert-item.unread b { font-weight: 800; }
+
+/* «پرونده‌های فعال» (cases-page.js): one card per case; five cells in a row on a wide screen, two columns on a phone */
+.cs-list { display: flex; flex-direction: column; gap: 8px; }
+.cs-card { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr 1.3fr; gap: 10px 14px; align-items: center; width: 100%; text-align: start; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 12px 14px; cursor: pointer; }
+.cs-card.cs-gone { cursor: default; }
+.cs-card:hover:not(.cs-gone) { border-color: var(--primary); }
+.cs-cell { min-width: 0; }
+.cs-lab { display: none; color: var(--text-2); margin-bottom: 2px; }
+.cs-val { overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cs-filter { margin-bottom: 12px; }
+.cs-money { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; padding: 10px 12px; background: var(--surface-2); border-radius: var(--r-md); }
+.cs-money > div { flex-basis: 100%; }
+.cs-addnote { display: flex; gap: 8px; align-items: flex-start; }
+.cs-addnote textarea { flex: 1; }
+.cs-notes { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.cs-note { padding: 8px 10px; background: var(--surface-2); border-radius: var(--r-sm, 8px); }
+.cs-actions { display: flex; gap: 8px; margin-top: 16px; }
+.ld-saved { color: var(--good); font-size: 12.5px; min-width: 70px; text-align: end; }
+@media (max-width: 760px) {
+  .cs-card { grid-template-columns: 1fr 1fr; }
+  .cs-lab { display: block; font-size: 12px; }
+  .cs-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

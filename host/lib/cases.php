@@ -1,0 +1,220 @@
+<?php
+/**
+ * «پرونده‌های فعال» (stage 2): a buyer who paid becomes a case of its own, and the lead is closed («تحویل پرونده»).
+ *
+ *   radyab_cases { id C+14 hex, lead_id UNIQUE, rec JSON, version, created, deleted (ms, 0 = alive) }
+ *   rec { id, leadId, name, phone (key), source, stage active|visit|inspect|sale|transfer|settled, notes[], createdAt, createdBy,
+ *         deletedAt, deletedBy, deleteReason, deleteNote }
+ *
+ * Only the name, the contact and the source are copied from the lead. The money stays on the lead (payments): a case only reads
+ * it («دریافتی» = confirmed prepay and fee − confirmed refunds; «طلب نامشخص» = the lead has no final price). Nothing is deleted
+ * for good: a case is hidden with a reason and a trace.
+ * The handoff is one act (case_handoff): the case is made and the lead closed together, once; again ⇒ the same case.
+ */
+declare(strict_types=1);
+
+if (!defined('RADYAB')) { http_response_code(403); exit('Forbidden'); }
+
+const CASE_STAGES = ['active' => 'فعال', 'visit' => 'بازدید', 'inspect' => 'کارشناسی', 'sale' => 'مبایعه‌نامه', 'transfer' => 'انتقال سند و تحویل', 'settled' => 'تسویه شد'];
+const CASE_DELETE_REASONS = ['درخواست مشتری', 'منصرف شد', 'ثبت اشتباه', 'پرونده تکراری', 'سایر'];
+
+function cases_table(): void {
+    static $done = false;
+    if ($done) return;
+    $sqlite = RADYAB_DB_DRIVER === 'sqlite';
+    $text = $sqlite ? 'TEXT' : 'LONGTEXT';
+    $engine = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+    db()->exec("CREATE TABLE IF NOT EXISTS radyab_cases (id VARCHAR(32) PRIMARY KEY, lead_id VARCHAR(32) NOT NULL UNIQUE, rec $text NOT NULL, version INT NOT NULL DEFAULT 1, created BIGINT NOT NULL DEFAULT 0, deleted BIGINT NOT NULL DEFAULT 0)$engine");
+    $done = true;
+}
+
+function case_load(string $id): ?array {
+    cases_table();
+    $st = db()->prepare('SELECT rec, version, deleted FROM radyab_cases WHERE id = ?');
+    $st->execute([$id]);
+    return case_row($st->fetch());
+}
+
+function case_by_lead(string $leadId): ?array {
+    cases_table();
+    $st = db()->prepare('SELECT rec, version, deleted FROM radyab_cases WHERE lead_id = ?');
+    $st->execute([$leadId]);
+    return case_row($st->fetch());
+}
+
+function case_row($r): ?array {
+    if (!$r) return null;
+    $rec = jdec($r['rec']);
+    if (!is_array($rec)) return null;
+    $rec['version'] = (int) $r['version'];
+    return $rec;
+}
+
+/** Save with the version the caller read: null when somebody saved first (the caller answers 409). */
+function case_update(array $rec, int $expect): ?array {
+    $rec['version'] = $expect + 1;
+    $rec['updatedAt'] = now_ms();
+    $store = $rec;
+    unset($store['version']);
+    $st = db()->prepare('UPDATE radyab_cases SET rec = ?, version = ?, deleted = ? WHERE id = ? AND version = ?');
+    $st->execute([jenc($store), $expect + 1, (int) ($rec['deletedAt'] ?? 0), $rec['id'], $expect]);
+    return $st->rowCount() === 1 ? $rec : null;
+}
+
+/** What a lead's payments say, read only: received = confirmed prepay and fee minus confirmed refunds; unknown = no final price. */
+function case_money(?array $lead): array {
+    $in = 0; $out = 0; $n = 0;
+    foreach ((is_array($lead['payments'] ?? null) ? $lead['payments'] : []) as $p) {
+        if (!is_array($p) || ($p['status'] ?? '') !== 'confirmed') continue;
+        $a = (int) ($p['amount'] ?? 0);
+        if (in_array($p['kind'] ?? '', ['prepay', 'fee'], true)) { $in += $a; $n++; }
+        elseif (($p['kind'] ?? '') === 'refund') $out += $a;
+    }
+    return ['received' => max(0, $in - $out), 'payments' => $n, 'unknown' => !$lead || (int) ($lead['finalPrice'] ?? 0) <= 0];
+}
+
+function case_for_api(array $rec): array {
+    $sc = lead_scope();
+    if ($sc && !$sc['phone'] && !empty($rec['phone'])) { $rec['phone'] = lead_mask_phone((string) $rec['phone']); $rec['phoneMasked'] = true; }
+    $rec['money'] = case_money(lead_load((string) ($rec['leadId'] ?? '')));
+    return $rec;
+}
+
+/** A lead that reached the deal (or has finance rows) keeps its money on the lead: it is not handed over. */
+function case_handoff_block(array $lead): string {
+    if (in_array($lead['stage'] ?? 'new', FIN_DEAL_STAGES, true) || (int) ($lead['finalPrice'] ?? 0) > 0 || (int) ($lead['reducedAmount'] ?? 0) > 0
+        || !empty($lead['directCosts']) || !empty($lead['expertSplit']) || !empty($lead['saleAt']) || !empty($lead['manualSettledAt'])) {
+        return 'این لید به مرحلهٔ معامله رسیده؛ مالی‌اش روی لید می‌ماند.';
+    }
+    return '';
+}
+
+/** Close the lead as «handed» (no sms, no alert, no activation) and tie it to its case. */
+function case_close_lead(array &$lead, string $caseId, int $now): void {
+    if (($lead['stage'] ?? '') !== 'handed') $lead['prevStage'] = $lead['stage'] ?? 'new';
+    $lead['stage'] = 'handed';
+    $lead['caseId'] = $caseId;
+    $lead['handedAt'] = $lead['handedAt'] ?? $now;
+    unset($lead['nextCall'], $lead['callRetryAt'], $lead['nextWhy'], $lead['nextLabel']);
+    if (!isset($lead['handedNoted'])) { lead_note_add($lead, 'تحویل پرونده شد (پرداخت شد).', $now); $lead['handedNoted'] = true; }
+}
+
+/**
+ * The «پرداخت شد» button. One act: the case is made and the lead closed together (one transaction). Again: the same case
+ * comes back (and the lead is closed if an earlier try stopped half way). Returns ['case' => rec, 'lead' => rec, 'created' => bool].
+ */
+function case_handoff(string $leadId): array {
+    cases_table();
+    leads_table();
+    $now = now_ms();
+    for ($try = 0; $try < 5; $try++) {
+        $lead = lead_load($leadId);
+        if (!$lead || !lead_can_see($lead)) throw new CrmError('این لید پیدا نشد (شاید حذف شده).');
+        $existing = case_by_lead($leadId);
+        if ($existing) {
+            // already made: only finish closing the lead, if that is what is left
+            if (($lead['stage'] ?? '') !== 'handed' || ($lead['caseId'] ?? '') !== $existing['id']) {
+                $v = (int) $lead['version'];
+                case_close_lead($lead, $existing['id'], $now);
+                if (!lead_update($lead, $v)) continue;
+                $lead = lead_load($leadId) ?? $lead;
+            }
+            return ['case' => $existing, 'lead' => $lead, 'created' => false];
+        }
+        if (in_array($lead['type'] ?? 'buyer', ['seller', 'partner'], true)) throw new CrmError('فقط لید خریدار به پرونده تحویل می‌شود.');
+        if (in_array($lead['stage'] ?? 'new', LEAD_CLOSED_STAGES, true)) throw new CrmError('این لید بسته است.');
+        if (!lead_is_paid($lead)) throw new CrmError('پیش‌پرداخت تأییدشده یا قرارداد حضوری امضاشده ثبت نشده است.');
+        if (($msg = case_handoff_block($lead)) !== '') throw new CrmError($msg);
+        $u = perm_user();
+        $key = lead_phone_key($lead['phone'] ?? '');
+        $case = [
+            'id' => 'C' . rand_id(7), 'leadId' => $leadId, 'name' => (string) ($lead['name'] ?? ''),
+            'phone' => $key !== '' ? $key : (string) ($lead['phone'] ?? ''), 'source' => (string) ($lead['source'] ?? ''),
+            'stage' => 'active', 'notes' => [], 'createdAt' => $now, 'createdBy' => $u ? (string) $u['name'] : '',
+        ];
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            $store = $case;
+            $pdo->prepare('INSERT INTO radyab_cases (id, lead_id, rec, version, created, deleted) VALUES (?, ?, ?, 1, ?, 0)')->execute([$case['id'], $leadId, jenc($store), $now]);
+            $v = (int) $lead['version'];
+            case_close_lead($lead, $case['id'], $now);
+            if (!lead_update($lead, $v)) { $pdo->rollBack(); continue; } // somebody changed the lead: read it again
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            if (case_by_lead($leadId)) continue; // a second click got there first: the next round returns its case
+            throw $e;
+        }
+        $case['version'] = 1;
+        act_log('case_handoff', (string) (($case['name'] ?: 'لید')), 'پرونده ' . $case['id']);
+        return ['case' => $case, 'lead' => lead_load($leadId) ?? $lead, 'created' => true];
+    }
+    throw new CrmError('این لید هم‌زمان در حال تغییر است؛ چند لحظه بعد دوباره امتحان کن.');
+}
+
+function cases_list(bool $deleted): array {
+    cases_table();
+    $rows = db()->query('SELECT rec, version, deleted FROM radyab_cases WHERE deleted ' . ($deleted ? '> 0' : '= 0') . ' ORDER BY created DESC, id DESC')->fetchAll();
+    $out = [];
+    foreach ($rows as $r) { $rec = case_row($r); if ($rec) $out[] = case_for_api($rec); }
+    return $out;
+}
+
+/** Edit a case: name, source, stage, new notes. The saved version must be the one the caller read (409 otherwise). */
+function case_patch(string $id, array $b): array {
+    $rec = case_load($id);
+    if (!$rec) throw new CrmError('پرونده پیدا نشد.');
+    if (!empty($rec['deletedAt'])) throw new CrmError('این پرونده حذف شده است.');
+    if (isset($b['version']) && (int) $b['version'] !== (int) $rec['version']) json_out(409, ['error' => 'هم‌زمان کس دیگری این پرونده را تغییر داده؛ نسخهٔ تازه را ببین.', 'case' => case_for_api($rec)]);
+    $set = is_array($b['set'] ?? null) ? $b['set'] : [];
+    $clean = function ($v, int $n): string { return mb_substr(trim(preg_replace('/[\x00-\x08\x0b\x0c\x0e-\x1f]/u', '', (string) $v) ?? ''), 0, $n); };
+    if (array_key_exists('name', $set)) $rec['name'] = $clean($set['name'], 120);
+    if (array_key_exists('source', $set)) $rec['source'] = $clean($set['source'], 60);
+    if (isset($set['stage'])) {
+        if (!isset(CASE_STAGES[(string) $set['stage']])) throw new CrmError('مرحلهٔ نامعتبر.');
+        $rec['stage'] = (string) $set['stage'];
+    }
+    $by = lead_actor_name();
+    foreach (array_slice((array) ($b['notes'] ?? []), 0, 5) as $n) {
+        $t = $clean(is_array($n) ? ($n['text'] ?? '') : $n, 2000);
+        if ($t !== '') $rec['notes'][] = ['id' => 'n' . now_ms() . rand_id(2), 't' => now_ms(), 'text' => $t, 'by' => $by];
+    }
+    $saved = case_update($rec, (int) $rec['version']);
+    if (!$saved) json_out(409, ['error' => 'هم‌زمان کس دیگری این پرونده را تغییر داده؛ نسخهٔ تازه را ببین.', 'case' => case_for_api(case_load($id) ?? $rec)]);
+    act_log('case_edit', (string) ($saved['name'] ?: 'پرونده'), 'پرونده ' . $id);
+    return case_for_api($saved);
+}
+
+/** Soft delete: the case leaves the list with a reason, a date and who did it; it shows under «حذف‌شده‌ها». */
+function case_delete(string $id, array $b): array {
+    $rec = case_load($id);
+    if (!$rec) throw new CrmError('پرونده پیدا نشد.');
+    if (!empty($rec['deletedAt'])) return case_for_api($rec);
+    $reason = (string) ($b['reason'] ?? '');
+    if (!in_array($reason, CASE_DELETE_REASONS, true)) throw new CrmError('دلیل حذف را از فهرست انتخاب کن.');
+    $note = mb_substr(trim((string) ($b['note'] ?? '')), 0, 300);
+    if ($reason === 'سایر' && $note === '') throw new CrmError('برای «سایر» یک توضیح کوتاه بنویس.');
+    $rec['deletedAt'] = now_ms();
+    $rec['deletedBy'] = lead_actor_name();
+    $rec['deleteReason'] = $reason;
+    if ($note !== '') $rec['deleteNote'] = $note;
+    $saved = case_update($rec, (int) $rec['version']);
+    if (!$saved) throw new CrmError('این پرونده هم‌زمان تغییر کرد؛ دوباره امتحان کن.');
+    act_log('case_delete', (string) ($saved['name'] ?: 'پرونده'), $reason . ($note !== '' ? ' — ' . $note : ''));
+    return case_for_api($saved);
+}
+
+function cases_route(string $path, string $method): void {
+    require_user();
+    cases_table();
+    if ($path === '/cases' && $method === 'GET') {
+        json_out(200, ['cases' => cases_list(!empty($_GET['deleted'])), 'stages' => CASE_STAGES, 'reasons' => CASE_DELETE_REASONS, 'now' => now_ms()]);
+    }
+    if (preg_match('#^/cases/(C[a-f0-9]{14})$#', $path, $m)) {
+        if ($method === 'GET') { $c = case_load($m[1]); if (!$c) json_out(404, ['error' => 'پرونده پیدا نشد.']); json_out(200, ['case' => case_for_api($c)]); }
+        if ($method === 'POST') json_out(200, ['case' => case_patch($m[1], body_json(100000))]);
+    }
+    if (preg_match('#^/cases/(C[a-f0-9]{14})/delete$#', $path, $m) && $method === 'POST') json_out(200, ['case' => case_delete($m[1], body_json(5000))]);
+    json_out(404, ['error' => 'not found']);
+}

@@ -26,7 +26,11 @@
   const normStage = (st) => STAGE_MAP[st] || st;
   const SELL_STAGES = [['new', 'تازه'], ['priced', 'قیمت‌گذاری شد'], ['listed', 'فایل شد'], ['sold', 'فروخته شد']];
   const LOST = 'lost';
-  const CLOSED = ['settled', 'deal', 'sold', LOST];
+  // «تحویل پرونده»: the buyer paid and the lead was handed to a case (page «پرونده‌ها»). Closed; set only by the handoff button, never by a patch.
+  const HANDED = 'handed';
+  const DEAL_DONE = ['settled', 'deal', 'sold'];
+  const SALE_PLUS = ['sale', 'transfer', ...DEAL_DONE]; // a lead that reached the deal: never hard-deleted
+  const CLOSED = [...DEAL_DONE, LOST, HANDED];
 
   // «جواب نداد»: 6 tries in 7 days — the same day, 3 hours later the same day, then day 1, 2, 4 and 7
   // after the first unanswered call; then once a month. (Noja: 6 tries in 2 weeks; the car market is faster.)
@@ -144,6 +148,7 @@
   function stageLabel(lead, sell) {
     const st = sell ? normStage(lead.sellStage || 'new') : stageOf(lead);
     if (st === LOST) return 'منصرف';
+    if (st === HANDED) return 'تحویل پرونده';
     const s = stagesOf(lead.type, sell).find((x) => x[0] === st);
     return s ? s[1] : st;
   }
@@ -474,7 +479,7 @@
         const r = m.get(k) || { key: k, n: 0, called: 0, deal: 0, lost: 0 };
         r.n++;
         if (callsOf(l).length) r.called++;
-        if (['settled', 'deal', 'sold'].includes(normStage(l.stage))) r.deal++;
+        if (DEAL_DONE.includes(normStage(l.stage))) r.deal++;
         if (l.stage === LOST) r.lost++;
         m.set(k, r);
       }
@@ -500,7 +505,7 @@
 
   const api = {
     WORK_DEFAULT, ALERT_HOURS, workMs, health, report, demand, BUDGET_BANDS,
-    TYPES, BUY_STAGES, SELL_STAGES, LOST, CLOSED, CAD, RETRY_HOURS, SMS_AT, MONTHLY, PER_DAY, INTERVAL, RANK, WD, MN, CHIPS, HCHIPS, NA_RE,
+    TYPES, BUY_STAGES, SELL_STAGES, LOST, HANDED, DEAL_DONE, SALE_PLUS, CLOSED, CAD, RETRY_HOURS, SMS_AT, MONTHLY, PER_DAY, INTERVAL, RANK, WD, MN, CHIPS, HCHIPS, NA_RE,
     DAY, HOUR, dayOf, dayStart, atHour, jalali, jd, relDay, ago, clock, fa, en,
     parseDays, parseHour, atOf, nextOf, nextAfterNa, naStreak, callsOf, isNa,
     stagesOf, stageLabel, normStage, stageOf, legacyUnpaid, inspectionPatch, DECISION_MS, isPaid, refundable, PAID_STAGES, isOpen, isClosed, isPartner, plan, buildPlans, queue, byNewest, act, applyPatch, phoneKey, noteId,

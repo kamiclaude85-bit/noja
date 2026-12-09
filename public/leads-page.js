@@ -115,13 +115,14 @@ async function ldParseNew() {
  * On the PC panel «پیگیری لید» is only a door to the online panel: the leads (names, phones) never
  * come to this computer.
  */
-async function renderLeadsDoor(view) {
+async function renderLeadsDoor(view, page) {
   if (!view) return;
+  const pg = page || { hash: '#/leads', title: 'پیگیری لید روی پنل آنلاین است' };
   let url = '';
   try { url = (await api('/api/cloud')).url || ''; } catch (_) { url = ''; }
-  const target = url ? `${url}#/leads` : '';
+  const target = url ? `${url}${pg.hash}` : '';
   view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'empty ld-door' }, icon('user'),
-    h('b', null, 'پیگیری لید روی پنل آنلاین است'),
+    h('b', null, pg.title),
     h('p', { class: 'muted' }, 'نام و شمارهٔ مشتری‌ها روی این کامپیوتر نگه داشته نمی‌شود.'),
     target ? h('a', { class: 'btn primary', href: target, target: '_blank', rel: 'noopener' }, icon('external', 'sm'), 'باز کردن در پنل آنلاین')
       : h('a', { class: 'btn', href: '#/settings?tab=cloud' }, 'اول پنل آنلاین را وصل کنید'))));
@@ -131,7 +132,7 @@ async function renderLeads(view, params) {
   if (!App.host) return renderLeadsDoor(view);
   LD.view = view;
   const t = params && params.get('tab');
-  if (t && ['today', 'all', 'partners', 'inventory', 'under2b', 'health', 'report', 'settings'].includes(t)) LD.tab = t;
+  if (t && ['today', 'all', 'partners', 'inventory', 'under2b', 'paidq', 'health', 'report', 'settings'].includes(t)) LD.tab = t;
   if (params && params.get('id')) LD.cur = params.get('id');
   if (!LD.loaded) view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'list' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' }))));
   await ldLoad();
@@ -178,7 +179,7 @@ function ldDraw() {
   const tab = (k, label, n) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(LD.tab === k), onclick: () => { LD.tab = k; ldDraw(); } }, label, n != null ? h('small', { class: 'num' }, fa(n)) : null);
   const ro = ldRO();
   const head = h('div', { class: 'ld-head' },
-    h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, tab('today', 'امروز', due.length), tab('all', 'همهٔ لیدها', LD.data.leads.filter((l) => l.type !== 'partner').length), tab('partners', 'همکارها', partners), tab('inventory', 'انبار فروشنده‌ها', LD.data.leads.filter((l) => l.type === 'seller').length), tab('under2b', 'زیر ۲ میلیارد'), tab('health', 'سلامت'), tab('report', 'گزارش'), h('a', { class: 'ld-tablink', role: 'tab', href: '#/settings?tab=leads' }, 'تنظیمات')),
+    h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, tab('today', 'امروز', due.length), tab('all', 'همهٔ لیدها', LD.data.leads.filter((l) => l.type !== 'partner').length), tab('partners', 'همکارها', partners), tab('inventory', 'انبار فروشنده‌ها', LD.data.leads.filter((l) => l.type === 'seller').length), tab('under2b', 'زیر ۲ میلیارد'), ldPaidQueue().length ? tab('paidq', 'پرداخت‌شده‌ها در صف', ldPaidQueue().length) : null, tab('health', 'سلامت'), tab('report', 'گزارش'), h('a', { class: 'ld-tablink', role: 'tab', href: '#/settings?tab=leads' }, 'تنظیمات')),
     h('div', { class: 'ld-tools' },
       h('label', { class: 'ld-search' }, icon('search', 'sm'), h('input', { type: 'search', placeholder: 'نام، شماره یا مدل', value: LD.q, 'aria-label': 'جستجوی لید', oninput: (e) => { LD.q = e.target.value; if (LD.tab !== 'all') LD.tab = 'all'; ldDrawBody(); } })),
       ro ? null : h('button', { class: 'btn sm', type: 'button', onclick: ldImportDialog }, icon('upload', 'sm'), 'ورود از اکسل'),
@@ -197,6 +198,7 @@ function ldDrawBody(due, wait) {
   if (LD.tab === 'partners') return body.replaceChildren(ldPartners());
   if (LD.tab === 'inventory') return body.replaceChildren(ldInventory());
   if (LD.tab === 'under2b') return body.replaceChildren(ldUnder2b());
+  if (LD.tab === 'paidq') return body.replaceChildren(ldPaidQueueView());
   if (LD.tab === 'health') return body.replaceChildren(ldHealth());
   if (LD.tab === 'report') return body.replaceChildren(ldReport());
   if (LD.tab === 'all' || LD.q.trim()) return body.replaceChildren(ldAll());
@@ -300,6 +302,7 @@ function ldCard(l) {
   if (l.smsOnly) chips.push(ldChip('فقط پیامک', 'sms'));
   if (l.incomplete && l.incomplete.length) chips.push(ldChip('نیازسنجی ناقص', 'warn'));
   if (!open) chips.push(ldChip(L.stageLabel(l), l.stage === 'lost' ? 'lost' : 'done'));
+  if (l.stage === L.HANDED && l.caseId && can('cases.view')) chips.push(h('a', { class: 'ld-pill done', href: `#/cases?id=${encodeURIComponent(l.caseId)}` }, 'باز کردن پرونده'));
   if (L.legacyUnpaid(l)) chips.push(ldChip('پرداخت ثبت نشده', 'warn')); // before phase 2A it was already «active»: it counts as «منتظر پیش‌پرداخت» until a payment or contract is recorded
 
   const cells = [
@@ -322,6 +325,7 @@ function ldCard(l) {
       h('div', { class: 'ld-hd-t' }, h('h2', null, ldName(l)), h('div', { class: 'ld-ph', dir: 'ltr' }, l.phone || '')),
       h('div', { class: 'ld-hd-a' },
         tel ? h('a', { class: 'btn sm', href: `sms:${tel}` }, icon('note', 'sm'), 'پیامک') : null,
+        ro || !ldCanHandoff(l) ? null : h('button', { class: 'btn sm ld-paid', type: 'button', onclick: () => ldHandoffDialog(l) }, icon('check', 'sm'), 'پرداخت شد'),
         ro ? null : h('button', { class: 'btn ghost sm', type: 'button', onclick: () => { LD.edit[l.id] = !LD.edit[l.id]; ldRefreshCard(l.id); } }, LD.edit[l.id] ? 'بستن ویرایش' : 'ویرایش'),
         tel ? h('a', { class: 'btn primary sm ld-call', href: `tel:${tel}` }, icon('phone', 'sm'), 'تماس') : null)),
     h('div', { class: 'ld-chips' }, chips, pl ? h('span', { class: `ld-why k-${pl.spread ? 'spread' : pl.kind}` }, ldWhy(pl)) : null),
@@ -582,7 +586,7 @@ function ldEditForm(l) {
         delete set.urgent; delete set.nextCall; delete set.nextLabel;
         if (await ldSend(l, { set, unset: [], notes: [{ id: L.noteId(), t: ldNow(), kind: 'event', text: 'مشخصات دوباره از متن خوانده شد' }] }, 'از متن دوباره خوانده شد')) ldRefreshCard(l.id);
       } }, icon('refresh', 'sm'), 'بازخوانی از متن'),
-      ((l.payments || []).length || l.saleDate || l.saleAt || l.contractNo || ['sale', 'transfer', 'settled', 'deal', 'sold'].includes(l.stage)) ? null : h('button', { class: 'btn ghost sm ld-del', type: 'button', onclick: async () => {
+      ((l.payments || []).length || l.saleDate || l.saleAt || l.contractNo || L.SALE_PLUS.includes(l.stage)) ? null : h('button', { class: 'btn ghost sm ld-del', type: 'button', onclick: async () => {
         if (!confirm(`لید «${ldName(l)}» برای همیشه حذف شود؟`)) return;
         try { await api(`/api/leads/${l.id}`, { method: 'DELETE' }); LD.data.leads = LD.data.leads.filter((x) => x.id !== l.id); toast('لید حذف شد'); closeOverlay(); ldDraw(); } catch (e) { toast(e.message, 'err'); }
       } }, icon('trash', 'sm'), 'حذف'),
@@ -757,6 +761,39 @@ async function ldMakeSearch(l, model) {
   } catch (e) { toast(e.message, 'err'); }
 }
 
+// ---------- «پرداخت شد»: the handoff of a paid lead to a case (host/lib/cases.php) ----------
+/** May this lead be handed over? Paid, open, a buyer, and not at the deal yet (its money then stays on the lead). */
+function ldCanHandoff(l) {
+  return can('leads.edit') && !l.deleted && ['buyer', 'trade', undefined].includes(l.type) && L.isPaid(l) && L.isOpen(l) && !l.caseId
+    && !L.SALE_PLUS.includes(L.normStage(l.stage)) && !(Number(l.finalPrice) > 0);
+}
+/** Paid leads still in the queue (a paid stage, open): nothing is moved by itself; the owner hands each over with the button. */
+const ldPaidQueue = () => LD.data.leads.filter((l) => !l.deleted && L.PAID_STAGES.includes(L.normStage(l.stage)) && L.isOpen(l) && ldCanHandoff(l));
+function ldPaidQueueView() {
+  const rows = ldPaidQueue();
+  if (!rows.length) return h('div', { class: 'empty' }, 'لید پرداخت‌شده‌ای در صف نیست.');
+  return h('div', { class: 'ld-rows' }, h('p', { class: 'muted ld-help' }, 'این لیدها پیش‌پرداخت تأییدشده دارند ولی هنوز در صف پیگیری‌اند. با «پرداخت شد» هر کدام پرونده می‌شود و از صف بیرون می‌رود.'),
+    rows.map((l) => h('div', { class: 'ld-row card' }, h('span', { class: 'ld-av' }, ldIni(l)),
+      h('button', { type: 'button', class: 'ld-row-m', onclick: () => ldDrawer(l.id) }, h('b', null, ldName(l)), h('span', { class: 'muted' }, `${L.stageLabel(l)} · ${l.assignedToName || ''}`)),
+      h('button', { class: 'btn sm', type: 'button', onclick: () => ldHandoffDialog(l) }, icon('check', 'sm'), 'پرداخت شد'))));
+}
+function ldHandoffDialog(l) {
+  openDialog('پرداخت شد؟', h('div', null, h('p', null, `پروندهٔ «${ldName(l)}» ساخته می‌شود و این لید بسته می‌شود («تحویل پرونده»). پیامک یا اعلانی نمی‌رود و این کار برگشت‌پذیر نیست.`),
+    h('p', { class: 'muted' }, 'فقط نام، تماس و منبع به پرونده می‌رود؛ مالی روی همین لید می‌ماند.')), (close) => [
+    h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
+    h('button', { class: 'btn primary', type: 'button', onclick: async (e) => {
+      e.currentTarget.disabled = true;
+      try {
+        const r = await api(`/api/leads/${encodeURIComponent(l.id)}/handoff`, { method: 'POST', body: {} });
+        const i = LD.data.leads.findIndex((x) => x.id === l.id);
+        if (i >= 0 && r.lead) LD.data.leads[i] = r.lead;
+        close(); closeOverlay(); ldPlans(); ldBadge(); ldDraw();
+        toast(r.created ? 'پرونده ساخته شد' : 'این لید قبلاً پرونده شده بود');
+        if (r.case && can('cases.view')) location.hash = `#/cases?id=${r.case.id}`;
+      } catch (err) { toast(err.message, 'err'); e.currentTarget.disabled = false; }
+    } }, 'بله، پرداخت شد')]);
+}
+
 // ---------- under 2B ----------
 /** Leads (open, and closed ones counted apart) with a top budget under 2 billion toman, grouped brand → model: leads and active ads of each model. */
 function ldUnder2b() {
@@ -852,7 +889,7 @@ function ldAll() {
     urgent: ['فوری', (l) => L.isOpen(l) && l.urgent], sms: ['فقط پیامک', (l) => L.isOpen(l) && l.smsOnly],
     poor: ['بودجه ناکافی', (l) => L.isOpen(l) && !!(ldMatchOf(l) || {}).insufficient],
     noads: ['آگهی فعال نداریم', (l) => L.isOpen(l) && !!(ldMatchOf(l) || {}).noActive],
-    deal: ['تسویه / معامله شد', (l) => ['settled', 'deal', 'sold'].includes(l.stage)], lost: ['منصرف', (l) => l.stage === 'lost'],
+    deal: ['تسویه / معامله شد', (l) => L.DEAL_DONE.includes(l.stage)], lost: ['منصرف', (l) => l.stage === 'lost'],
   };
   if (!F[LD.filter]) LD.filter = 'open';
   const hay = (l) => P.normalizeText(L.en(`${l.name || ''} ${l.phone || ''} ${L.phoneKey(l.phone)} ${l.instagram || ''} ${LP.wantLine(l.want)} ${(l.own && l.own.model) || ''}`));
@@ -861,7 +898,7 @@ function ldAll() {
   const total = list.length;
   list = list.slice(0, LD.limit);
   const nxt = (l) => { const pl = LD.plans.get(l.id); if (!pl) return h('span', { class: 'muted' }, '—'); const w = pl.was || pl.at; const late = L.dayOf(w) < L.dayOf(now); return h('span', { class: `ld-nxc${late ? ' late' : ''}` }, late ? `عقب‌افتاده ${L.ago(w, now)}` : L.relDay(pl.day, now)); };
-  const stage = (l) => ldChip(L.stageLabel(l), l.stage === 'lost' ? 'lost' : ['settled', 'deal', 'sold'].includes(l.stage) ? 'done' : '');
+  const stage = (l) => ldChip(L.stageLabel(l), l.stage === 'lost' ? 'lost' : L.DEAL_DONE.includes(l.stage) ? 'done' : l.stage === L.HANDED ? 'done' : '');
   return h('div', null,
     h('div', { class: 'chips ld-filters' }, q ? h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': 'true' }, 'جستجو', h('small', null, fa(total)))
       : Object.entries(F).map(([k, [t, fn]]) => h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': String(k === LD.filter), onclick: () => { LD.filter = k; LD.limit = 80; ldDrawBody(); } }, t, h('small', null, fa(base.filter(fn).length))))),

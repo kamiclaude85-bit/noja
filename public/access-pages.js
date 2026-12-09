@@ -5,7 +5,7 @@
 
 const ACT_LABEL = {
   login: 'ورود', logout: 'خروج', login_fail: 'ورود ناموفق', password_change: 'تغییر رمز', password_fail: 'رمز فعلی اشتباه',
-  lead_add: 'ثبت لید', lead_edit: 'ویرایش لید', lead_note: 'یادداشت لید', lead_assign: 'واگذاری لید', lead_transfer: 'انتقال لیدها', lead_delete: 'حذف لید', lead_import: 'ورود لید از اکسل', lead_export: 'خروجی لیدها',
+  case_handoff: 'تحویل لید به پرونده', case_edit: 'ویرایش پرونده', case_delete: 'حذف پرونده', lead_add: 'ثبت لید', lead_edit: 'ویرایش لید', lead_note: 'یادداشت لید', lead_assign: 'واگذاری لید', lead_transfer: 'انتقال لیدها', lead_delete: 'حذف لید', lead_import: 'ورود لید از اکسل', lead_export: 'خروجی لیدها',
   user_add: 'کاربر تازه', user_edit: 'ویرایش کاربر', user_disable: 'غیرفعال‌سازی کاربر', user_enable: 'فعال‌سازی کاربر', user_reset: 'رمز موقت تازه', user_delete: 'حذف کاربر',
   role_add: 'نقش تازه', role_edit: 'ویرایش نقش', role_delete: 'حذف نقش',
   search_add: 'جستجوی تازه', search_edit: 'ویرایش جستجو', search_delete: 'حذف جستجو', search_delete_all: 'حذف همهٔ جستجوها', bot_control: 'کنترل ربات',

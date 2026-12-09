@@ -139,11 +139,12 @@
    */
   // Cargozin works for a buyer only after a confirmed prepayment or a signed contract: the bot's full list and its auto-search are for these stages
   const FULL_STAGES = ['active', 'visit', 'inspect'];
-  const STAGE_OLD = { needs: 'feasibility', sent: 'active', deal: 'settled' };
+  // the stage sets live in leads.js (loaded after this file in the browser, so read when used)
+  const LL = () => root.NojaLeads || (typeof require === 'function' ? require('./leads') : null);
   /** Paid (the host's flag) and in a working stage. A lead without the flag (old callers, the PC) keeps the full list. */
   function fullAccess(lead) {
     if (!lead || lead.paid === undefined) return true;
-    return !!lead.paid && FULL_STAGES.includes(STAGE_OLD[lead.stage || 'new'] || lead.stage || 'new');
+    return !!lead.paid && FULL_STAGES.includes(LL().normStage(lead.stage || 'new'));
   }
   const isPersonal = (p) => !!p && p.seller !== 'dealer' && p.source !== 'hamrah' && p.source !== 'k45';
 
@@ -247,7 +248,7 @@
     const out = {};
     const g = guide || D.priceGuide(posts, { now, life });
     for (const l of leads) {
-      if (!l || l.deleted || ['settled', 'deal', 'sold', 'lost'].includes(l.stage || 'new') || !['buyer', 'trade', undefined].includes(l.type)) continue;
+      if (!l || l.deleted || LL().isClosed(l) || !['buyer', 'trade', undefined].includes(l.type)) continue;
       const m = matchLead(l, posts, deals, { now, life, guide: g, limit: 30 });
       if (!m) continue;
       if (onMatch) onMatch(l, m);

@@ -311,7 +311,7 @@ function parseRoute() {
   const params = new URLSearchParams(query || '');
   const m = path.match(/^\/run\/([A-Za-z0-9_-]+)/);
   if (m) return { name: 'run', id: m[1], params };
-  const name = { '/': 'dash', '': 'dash', '/ads': 'ads', '/search': 'search', '/runs': 'runs', '/backup': 'backup', '/settings': 'settings', '/story': 'story', '/errors': 'errors', '/users': 'users', '/visits': 'visits', '/contracts': 'contracts', '/contacts': 'contacts', '/my-account': 'myAccount', '/receivables': 'receivables', '/ledger': 'ledger', '/experts-acc': 'expertsAcc', '/finance-report': 'financeReport', '/activity': 'activity', '/market': 'market', '/deals': 'deals', '/prices': 'prices', '/budget': 'search', '/leads': 'leads' }[path] || 'dash';
+  const name = { '/': 'dash', '': 'dash', '/ads': 'ads', '/search': 'search', '/runs': 'runs', '/backup': 'backup', '/settings': 'settings', '/story': 'story', '/errors': 'errors', '/users': 'users', '/visits': 'visits', '/contracts': 'contracts', '/contacts': 'contacts', '/my-account': 'myAccount', '/receivables': 'receivables', '/ledger': 'ledger', '/experts-acc': 'expertsAcc', '/finance-report': 'financeReport', '/activity': 'activity', '/market': 'market', '/deals': 'deals', '/prices': 'prices', '/budget': 'search', '/leads': 'leads', '/cases': 'cases' }[path] || 'dash';
   return { name, params };
 }
 
@@ -382,6 +382,7 @@ function render() {
     case 'visits': setTitle('بازدیدها'); renderVisits(view); PAGE.update = () => { if (typeof vsDraw === 'function') vsDraw(); }; break;
     case 'activity': setTitle('لاگ فعالیت'); renderActivity(view); break;
     case 'leads': setTitle('پیگیری لید'); renderLeads(view, route.params); break;
+    case 'cases': setTitle('پرونده‌های فعال'); renderCases(view, route.params); break;
     case 'market': setTitle('تحلیل بازار'); renderMarket(view, route.params); PAGE.update = () => renderMarket(view, parseRoute().params); break;
     default:
       setTitle('پیشخوان');

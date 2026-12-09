@@ -51,6 +51,12 @@ function route_rules(): array {
         [['DELETE'], '#^/leads/keys/([a-f0-9]{8})$#', 'perm', 'leads.settings'],
         [['GET', 'POST'], '#^/leads/pay-settings$#', 'perm', 'leads.settings'],
         [['GET', 'POST'], '#^/leads/messages$#', 'perm', 'leads.settings'],
+        [['POST'], '#^/leads/(L[a-f0-9]{14})/handoff$#', 'perm', 'leads.edit'],
+        // the cases (cases.php)
+        [['GET'], '#^/cases$#', 'perm', 'cases.view'],
+        [['GET'], '#^/cases/(C[a-f0-9]{14})$#', 'perm', 'cases.view'],
+        [['POST'], '#^/cases/(C[a-f0-9]{14})$#', 'perm', 'cases.edit'],
+        [['POST'], '#^/cases/(C[a-f0-9]{14})/delete$#', 'perm', 'cases.delete'],
         [['POST'], '#^/leads/(L[a-f0-9]{14})/pay$#', 'perm', 'leads.edit'],
         [['POST'], '#^/leads/(L[a-f0-9]{14})/pay/([a-f0-9]{8})$#', 'perm', 'leads.pay_confirm'],
         [['POST'], '#^/leads/(L[a-f0-9]{14})/contract$#', 'perm', 'leads.pay_confirm'],

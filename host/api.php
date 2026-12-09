@@ -12,6 +12,7 @@ require __DIR__ . '/lib/notify.php';
 require __DIR__ . '/lib/store.php';
 require __DIR__ . '/lib/leads.php';
 require __DIR__ . '/lib/leadpay.php';
+require __DIR__ . '/lib/cases.php';
 require __DIR__ . '/lib/jalali.php';
 require __DIR__ . '/lib/leadvisit.php';
 require __DIR__ . '/lib/finance.php';
@@ -78,6 +79,7 @@ try {
     // ---------- «پیگیری لید»: the online panel (session), the PC panel (bot key), machines (intake key) ----------
     if ($path === '/lead-intake' || $path === '/leads' || strpos($path, '/leads/') === 0) leads_route($path, $method);
     if (preg_match('#^/(contacts|sms)(/|$)#', $path)) ct_route($path, $method);
+    if ($path === '/cases' || strpos($path, '/cases/') === 0) cases_route($path, $method);
     if ($path === '/seller-matches' || strpos($path, '/seller-matches/') === 0) sm_route($path, $method);
 
     // ---------- sign-in ----------
