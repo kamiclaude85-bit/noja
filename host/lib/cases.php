@@ -76,7 +76,9 @@ function case_money(?array $lead): array {
 function case_for_api(array $rec): array {
     $sc = lead_scope();
     if ($sc && !$sc['phone'] && !empty($rec['phone'])) { $rec['phone'] = lead_mask_phone((string) $rec['phone']); $rec['phoneMasked'] = true; }
-    $rec['money'] = case_money(lead_load((string) ($rec['leadId'] ?? '')));
+    $ld = lead_load((string) ($rec['leadId'] ?? ''));
+    $rec['money'] = case_money($ld);
+    $rec['lead'] = $ld ? ['stage' => (string) ($ld['stage'] ?? ''), 'inCase' => !empty($ld['inCase']), 'fin' => !empty($ld['inCaseFin']), 'handedAt' => (int) ($ld['handedAt'] ?? 0)] : null;
     return $rec;
 }
 
@@ -113,7 +115,7 @@ function case_handoff(string $leadId): array {
         $existing = case_by_lead($leadId);
         if ($existing) {
             // already made: only finish closing the lead, if that is what is left
-            if (($lead['stage'] ?? '') !== 'handed' || ($lead['caseId'] ?? '') !== $existing['id']) {
+            if (empty($lead['inCase']) && (($lead['stage'] ?? '') !== 'handed' || ($lead['caseId'] ?? '') !== $existing['id'])) {
                 $v = (int) $lead['version'];
                 case_close_lead($lead, $existing['id'], $now);
                 if (!lead_update($lead, $v)) continue;
@@ -207,7 +209,7 @@ function case_delete(string $id, array $b): array {
 }
 
 function cases_route(string $path, string $method): void {
-    if (strpos($path, '/cases/match') === 0 || preg_match('#^/cases/C[a-f0-9]{14}/(ads|ad|run-now)$#', $path)) { if (strpos($path, '/cases/match') !== 0) require_user(); cases_table(); casework_route($path, $method); }
+    if (strpos($path, '/cases/match') === 0 || preg_match('#^/cases/C[a-f0-9]{14}/(ads|ad|run-now|undo)$#', $path) || $path === '/cases/pending-leads' || $path === '/cases/handoff-bulk') { if (strpos($path, '/cases/match') !== 0) require_user(); cases_table(); casework_route($path, $method); }
     require_user();
     cases_table();
     if ($path === '/cases' && $method === 'GET') {

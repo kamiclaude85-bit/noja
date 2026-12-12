@@ -20,7 +20,7 @@ declare(strict_types=1);
 
 if (!defined('RADYAB')) { http_response_code(403); exit('Forbidden'); }
 
-const ALERT_EVENTS = ['ad_match' => 'آگهی تازهٔ جورشده', 'special' => 'پیشنهاد ویژه', 'price_drop' => 'کاهش قیمت', 'sold' => 'آگهی فروخته شد', 'new_lead' => 'لید جدید', 'case_ad' => 'آگهی تازه برای پرونده'];
+const ALERT_EVENTS = ['ad_match' => 'آگهی تازهٔ جورشده', 'special' => 'پیشنهاد ویژه', 'price_drop' => 'کاهش قیمت', 'sold' => 'آگهی فروخته شد', 'new_lead' => 'لید جدید', 'case_ad' => 'آگهی تازه برای پرونده', 'case_new' => 'پروندهٔ تازه'];
 const ALERT_DEFAULTS = ['dryRun' => true, 'quiet' => ['enabled' => true, 'from' => 22, 'to' => 8], 'pushCap' => 20, 'smsCap' => 3, 'specialPct' => 10, 'relay' => ['url' => '', 'key' => '']];
 const ALERT_KEEP_MS = 60 * 86400000;
 const ALERT_HELD_MAX_MS = 20 * 3600000;
@@ -302,7 +302,7 @@ function alerts_scan(array $s): int {
     $users = [];
     $made = 0;
     foreach (leads_all() as $l) {
-        if (empty($matches[$l['id']]) || in_array($l['stage'] ?? 'new', LEAD_CLOSED_STAGES, true) || !in_array($l['type'] ?? 'buyer', ['buyer', 'trade'], true)) continue;
+        if (empty($matches[$l['id']]) || lead_is_closed($l) || !in_array($l['type'] ?? 'buyer', ['buyer', 'trade'], true)) continue;
         $rcpts = alerts_recipients($l, $users);
         if (!$rcpts) continue;
         $m = $matches[$l['id']];

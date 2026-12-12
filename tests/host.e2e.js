@@ -771,6 +771,31 @@ async function main() {
       }
     }
 
+    // ---- a confirmed prepayment makes an active case by itself (once), the lead stays open and in the case; undo gives it back ----
+    {
+      const mk = await api('/api/leads', { method: 'POST', body: { set: { name: 'خریدار خودکار', phone: '09130005555', request: 'پژو ۲۰۶' } } });
+      const lid = mk.lead.id;
+      const p1 = await api(`/api/leads/${lid}/pay`, { method: 'POST', body: { kind: 'prepay', amount: 10000000 } });
+      const pid = p1.lead.payments.slice(-1)[0].id;
+      const conf = await api(`/api/leads/${lid}/pay/${pid}`, { method: 'POST', body: { action: 'confirm' } });
+      assert.equal(conf.lead.inCase, true, 'the lead is in a case');
+      assert.notEqual(conf.lead.stage, 'handed', 'the lead is not closed');
+      let cs = (await api('/api/cases')).cases.filter((c) => c.leadId === lid);
+      assert.equal(cs.length, 1, 'one case');
+      const again = await api(`/api/leads/${lid}/handoff`, { method: 'POST', body: {} });
+      assert.equal(again.case.id, cs[0].id, 'the manual button returns the same case');
+      assert.equal((await api('/api/cases')).cases.filter((c) => c.leadId === lid).length, 1, 'never a second case');
+      const un = await api(`/api/cases/${cs[0].id}/undo`, { method: 'POST', body: {} });
+      assert.equal(un.lead.inCase, undefined, 'the lead is back in the follow-up');
+      assert.equal((await api('/api/cases')).cases.filter((c) => c.leadId === lid).length, 0, 'the case is soft-closed');
+      const pend = (await api('/api/cases/pending-leads')).leads.map((x) => x.id);
+      assert.ok(pend.includes(lid), 'a paid lead without a case is in the waiting list');
+      const bulk = await api('/api/cases/handoff-bulk', { method: 'POST', body: { ids: [lid] } });
+      assert.equal(bulk.made, 0, "reopening is not a new case");
+      cs = (await api('/api/cases')).cases.filter((c) => c.leadId === lid);
+      assert.equal(cs.length, 1, 'handed again: the same case comes back');
+    }
+
     // ---- sign out ----
     await api('/api/session', { method: 'DELETE' });
     assert.equal((await fetch(`${BASE}api/state`, { headers: { cookie } })).status, 401);

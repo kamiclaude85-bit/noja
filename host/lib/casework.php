@@ -160,6 +160,9 @@ function case_matches_save(array $b): array {
 }
 
 function casework_route(string $path, string $method): bool {
+    if ($path === '/cases/pending-leads' && $method === 'GET') json_out(200, ['leads' => cases_pending_leads()]);
+    if ($path === '/cases/handoff-bulk' && $method === 'POST') json_out(200, cases_handoff_bulk((array) (body_json(20000)['ids'] ?? [])));
+    if (preg_match('#^/cases/(C[a-f0-9]{14})/undo$#', $path, $m) && $method === 'POST') json_out(200, case_undo($m[1]));
     if ($path === '/cases/match-feed' && $method === 'GET') {
         if (empty($_SERVER['HTTP_X_RADYAB_KEY'])) json_out(403, ['error' => 'فقط ربات']);
         json_out(200, ['cases' => case_feed(), 'now' => now_ms()]);
@@ -181,4 +184,166 @@ function casework_route(string $path, string $method): bool {
         json_out(200, ['ok' => true, 'at' => $x[$m[1]]]);
     }
     return false;
+}
+
+// ---------- automatic handoff: a lead whose prepayment is confirmed becomes a case (the lead stays open: «in a case») ----------
+const CASE_UNDO_MS = 24 * 3600000;
+
+/** Tie an open lead to its case: out of the follow-up (lead_is_closed) but still the home of its money. */
+function case_flag_lead(array &$lead, string $caseId, int $now): void {
+    $lead['inCase'] = true;
+    $lead['caseId'] = $caseId;
+    $lead['handedAt'] = $lead['handedAt'] ?? $now;
+    if (in_array($lead['stage'] ?? 'new', FIN_DEAL_STAGES, true)) $lead['inCaseFin'] = true; // already at the deal: its money is on the lead (flagged)
+    unset($lead['nextCall'], $lead['callRetryAt'], $lead['nextWhy'], $lead['nextLabel']);
+    if (!isset($lead['handedNoted'])) { lead_note_add($lead, 'پرونده فعال ساخته شد (تحویل خودکار).', $now); $lead['handedNoted'] = true; }
+}
+
+/**
+ * Called when a lead becomes paid. Makes the case once (the same transaction, versions and retries as case_handoff), or
+ * reopens the case an undo had soft-closed. Never for a seller, partner, deleted or closed lead. Null when nothing was done.
+ */
+function case_auto_handoff(string $leadId): ?array {
+    cases_table();
+    leads_table();
+    $now = now_ms();
+    for ($try = 0; $try < 5; $try++) {
+        $lead = lead_load($leadId);
+        if (!$lead || !empty($lead['deleted']) || in_array($lead['type'] ?? 'buyer', ['seller', 'partner'], true) || lead_is_closed($lead) && empty($lead['inCase'])) return null;
+        if (!lead_is_paid($lead)) return null;
+        $existing = case_by_lead($leadId);
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            $created = false;
+            if ($existing) {
+                $case = $existing;
+                if (!empty($case['deletedAt'])) { // an undo closed it: the same case comes back with everything it had
+                    foreach (['deletedAt', 'deletedBy', 'deleteReason', 'deleteNote'] as $k) unset($case[$k]);
+                    $case['notes'][] = ['id' => 'n' . $now . rand_id(2), 't' => $now, 'text' => 'پرونده دوباره باز شد.', 'by' => lead_actor_name()];
+                    if (!case_update($case, (int) $case['version'])) { $pdo->rollBack(); continue; }
+                }
+            } else {
+                $u = perm_user();
+                $key = lead_phone_key($lead['phone'] ?? '');
+                $st = (string) ($lead['stage'] ?? 'active');
+                $case = ['id' => 'C' . rand_id(7), 'leadId' => $leadId, 'name' => (string) ($lead['name'] ?? ''),
+                    'phone' => $key !== '' ? $key : (string) ($lead['phone'] ?? ''), 'source' => (string) ($lead['source'] ?? ''),
+                    'stage' => isset(CASE_STAGES[$st]) && $st !== 'settled' ? $st : 'active', 'want' => case_want_clean($lead['want'] ?? []), 'auto' => true,
+                    'notes' => [], 'createdAt' => $now, 'createdBy' => $u ? (string) $u['name'] : ''];
+                $pdo->prepare('INSERT INTO radyab_cases (id, lead_id, rec, version, created, deleted) VALUES (?, ?, ?, 1, ?, 0)')->execute([$case['id'], $leadId, jenc($case), $now]);
+                $case['version'] = 1;
+                $created = true;
+            }
+            if (empty($lead['inCase']) || ($lead['caseId'] ?? '') !== $case['id']) {
+                $v = (int) $lead['version'];
+                case_flag_lead($lead, (string) $case['id'], $now);
+                if (!lead_update($lead, $v)) { $pdo->rollBack(); continue; } // somebody changed the lead: read it again
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            if (!$existing && case_by_lead($leadId)) continue; // a second try got there first: the next round finds its case
+            throw $e;
+        }
+        if ($created) act_log('case_handoff', (string) ($case['name'] ?: 'لید'), 'پرونده ' . $case['id'] . ' (خودکار)');
+        return ['case' => $case, 'created' => $created, 'lead' => lead_load($leadId) ?: $lead];
+    }
+    return null;
+}
+
+/** After a payment is confirmed: the hand-off, then a panel alert (owner + the lead's expert). A failure never undoes the payment. */
+function case_auto_after_pay(string $leadId): void {
+    try {
+        $r = case_auto_handoff($leadId);
+        if (!$r || empty($r['created'])) return;
+        $c = $r['case'];
+        $users = [];
+        $owner = user_by_id(PERM_OWNER_USER);
+        if ($owner) $users[(string) $owner['id']] = $owner;
+        $lead = $r['lead'];
+        if (!empty($lead['assignedTo'])) { $x = user_by_id((string) $lead['assignedTo']); if ($x && !empty($x['active'])) $users[(string) $x['id']] = $x; }
+        foreach ($users as $u) {
+            try { alerts_emit($u, 'case_new', 'case_new:' . $c['id'], 'پروندهٔ تازه: ' . (($c['name'] ?? '') ?: 'مشتری'), 'پیش‌پرداخت تأیید شد و پرونده فعال ساخته شد', '#/cases?id=' . $c['id']); } catch (Throwable $e) { /* best effort */ }
+        }
+    } catch (Throwable $e) {
+        try { err_record('php', 'تحویل خودکار پرونده نشد: ' . $e->getMessage(), 'case_auto_after_pay'); } catch (Throwable $e2) { /* the manual button remains */ }
+    }
+}
+
+/**
+ * «برگرداندن به لید», within 24 h of the handoff: the lead returns to the follow-up with its stage, the case is soft-closed
+ * (notes, searches and ad states stay: the same case comes back if the lead is handed again).
+ */
+function case_undo(string $caseId): array {
+    $case = case_load($caseId);
+    if (!$case || !empty($case['deletedAt'])) throw new CrmError('پرونده پیدا نشد.');
+    $now = now_ms();
+    for ($try = 0; $try < 5; $try++) {
+        $lead = lead_load((string) $case['leadId']);
+        if (!$lead) throw new CrmError('لید این پرونده پیدا نشد.');
+        if ((string) ($lead['caseId'] ?? '') !== $caseId) throw new CrmError('این پرونده دیگر به این لید وصل نیست.');
+        $at = (int) ($lead['handedAt'] ?? $case['createdAt'] ?? 0);
+        if ($now - $at > CASE_UNDO_MS) throw new CrmError('بیش از ۲۴ ساعت گذشته؛ فقط حذف دستی ممکن است.');
+        $v = (int) $lead['version'];
+        if (($lead['stage'] ?? '') === 'handed') $lead['stage'] = (string) ($lead['prevStage'] ?? 'active');
+        foreach (['inCase', 'inCaseFin', 'caseId', 'handedAt', 'handedNoted', 'prevStage'] as $k) unset($lead[$k]);
+        lead_note_add($lead, 'پرونده به لید برگردانده شد.', $now);
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            if (!lead_update($lead, $v)) { $pdo->rollBack(); continue; }
+            $case = case_load($caseId) ?: $case;
+            $case['deletedAt'] = $now;
+            $case['deletedBy'] = lead_actor_name();
+            $case['deleteReason'] = 'برگشت به لید';
+            if (!case_update($case, (int) $case['version'])) { $pdo->rollBack(); continue; }
+            $pdo->commit();
+        } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
+        act_log('case_undo', (string) ($case['name'] ?: 'پرونده'), 'پرونده ' . $caseId);
+        return ['case' => case_for_api(case_load($caseId) ?: $case), 'lead' => lead_for_api(lead_load((string) $case['leadId']) ?: $lead)];
+    }
+    throw new CrmError('این لید هم‌زمان در حال تغییر است؛ دوباره امتحان کن.');
+}
+
+/** The lead reached «settled»: its case is complete (it moves to «پرونده مشتریان»). Idempotent; the case being settled first is the same end. */
+function case_on_lead(array $lead): void {
+    if (($lead['stage'] ?? '') !== 'settled' || empty($lead['caseId'])) return;
+    static $busy = false;
+    if ($busy) return;
+    $busy = true;
+    try {
+        $c = case_load((string) $lead['caseId']);
+        if ($c && empty($c['deletedAt']) && ($c['stage'] ?? '') !== 'settled') {
+            $c['stage'] = 'settled';
+            $c['notes'][] = ['id' => 'n' . now_ms() . rand_id(2), 't' => now_ms(), 'text' => 'کار تمام شد (لید تسویه شد).', 'by' => lead_actor_name()];
+            case_update($c, (int) $c['version']); // a clash: the next save of the lead or the case syncs it
+        }
+    } catch (Throwable $e) { /* the lead's own save must not fail */ } finally { $busy = false; }
+}
+
+/** «پرداخت‌شده‌ها که هنوز لیدند»: paid buyers with no case yet, for the list with «تحویل به پرونده» (per row and in bulk). */
+function cases_pending_leads(): array {
+    $out = [];
+    foreach (leads_all() as $l) {
+        if (!lead_can_see($l) || !empty($l['deleted']) || in_array($l['type'] ?? 'buyer', ['seller', 'partner'], true)) continue;
+        if (lead_is_closed($l) || !empty($l['caseId']) || !lead_is_paid($l)) continue;
+        $m = case_money($l);
+        $api = lead_for_api($l);
+        $out[] = ['id' => $l['id'], 'name' => (string) ($api['name'] ?? ''), 'phone' => (string) ($api['phone'] ?? ''), 'stage' => (string) ($l['stage'] ?? ''),
+            'assignedToName' => (string) ($l['assignedToName'] ?? ''), 'activeAt' => (int) ($l['activeAt'] ?? 0), 'received' => (int) ($m['received'] ?? 0), 'fin' => in_array($l['stage'] ?? '', FIN_DEAL_STAGES, true)];
+    }
+    usort($out, function ($a, $b) { return $b['activeAt'] <=> $a['activeAt']; });
+    return $out;
+}
+
+function cases_handoff_bulk(array $ids): array {
+    $made = 0; $failed = [];
+    foreach (array_slice(array_unique(array_map('strval', $ids)), 0, 100) as $id) {
+        if (!preg_match('/^L[a-f0-9]{14}$/', $id)) continue;
+        $l = lead_load($id);
+        if (!$l || !lead_can_see($l)) { $failed[] = $id; continue; }
+        try { $r = case_auto_handoff($id); if ($r && !empty($r['created'])) $made++; elseif (!$r) $failed[] = $id; } catch (Throwable $e) { $failed[] = $id; }
+    }
+    return ['made' => $made, 'failed' => $failed];
 }

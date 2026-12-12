@@ -224,6 +224,7 @@ function lead_pay_decide(string $id, string $pid, string $action): array
     });
     act_log('lead_pay', (string) (($saved['name'] ?? '') ?: 'لید'), ($action === 'confirm' ? 'تأیید ' : 'رد ') . $kind . ' ' . fa_num($amount) . ' تومان');
     if ($first) lead_msg_note($saved, 'prepay_confirmed', ['amount' => fa_num($amount)], false);
+    if ($first) case_auto_after_pay($id); // the lead becomes an active case by itself
     return lead_load($id) ?: $saved;
 }
 
@@ -242,6 +243,7 @@ function lead_contract_set(string $id, array $b): array
         return null;
     });
     act_log('lead_pay', (string) (($saved['name'] ?? '') ?: 'لید'), $signed ? 'قرارداد حضوری' : 'برداشتن قرارداد');
+    if ($signed && lead_is_paid($saved)) case_auto_after_pay($id);
     return $saved;
 }
 

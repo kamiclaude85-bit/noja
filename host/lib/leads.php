@@ -79,6 +79,8 @@ function lead_owner(): array {
 }
 
 const LEAD_CLOSED_STAGES = ['settled', 'deal', 'sold', 'lost', 'handed'];
+/** Closed, or «in a case» (handed over automatically, casework.php): out of the follow-up queue, the lists, the alerts and the match feed; still the home of the lead's money. */
+function lead_is_closed(array $l): bool { return in_array($l['stage'] ?? 'new', LEAD_CLOSED_STAGES, true) || !empty($l['inCase']); }
 const LEAD_WEIGHT_DEFAULT_USERS = ['ghavami', 'parsa'];
 
 /** userId → percent as set in the settings; null when never set. */
@@ -154,7 +156,7 @@ function lead_redistribute(bool $apply): array {
     $all = leads_all();
     $todo = [];
     foreach ($all as $l) {
-        if (in_array($l['stage'] ?? 'new', LEAD_CLOSED_STAGES, true)) continue;
+        if (lead_is_closed($l)) continue;
         if ((string) ($l['assignedTo'] ?? PERM_OWNER_USER) !== $ownerId) continue;
         $todo[] = $l;
     }
@@ -174,7 +176,7 @@ function lead_redistribute(bool $apply): array {
     $done = 0;
     foreach ($plan as $id => $t) {
         $rec = lead_load($id);
-        if (!$rec || in_array($rec['stage'] ?? 'new', LEAD_CLOSED_STAGES, true) || (string) ($rec['assignedTo'] ?? PERM_OWNER_USER) !== $ownerId) continue;
+        if (!$rec || lead_is_closed($rec) || (string) ($rec['assignedTo'] ?? PERM_OWNER_USER) !== $ownerId) continue;
         $before = $rec;
         $v = (int) $rec['version'];
         $rec['assignedTo'] = $t['id'];
@@ -201,7 +203,7 @@ function lead_transfer(string $from, string $to, bool $apply): array {
     $all = leads_all();
     $todo = [];
     foreach ($all as $l) {
-        if (in_array($l['stage'] ?? 'new', LEAD_CLOSED_STAGES, true)) continue;
+        if (lead_is_closed($l)) continue;
         if ((string) ($l['assignedTo'] ?? PERM_OWNER_USER) !== $from) continue;
         $todo[] = $l;
     }
@@ -231,7 +233,7 @@ function lead_transfer(string $from, string $to, bool $apply): array {
     $fromName = lead_user_name($from);
     foreach ($plan as $id => $t) {
         $rec = lead_load($id);
-        if (!$rec || in_array($rec['stage'] ?? 'new', LEAD_CLOSED_STAGES, true) || (string) ($rec['assignedTo'] ?? PERM_OWNER_USER) !== $from) continue;
+        if (!$rec || lead_is_closed($rec) || (string) ($rec['assignedTo'] ?? PERM_OWNER_USER) !== $from) continue;
         $v = (int) $rec['version'];
         $now = now_ms();
         $rec['assignedTo'] = $t['id'];
@@ -420,6 +422,7 @@ function lead_insert(array $rec): array {
     db()->prepare('INSERT INTO radyab_leads (id, rec, version, seq, phone, created) VALUES (?, ?, 1, ?, ?, ?)')
         ->execute([$rec['id'], jenc($store), next_seq(), lead_phone_key($rec['phone'] ?? ''), (int) ($rec['createdAt'] ?? now_ms())]);
     if (function_exists('sm_on_lead')) sm_on_lead($rec);
+    if (function_exists('case_on_lead')) case_on_lead($rec);
     dash_cache_drop();
     return $rec;
 }
@@ -685,7 +688,7 @@ function leads_import(array $b): array {
         if (!$l) continue;
         $called = false;
         foreach ($l['notes'] ?? [] as $n) if (($n['kind'] ?? '') === 'call') $called = true;
-        if (!$called && !in_array($l['stage'] ?? 'new', LEAD_CLOSED_STAGES, true) && ($l['type'] ?? '') !== 'partner') $uncalled++;
+        if (!$called && !lead_is_closed($l) && ($l['type'] ?? '') !== 'partner') $uncalled++;
     }
     $out['uncalled'] = $uncalled;
     if ($out['created'] + $out['merged'] > 0) {
@@ -796,7 +799,7 @@ function lead_sms_na(array $rec, int $attempt, int $newEvents = 0): array {
     $n = notify_settings();
     $phone = lead_phone_key($rec['phone'] ?? '');
     $why = null;
-    if (!empty($rec['deleted']) || ($rec['type'] ?? '') === 'partner' || in_array($rec['stage'] ?? 'new', LEAD_CLOSED_STAGES, true)) $why = 'لید بسته است';
+    if (!empty($rec['deleted']) || ($rec['type'] ?? '') === 'partner' || lead_is_closed($rec)) $why = 'لید بسته است';
     elseif ($newEvents > 5) $why = 'بیش از ۵ رویداد در یک ذخیره';
     elseif (trim((string) ($rec['name'] ?? '')) === '') $why = 'نام ندارد';
     elseif (!$s['enabled']) $why = 'پیامک «تماس گرفتیم» خاموش است';
@@ -876,7 +879,7 @@ function lead_chinese_set($list): void {
 function lead_match_feed(): array {
     $out = [];
     foreach (leads_all() as $l) {
-        if (!is_array($l['want'] ?? null) || in_array($l['stage'] ?? 'new', LEAD_CLOSED_STAGES, true) || !in_array($l['type'] ?? 'buyer', ['buyer', 'trade'], true)) continue;
+        if (!is_array($l['want'] ?? null) || lead_is_closed($l) || !in_array($l['type'] ?? 'buyer', ['buyer', 'trade'], true)) continue;
         $w = [];
         foreach (LEAD_FEED_WANT as $k) if (array_key_exists($k, $l['want'])) $w[$k] = $l['want'][$k];
         foreach (['models', 'exclude'] as $k) if (isset($w[$k]) && is_array($w[$k])) {
@@ -945,7 +948,7 @@ function lead_matches_save(array $b): array {
         db()->prepare('REPLACE INTO radyab_lead_matches (id, data, at) VALUES (?, ?, ?)')->execute([$id, jenc($data), $now]);
         if ($fresh || $dropped) {
             $l = lead_load($id);
-            if (!$l || in_array($l['stage'] ?? 'new', LEAD_CLOSED_STAGES, true) || in_array($l['type'] ?? 'buyer', ['seller', 'partner'], true)) continue;
+            if (!$l || lead_is_closed($l) || in_array($l['type'] ?? 'buyer', ['seller', 'partner'], true)) continue;
             $why = $fresh ? fa_num(count($fresh)) . ' آگهی تازه جور شد' : fa_num($dropped) . ' آگهی جورشده ارزان شد';
             try {
                 lead_patch($id, ['patch' => ['set' => ['urgent' => true, 'urgentWhy' => $why], 'notes' => [['id' => 'm' . rand_id(5), 'kind' => 'event', 'text' => $why . ($fresh ? ' (با قیمت خوب)' : '')]]]]);
@@ -1010,7 +1013,7 @@ function leads_alert_tick(bool $force = false): int {
     $w = lead_work();
     $n = 0;
     foreach (leads_all() as $l) {
-        if (!empty($l['imported']) || !empty($l['alertedAt']) || ($l['type'] ?? '') === 'partner' || in_array($l['stage'] ?? 'new', LEAD_CLOSED_STAGES, true)) continue;
+        if (!empty($l['imported']) || !empty($l['alertedAt']) || ($l['type'] ?? '') === 'partner' || lead_is_closed($l)) continue;
         $c = (int) ($l['createdAt'] ?? 0);
         if ($c < $now - 3 * 86400000) continue;
         $called = false;
