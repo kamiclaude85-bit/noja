@@ -534,7 +534,13 @@ function lead_patch(string $id, array $b): array {
         if (!$saved) continue;
         lead_log_change($before, $saved);
         $attempt = (int) (($patch['sms'] ?? [])['attempt'] ?? 0);
-        if (in_array($attempt, [2, 4], true)) $saved = lead_sms_na($saved, $attempt);
+        if (in_array($attempt, [2, 4], true)) {
+            $have = [];
+            foreach ($before['notes'] ?? [] as $n) $have[$n['id'] ?? ''] = true;
+            $fresh = 0;
+            foreach ($saved['notes'] ?? [] as $n) if (!isset($have[$n['id'] ?? ''])) $fresh++;
+            $saved = lead_sms_na($saved, $attempt, $fresh);
+        }
         return ['lead' => lead_for_api($saved), 'stale' => $base > 0 && $base !== $v];
     }
     throw new CrmError('این لید هم‌زمان در حال تغییر است؛ چند لحظه بعد دوباره امتحان کن.');
@@ -783,14 +789,17 @@ function lead_sms_public(): array {
  * With a pattern id (templateId) it goes as a pattern (verify), because free text from an
  * advertising line never reaches numbers on the operators' block list. The result is a note.
  */
-function lead_sms_na(array $rec, int $attempt): array {
+function lead_sms_na(array $rec, int $attempt, int $newEvents = 0): array {
     $sent = is_array($rec['smsSent'] ?? null) ? $rec['smsSent'] : [];
     if (isset($sent[(string) $attempt])) return $rec;
     $s = lead_sms_settings();
     $n = notify_settings();
     $phone = lead_phone_key($rec['phone'] ?? '');
     $why = null;
-    if (!$s['enabled']) $why = 'پیامک «تماس گرفتیم» خاموش است';
+    if (!empty($rec['deleted']) || ($rec['type'] ?? '') === 'partner' || in_array($rec['stage'] ?? 'new', LEAD_CLOSED_STAGES, true)) $why = 'لید بسته است';
+    elseif ($newEvents > 5) $why = 'بیش از ۵ رویداد در یک ذخیره';
+    elseif (trim((string) ($rec['name'] ?? '')) === '') $why = 'نام ندارد';
+    elseif (!$s['enabled']) $why = 'پیامک «تماس گرفتیم» خاموش است';
     elseif ($phone === '') $why = 'شمارهٔ موبایل ندارد';
     elseif ($n['sms']['apiKey'] === '') $why = 'کلید sms.ir تنظیم نشده';
     elseif ((int) $s['templateId'] <= 0 && $n['sms']['line'] === '') $why = 'خط پیامک تنظیم نشده';
@@ -802,7 +811,14 @@ function lead_sms_na(array $rec, int $attempt): array {
     if ($why) {
         $note = 'پیامک «تماس گرفتیم» نرفت — ' . $why;
     } else {
-        $name = trim((string) ($rec['name'] ?? '')) ?: 'مشتری گرامی';
+        // claim the try first (one versioned save on a fresh read); if it fails or is already taken, nothing is sent
+        $cur = lead_load($rec['id']);
+        if (!$cur || isset(($cur['smsSent'] ?? [])[(string) $attempt])) return $rec;
+        $cur['smsSent'] = (is_array($cur['smsSent'] ?? null) ? $cur['smsSent'] : []) + [(string) $attempt => now_ms()];
+        $claimed = lead_update($cur, (int) $cur['version']);
+        if (!$claimed) return $rec;
+        $rec = $claimed;
+        $name = trim((string) ($rec['name'] ?? ''));
         try {
             if ((int) $s['templateId'] > 0) {
                 [$code, $data] = http_post_json(NOTIFY_BASES['sms'] . '/v1/send/verify',
