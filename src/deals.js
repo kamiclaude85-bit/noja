@@ -49,11 +49,13 @@
   const HAVALEH_RE = /حواله/;
 
   /** A price that can be compared: there is one, and it is not a made-up one («۱٬۰۰۰ تومان»). */
-  // Prices are in toman (parser.fakePrice: under 10 million toman is not a car's price either). Above 20 billion toman is not a real
-  // car price: it never joins a market or the index, and the ad is flagged «قیمت نامعتبر» (kept, not deleted).
+  // Prices are in toman. A price under 200 million or above 20 billion toman is not a real car price: it never joins a market
+  // or the index, and the ad is flagged «قیمت نامعتبر» (kept, not deleted). (An ad with no price at all is not flagged.)
+  // parser.fakePrice (repeated digits, under 10 million) stays as it was.
+  const MIN_PRICE = 200e6;
   const MAX_PRICE = 20e9;
-  const invalidPrice = (p) => !!p && p.price > MAX_PRICE;
-  const realPrice = (p) => !!p && p.price > 0 && p.price <= MAX_PRICE && !P.fakePrice(p.price);
+  const invalidPrice = (p) => !!p && p.price > 0 && (p.price < MIN_PRICE || p.price > MAX_PRICE);
+  const realPrice = (p) => !!p && p.price > 0 && p.price >= MIN_PRICE && p.price <= MAX_PRICE && !P.fakePrice(p.price);
   const textOf = (p) => `${p.title || ''} ${p.description || ''} ${p.priceText || ''}`;
   const isInstallment = (p) => INSTALLMENT_RE.test(textOf(p));
   const isHavaleh = (p) => HAVALEH_RE.test(P.normalizeText(`${p.title || ''} ${p.description || ''}`));
@@ -1107,7 +1109,7 @@
     return buildIndex(posts, now);
   }
 
-  const api = { MAX_PRICE, WIDEN_MIN, invalidPrice, realPrice, guideFor, DEAL_PEERS, priceChange, usageIndex, usageOf, lifeOf, cleanLife, LIFE_DEFAULT, LIST_DAYS, marketPost, seenAtOf, priceIndex, marketDays, WINDOW_DAYS, WIDE_DAYS, computeDeals, crossDuplicates, optionPremiums: () => optionPremiums, optionAdjust, OPTION_FA, trimKey, trimOf, kindOf, newCarFor, newCarCeiling, priceVerdict, ZONES, isInstallment, marketable: (p, now = Date.now()) => marketable(p, now), modelName, priceGuide, myCarPrice, budgetPicks, isHavaleh, isBuyAd, tipConflict, BODY_FACTORS, DEAL_MIN, SPECIAL_MIN, HOT_MIN, TOO_CHEAP, MARKET_DAYS };
+  const api = { MIN_PRICE, MAX_PRICE, WIDEN_MIN, invalidPrice, realPrice, guideFor, DEAL_PEERS, priceChange, usageIndex, usageOf, lifeOf, cleanLife, LIFE_DEFAULT, LIST_DAYS, marketPost, seenAtOf, priceIndex, marketDays, WINDOW_DAYS, WIDE_DAYS, computeDeals, crossDuplicates, optionPremiums: () => optionPremiums, optionAdjust, OPTION_FA, trimKey, trimOf, kindOf, newCarFor, newCarCeiling, priceVerdict, ZONES, isInstallment, marketable: (p, now = Date.now()) => marketable(p, now), modelName, priceGuide, myCarPrice, budgetPicks, isHavaleh, isBuyAd, tipConflict, BODY_FACTORS, DEAL_MIN, SPECIAL_MIN, HOT_MIN, TOO_CHEAP, MARKET_DAYS };
   root.NojaDeals = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -444,6 +444,11 @@ test('price rules: an invalid price, a far outlier, a removed ad and too few ads
   assert.equal(D.invalidPrice(huge), true);
   assert.equal(D.invalidPrice(car('ok', 500, 1)), false);
   assert.equal(D.realPrice(huge), false);
+  // under 200 million toman is invalid too (floor), 200 million itself is fine; no price at all is not «invalid»
+  assert.equal(D.invalidPrice(car('cheap', 199, 1)), true);
+  assert.equal(D.realPrice(car('cheap', 199, 1)), false);
+  assert.equal(D.invalidPrice(car('edge', 200, 1)), false);
+  assert.equal(D.invalidPrice({ price: 0 }), false);
   // a far outlier (inside the cap) does not move the middle; the guide counts one ad less
   const g = D.guideFor([...peers, car('odd', 5000, 100000)].map((p) => ({ ...p, mileage: 100000 })));
   assert.equal(g.n, 10, 'the 5-billion ad is left out');

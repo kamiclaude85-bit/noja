@@ -215,7 +215,7 @@ function renderDashboard(view) {  const ads = allAds().map((a) => ({ a, f: adFla
 // =========================================================
 const AD_TABS = [
   ['active', 'همه (فعال)'], ['new', 'جدید'], ['shortlist', 'فهرست کوتاه'], ['calling', 'در حال تماس'], ['waiting', 'منتظر تماس'],
-  ['talking', 'صحبت شد'], ['visit', 'قرار بازدید'], ['visited', 'بازدید شد'], ['bought', 'خریدم'], ['rejected', 'حذف‌شده‌ها'],
+  ['talking', 'صحبت شد'], ['visit', 'قرار بازدید'], ['visited', 'بازدید شد'], ['bought', 'خریدم'], ['rejected', 'حذف‌شده‌ها'], ['sold', 'فروخته‌شده'],
 ];
 const AD_VIEWS = { calls: 'تماس‌های امروز', drops: 'کاهش قیمت', archive: 'آگهی‌های قدیمی و حذف‌شده' };
 
@@ -224,6 +224,7 @@ const AD_VIEWS = { calls: 'تماس‌های امروز', drops: 'کاهش قی�
 function adTabMatch(f, tab, viewName) {
   const L = f.life;
   if (viewName === 'archive') return !!L && L.status === 'archived' && !L.tracked && f.stage !== 'rejected';
+  if (!viewName && tab === 'sold') return !!f.sold && f.stage !== 'rejected'; // removed from the site: kept for history, out of the live price
   const shown = !L || L.status === 'active' || L.tracked || ['rejected', 'bought'].includes(f.stage);
   if (viewName === 'calls') return f.callToday && !['bought', 'rejected'].includes(f.stage);
   if (viewName === 'drops') return !!f.priceDrop && f.stage !== 'rejected' && shown;
@@ -1165,7 +1166,7 @@ function renderAds(view, params) {
   mountBrowser({
     root: box,
     key: `ads.${searchKey || 'all'}`,
-    lifeFilter: true,
+    lifeFilter: tab !== 'sold',
     criteria: {},
     // isNew / priceChange belong to a single run; here the stage tabs say what is new.
     getPosts: () => allAds().filter(inSearch).filter(inModel).filter((a) => adTabMatch(adFlags(a), tab, viewName))

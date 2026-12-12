@@ -225,7 +225,6 @@ function renderFilters(force) {
       toggle('priceOk', 'فقط قیمت معقول یا ارزان‌تر'),
       toggle('priced', 'فقط آگهی‌های قیمت‌دار'),
       toggle('tracking', 'فقط آگهی‌های در حال پیگیری'),
-      toggle('hideSold', 'آگهی‌های حذف‌شده از سایت را نشان نده'),
       B.opts.lifeFilter ? toggle('showOld', 'نمایش قدیمی‌ها (چند روز است دیده نشده‌اند)') : null),
     f.keyword ? h('div', { class: 'fgroup' }, h('span', { class: 'label' }, 'کلمهٔ لازم در عنوان'),
       h('button', { class: 'tag', type: 'button', onclick: () => setFilter({ keyword: '' }), 'aria-label': `حذف ${f.keyword}` }, f.keyword, icon('x'))) : null,
@@ -465,6 +464,7 @@ function followLine(p) {
   const c = (p._ad && p._ad.crm) || {};
   const bits = [];
   if (f.sold) bits.push(h('span', { class: 'cond bad' }, icon('alert'), 'از سایت حذف شد (احتمالاً فروخته شد)'));
+  if (NojaDeals.invalidPrice(p)) bits.push(h('span', { class: 'cond bad', title: 'کمتر از ۲۰۰ میلیون یا بیشتر از ۲۰ میلیارد تومان؛ در قیمت معمول حساب نمی‌شود' }, icon('alert'), 'قیمت نامعتبر'));
   if (f.visitOverdue) bits.push(h('span', { class: 'cond bad' }, icon('alert'), 'نتیجهٔ بازدید ثبت نشده'));
   else if (f.stage === 'visit' && c.visitAt) bits.push(h('span', { class: 'cond info' }, icon('calendar'), `بازدید ${whenFa(c.visitAt)}`));
   if (c.nextCallAt && !['bought', 'rejected'].includes(f.stage)) {
@@ -847,7 +847,7 @@ function priceBar(p) {
   if (!d && p._noDeal && p.price && !NojaDeals.isInstallment(p)) {
     const g = p._noDeal.guide;
     return h('div', { class: 'pbar-note' }, `مقایسهٔ کافی نداریم (${fa(p._noDeal.n)} آگهی هم‌سال).`,
-      g ? h('div', { class: 'pbar-approx' }, `راهنمای تقریبی: میانهٔ همین مدل و تیپ در سال‌های ${faYear(g.years[0])} تا ${faYear(g.years[1])} (${fa(g.n)} آگهی) حدود ${formatPrice(g.market)} تومان — فقط اطلاعات است، حکم قیمت نیست.`) : null,
+      g ? h('div', { class: 'pbar-approx' }, g.allTrims ? `راهنمای تقریبی: میانهٔ همین مدل و سال در همهٔ تیپ‌ها (${fa(g.n)} آگهی) حدود ${formatPrice(g.market)} تومان — فقط اطلاعات است، حکم قیمت نیست.` : `راهنمای تقریبی: میانهٔ همین مدل و تیپ در سال‌های ${faYear(g.years[0])} تا ${faYear(g.years[1])} (${fa(g.n)} آگهی) حدود ${formatPrice(g.market)} تومان — فقط اطلاعات است، حکم قیمت نیست.`) : null,
       p.year ? h('div', { class: 'pbar-fill' }, fillButton(fillInfoOf(p), p._noDeal.n)) : null);
   }
   if (d && d.uncertain) return h('div', { class: 'pbar-note' }, 'قیمت معمول نامطمئن است: ', (d.reasons || [])[0] || 'نمونهٔ هم‌مدل و هم‌تیپ کم است', '. درصد ارزانی یا گرانی نشان داده نمی‌شود.');
