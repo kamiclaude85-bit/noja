@@ -133,4 +133,4 @@ function startLeadMatching({ cloud, store, log = () => {} }) {
   return { run, stop: () => { clearTimeout(first); clearInterval(timer); } };
 }
 
-module.exports = { autoSearchesFor, queueAutoSearches, leadMatchTick, startLeadMatching, EVERY };
+module.exports = { autoCriteria, autoSearchesFor, queueAutoSearches, leadMatchTick, startLeadMatching, EVERY };

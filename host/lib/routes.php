@@ -31,6 +31,8 @@ function route_rules(): array {
         [['GET'], '#^/bot/release$#', 'bot', null],
         [['GET'], '#^/bot/release/zip$#', 'bot', null],
         [['POST'], '#^/bot/story$#', 'bot', null],
+        [['GET'], '#^/cases/match-feed$#', 'bot', null],
+        [['POST'], '#^/cases/matches$#', 'bot', null],
         [['GET'], '#^/leads/match-feed$#', 'bot', null],
         [['POST'], '#^/leads/matches$#', 'bot', null],
         // the signed-in person
@@ -65,6 +67,9 @@ function route_rules(): array {
         [['GET'], '#^/cases/(C[a-f0-9]{14})$#', 'perm', 'cases.view'],
         [['POST'], '#^/cases/(C[a-f0-9]{14})$#', 'perm', 'cases.edit'],
         [['POST'], '#^/cases/(C[a-f0-9]{14})/delete$#', 'perm', 'cases.delete'],
+        [['GET'], '#^/cases/(C[a-f0-9]{14})/ads$#', 'perm', 'cases.view'],
+        [['POST'], '#^/cases/(C[a-f0-9]{14})/ad$#', 'perm', 'cases.edit'],
+        [['POST'], '#^/cases/(C[a-f0-9]{14})/run-now$#', 'perm', 'cases.edit'],
         [['POST'], '#^/leads/(L[a-f0-9]{14})/pay$#', 'perm', 'leads.edit'],
         [['POST'], '#^/leads/(L[a-f0-9]{14})/pay/([a-f0-9]{8})$#', 'perm', 'leads.pay_confirm'],
         [['POST'], '#^/leads/(L[a-f0-9]{14})/contract$#', 'perm', 'leads.pay_confirm'],

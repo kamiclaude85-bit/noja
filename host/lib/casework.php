@@ -1,0 +1,184 @@
+<?php
+/**
+ * «بخش مشتری» of an active case (پرونده فعال): what the customer wants (`want`, copied from the lead at «پرداخت شد»),
+ * the state of every ad for this case, and the alerts for new ads. The matching itself is src/leadmatch.js (matchCase),
+ * run by the bot (src/casebot.js) and by the panel: nothing of it is repeated here.
+ *
+ *   radyab_case_ads { case_id, token, state new|seen|ok|rejected, reason, checklist JSON, suggested, updated }  PK (case_id, token)
+ * Ads are never deleted: a rejected ad stays here with its reason and can be restored (state back to «seen»).
+ */
+declare(strict_types=1);
+
+if (!defined('RADYAB')) { http_response_code(403); exit('Forbidden'); }
+
+const CASE_AD_STATES = ['new' => 'تازه', 'seen' => 'دیده‌شده', 'ok' => 'تأییدشده', 'rejected' => 'ردشده'];
+const CASE_REJECT_REASONS = ['شاسی آسیب‌دیده', 'بیش از یک لکه رنگ', 'ضربهٔ صندوق', 'قیمت بالا', 'سایر'];
+const CASE_WANT_KEYS = ['models', 'exclude', 'priceMin', 'priceMax', 'yearMin', 'yearMax', 'minYear', 'kmMax', 'trim', 'maxPaintedPanels', 'gearbox', 'colors', 'body', 'noBody', 'origin', 'noChinese', 'bodyCond', 'visitCity', 'cash'];
+const CASE_SMS_GAP_MS = 3600000;      // at most one SMS an hour for a case
+const CASE_HOURS = [8, 22];           // alerts by SMS only inside these hours (Tehran)
+
+function case_ads_table(): void {
+    static $done = false;
+    if ($done) return;
+    $sqlite = RADYAB_DB_DRIVER === 'sqlite';
+    $text = $sqlite ? 'TEXT' : 'LONGTEXT';
+    $engine = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
+    db()->exec("CREATE TABLE IF NOT EXISTS radyab_case_ads (case_id VARCHAR(32) NOT NULL, token VARCHAR(40) NOT NULL, state VARCHAR(12) NOT NULL DEFAULT 'new', reason VARCHAR(60) NOT NULL DEFAULT '', checklist $text, suggested BIGINT NOT NULL DEFAULT 0, updated BIGINT NOT NULL DEFAULT 0, PRIMARY KEY (case_id, token))$engine");
+    $done = true;
+}
+
+/** Only the known keys, cleaned. maxPaintedPanels defaults to 1. */
+function case_want_clean($w): array {
+    $w = is_array($w) ? $w : [];
+    $out = [];
+    foreach (CASE_WANT_KEYS as $k) if (array_key_exists($k, $w)) $out[$k] = $w[$k];
+    foreach (['priceMin', 'priceMax', 'yearMin', 'yearMax', 'minYear', 'kmMax'] as $k) if (isset($out[$k])) $out[$k] = max(0, (int) $out[$k]);
+    foreach (['models', 'exclude'] as $k) if (isset($out[$k])) {
+        $out[$k] = array_values(array_map(function ($m) { return ['label' => mb_substr((string) ($m['label'] ?? ''), 0, 80), 'keys' => array_values(array_map('strval', array_slice((array) ($m['keys'] ?? []), 0, 10)))]; }, array_slice(array_filter((array) $out[$k], 'is_array'), 0, 10)));
+    }
+    foreach (['trim', 'visitCity', 'gearbox', 'bodyCond'] as $k) if (isset($out[$k])) $out[$k] = mb_substr(trim((string) $out[$k]), 0, 80);
+    $out['maxPaintedPanels'] = isset($out['maxPaintedPanels']) ? max(0, min(20, (int) $out['maxPaintedPanels'])) : 1;
+    return $out;
+}
+
+/** Open cases the bot should look ads up for. A closed or deleted case is not here: its searches and alerts stop. */
+function cases_open(): array {
+    cases_table();
+    $out = [];
+    foreach (db()->query('SELECT rec, version, deleted FROM radyab_cases WHERE deleted = 0')->fetchAll() as $r) {
+        $rec = case_row($r);
+        if (!$rec || ($rec['stage'] ?? 'active') === 'settled' || empty($rec['want']) || !is_array($rec['want'])) continue;
+        $out[] = $rec;
+    }
+    return $out;
+}
+
+function case_feed(): array {
+    $now = kv_get('case_runnow', []);
+    $out = [];
+    foreach (cases_open() as $c) {
+        $out[] = ['id' => $c['id'], 'want' => case_want_clean($c['want']), 'runNow' => (int) ($now[$c['id']] ?? 0)];
+    }
+    return $out;
+}
+
+function case_ads_of(string $caseId): array {
+    case_ads_table();
+    $st = db()->prepare('SELECT token, state, reason, checklist, suggested, updated FROM radyab_case_ads WHERE case_id = ?');
+    $st->execute([$caseId]);
+    $out = [];
+    foreach ($st->fetchAll() as $r) $out[$r['token']] = ['state' => $r['state'], 'reason' => $r['reason'], 'checklist' => jdec($r['checklist']) ?: new stdClass(), 'suggested' => (int) $r['suggested'], 'updated' => (int) $r['updated']];
+    return $out;
+}
+
+/** One ad of one case: state, reason, checklist. Restoring a rejected ad = state «seen». */
+function case_ad_set(string $caseId, array $b): array {
+    case_ads_table();
+    $rec = case_load($caseId);
+    if (!$rec || !empty($rec['deletedAt'])) throw new CrmError('پرونده پیدا نشد.');
+    $t = (string) ($b['token'] ?? '');
+    if (!preg_match('/^[A-Za-z0-9_-]{4,40}$/', $t)) throw new CrmError('آگهی نامعتبر.');
+    $cur = case_ads_of($caseId)[$t] ?? ['state' => 'new', 'reason' => '', 'checklist' => new stdClass(), 'suggested' => now_ms()];
+    $state = isset($b['state']) ? (string) $b['state'] : $cur['state'];
+    if (!isset(CASE_AD_STATES[$state])) throw new CrmError('وضعیت نامعتبر.');
+    $reason = $state === 'rejected' ? mb_substr(trim((string) ($b['reason'] ?? $cur['reason'])), 0, 60) : '';
+    if ($state === 'rejected' && !in_array($reason, CASE_REJECT_REASONS, true)) throw new CrmError('دلیل رد را از فهرست انتخاب کن.');
+    $cl = (array) $cur['checklist'];
+    if (is_array($b['checklist'] ?? null)) {
+        $in = $b['checklist'];
+        if (isset($in['painted'])) $cl['painted'] = max(0, min(20, (int) $in['painted']));
+        foreach (['chassis', 'tray', 'trunk', 'impact'] as $k) if (isset($in[$k])) $cl[$k] = in_array($in[$k], ['ok', 'bad', ''], true) ? $in[$k] : '';
+        if (isset($in['note'])) $cl['note'] = mb_substr(trim((string) $in['note']), 0, 500);
+    }
+    $now = now_ms();
+    db()->prepare('REPLACE INTO radyab_case_ads (case_id, token, state, reason, checklist, suggested, updated) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        ->execute([$caseId, $t, $state, $reason, jenc($cl), (int) $cur['suggested'] ?: $now, $now]);
+    act_log('case_ad', (string) ($rec['name'] ?: 'پرونده'), $t . ' ' . $state);
+    return ['token' => $t, 'state' => $state, 'reason' => $reason, 'checklist' => $cl, 'updated' => $now];
+}
+
+function case_hour_ok(int $ms): bool {
+    $h = (int) date('G', intdiv($ms, 1000));
+    return $h >= CASE_HOURS[0] && $h < CASE_HOURS[1];
+}
+
+/**
+ * The bot's matches: { at, matches: { caseId: { items: [{ t, f, inB }] } } }.
+ * An ad new to the case is saved as «new» (never again if it is already there, whatever its state: a rejected ad stays rejected).
+ * The first time a case is seen only its ads are noted (no alert for what was there). Later new, in-budget ads make ONE alert for
+ * the case (panel: owner + responsible expert) and at most one SMS an hour to the owner.
+ */
+function case_matches_save(array $b): array {
+    case_ads_table();
+    $in = is_array($b['matches'] ?? null) ? $b['matches'] : [];
+    $now = now_ms();
+    $open = [];
+    foreach (cases_open() as $c) $open[$c['id']] = $c;
+    $seenCases = kv_get('case_seen', []);
+    $smsAt = kv_get('case_sms_at', []);
+    $made = 0;
+    foreach (array_slice($in, 0, 500, true) as $id => $m) {
+        $id = (string) $id;
+        if (!isset($open[$id]) || !is_array($m)) continue;
+        $have = case_ads_of($id);
+        $fresh = [];
+        $ins = db()->prepare('INSERT INTO radyab_case_ads (case_id, token, state, reason, checklist, suggested, updated) VALUES (?, ?, ?, ?, ?, ?, ?)');
+        foreach (array_slice((array) ($m['items'] ?? []), 0, 200) as $it) {
+            $t = is_array($it) ? (string) ($it['t'] ?? '') : '';
+            if (!preg_match('/^[A-Za-z0-9_-]{4,40}$/', $t) || isset($have[$t])) continue;
+            $first = empty($seenCases[$id]);
+            $ins->execute([$id, $t, $first ? 'seen' : 'new', '', '{}', $now, $now]); // what was there at the start is not «new»
+            if (!$first && !empty($it['inB'])) $fresh[] = $t;
+        }
+        $seenCases[$id] = $now;
+        if (!$fresh) continue;
+        $c = $open[$id];
+        $name = (string) ($c['name'] ?: 'مشتری');
+        $title = fa_num(count($fresh)) . ' آگهی تازه برای ' . $name;
+        $url = '#/cases';
+        $lead = lead_load((string) ($c['leadId'] ?? ''));
+        $users = [];
+        $owner = user_by_id(PERM_OWNER_USER);
+        if ($owner) $users[(string) $owner['id']] = $owner;
+        if ($lead && !empty($lead['assignedTo'])) { $x = user_by_id((string) $lead['assignedTo']); if ($x && !empty($x['active'])) $users[(string) $x['id']] = $x; }
+        foreach ($users as $u) {
+            try { if (alerts_emit($u, 'case_ad', 'case_ad:' . $id . ':' . $fresh[0], $title, 'در بودجه و هنوز بررسی‌نشده', $url)) $made++; } catch (Throwable $e) { /* the panel alert is best-effort */ }
+        }
+        // one SMS an hour for the case, only in working hours, through the one door (test mode and blacklist apply)
+        if (case_hour_ok($now) && $now - (int) ($smsAt[$id] ?? 0) >= CASE_SMS_GAP_MS) {
+            $n = notify_settings();
+            if ($n['sms']['mobile'] !== '' && $n['sms']['apiKey'] !== '') {
+                $r = sms_send(['type' => 'case_alert', 'phone' => $n['sms']['mobile'], 'key' => $n['sms']['apiKey'], 'tpl' => 'line:' . (int) $n['sms']['line'],
+                    'bulk' => ['line' => (int) $n['sms']['line'], 'text' => mb_substr($title . "\nردیاب", 0, 300)]]);
+                $smsAt[$id] = $now; // a refused or test-mode try counts too: no flood
+            }
+        }
+    }
+    kv_set('case_seen', $seenCases);
+    kv_set('case_sms_at', $smsAt);
+    return ['ok' => true, 'alerts' => $made];
+}
+
+function casework_route(string $path, string $method): bool {
+    if ($path === '/cases/match-feed' && $method === 'GET') {
+        if (empty($_SERVER['HTTP_X_RADYAB_KEY'])) json_out(403, ['error' => 'فقط ربات']);
+        json_out(200, ['cases' => case_feed(), 'now' => now_ms()]);
+    }
+    if ($path === '/cases/matches' && $method === 'POST') {
+        if (empty($_SERVER['HTTP_X_RADYAB_KEY'])) json_out(403, ['error' => 'فقط ربات']);
+        json_out(200, case_matches_save(body_json(5000000)));
+    }
+    if (preg_match('#^/cases/(C[a-f0-9]{14})/ads$#', $path, $m) && $method === 'GET') {
+        json_out(200, ['ads' => case_ads_of($m[1]), 'states' => CASE_AD_STATES, 'reasons' => CASE_REJECT_REASONS]);
+    }
+    if (preg_match('#^/cases/(C[a-f0-9]{14})/ad$#', $path, $m) && $method === 'POST') {
+        json_out(200, ['ad' => case_ad_set($m[1], body_json(20000))]);
+    }
+    if (preg_match('#^/cases/(C[a-f0-9]{14})/run-now$#', $path, $m) && $method === 'POST') {
+        $x = kv_get('case_runnow', []);
+        $x[$m[1]] = now_ms();
+        kv_set('case_runnow', $x);
+        json_out(200, ['ok' => true, 'at' => $x[$m[1]]]);
+    }
+    return false;
+}

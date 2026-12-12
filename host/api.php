@@ -13,6 +13,7 @@ require __DIR__ . '/lib/store.php';
 require __DIR__ . '/lib/leads.php';
 require __DIR__ . '/lib/leadpay.php';
 require __DIR__ . '/lib/cases.php';
+require __DIR__ . '/lib/casework.php';
 require __DIR__ . '/lib/jalali.php';
 require __DIR__ . '/lib/leadvisit.php';
 require __DIR__ . '/lib/finance.php';

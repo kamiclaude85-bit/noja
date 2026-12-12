@@ -496,7 +496,7 @@ App.deriveAds = (r) => {
     // how long an ad stays «فعال» / «قدیمی» (days not seen), also a hidden entry
     const lifeEntry = r.searches.find((s) => s.criteria && s.criteria.hidden && s.criteria.life);
     App.life = globalThis.NojaDeals.cleanLife(lifeEntry && lifeEntry.criteria.life);
-    App.searches = r.searches.filter((s) => !(s.criteria && s.criteria.hidden)).sort((a, b) => (b.lastRunAt || 0) - (a.lastRunAt || 0));
+    App.searches = r.searches.filter((s) => !(s.criteria && (s.criteria.hidden || s.criteria.caseSearch))).sort((a, b) => (b.lastRunAt || 0) - (a.lastRunAt || 0));
     App.meta = { stages: r.stages, activeStages: r.activeStages, rejectReasons: r.rejectReasons, callResults: r.callResults };
     // with Bama's new-car prices of the day: a used car's usual price is never above them
     App.deals = globalThis.NojaDeals.computeDeals(App.marketPosts, { newPrices: App.bamaPrices && App.bamaPrices.items, life: App.life });

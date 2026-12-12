@@ -130,7 +130,7 @@ function case_handoff(string $leadId): array {
         $case = [
             'id' => 'C' . rand_id(7), 'leadId' => $leadId, 'name' => (string) ($lead['name'] ?? ''),
             'phone' => $key !== '' ? $key : (string) ($lead['phone'] ?? ''), 'source' => (string) ($lead['source'] ?? ''),
-            'stage' => 'active', 'notes' => [], 'createdAt' => $now, 'createdBy' => $u ? (string) $u['name'] : '',
+            'stage' => 'active', 'want' => case_want_clean($lead['want'] ?? []), 'notes' => [], 'createdAt' => $now, 'createdBy' => $u ? (string) $u['name'] : '',
         ];
         $pdo = db();
         $pdo->beginTransaction();
@@ -171,6 +171,7 @@ function case_patch(string $id, array $b): array {
     $clean = function ($v, int $n): string { return mb_substr(trim(preg_replace('/[\x00-\x08\x0b\x0c\x0e-\x1f]/u', '', (string) $v) ?? ''), 0, $n); };
     if (array_key_exists('name', $set)) $rec['name'] = $clean($set['name'], 120);
     if (array_key_exists('source', $set)) $rec['source'] = $clean($set['source'], 60);
+    if (array_key_exists('want', $set)) $rec['want'] = case_want_clean($set['want']);
     if (isset($set['stage'])) {
         if (!isset(CASE_STAGES[(string) $set['stage']])) throw new CrmError('مرحلهٔ نامعتبر.');
         $rec['stage'] = (string) $set['stage'];
@@ -206,6 +207,7 @@ function case_delete(string $id, array $b): array {
 }
 
 function cases_route(string $path, string $method): void {
+    if (strpos($path, '/cases/match') === 0 || preg_match('#^/cases/C[a-f0-9]{14}/(ads|ad|run-now)$#', $path)) { if (strpos($path, '/cases/match') !== 0) require_user(); cases_table(); casework_route($path, $method); }
     require_user();
     cases_table();
     if ($path === '/cases' && $method === 'GET') {

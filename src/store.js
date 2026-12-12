@@ -31,7 +31,7 @@ const BACKUP_NAME_RE = /^(radyab|noja)-\d{4}-\d{2}-\d{2}(-wipe)?(-\d+)?\.json\.g
 const WIPE_LABEL = 'قبل از حذف همهٔ جستجوها';
 const backupLabel = (name) => (/-wipe(-|\.)/.test(name) ? WIPE_LABEL : '');
 /** A saved search of yours (not a hidden entry: the daily check's switch, the caps, Bama's prices). */
-const isUserSearch = (key, s) => !String(key).startsWith('__') && !(s && s.criteria && s.criteria.hidden);
+const isUserSearch = (key, s) => !String(key).startsWith('__') && !(s && s.criteria && (s.criteria.hidden || s.criteria.caseSearch));
 
 function writeJson(file, data) {
   fs.writeFileSync(`${file}.tmp`, JSON.stringify(data));

@@ -16,7 +16,7 @@ declare(strict_types=1);
 
 if (!defined('RADYAB')) { http_response_code(403); exit('Forbidden'); }
 
-const SMS_TYPES = ['otp' => 'کد ورود', 'alert' => 'هشدار مالک', 'lead_na' => 'جواب نداد', 'lead_msg' => 'پیام مشتری', 'bulk' => 'گروهی', 'other' => 'سایر'];
+const SMS_TYPES = ['otp' => 'کد ورود', 'alert' => 'هشدار مالک', 'lead_na' => 'جواب نداد', 'lead_msg' => 'پیام مشتری', 'bulk' => 'گروهی', 'case_alert' => 'آگهی تازهٔ پرونده', 'other' => 'سایر'];
 const SMS_STATES = ['sent', 'skipped', 'failed', 'test'];
 
 function sms_tables(bool $force = false): void {

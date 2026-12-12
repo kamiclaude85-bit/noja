@@ -207,3 +207,30 @@ test('price band and the «under 1.3B ⇒ no auto-search» rule', () => {
   const s = B.autoSearchesFor([lead('a', 3e9), lead('b', 3e9), lead('c', 1e9)]);
   assert.equal(s.length, 1); // same model and band: one search
 });
+
+test('case section: a rejected ad never returns to the options, stays rejected, and can be restored', () => {
+  const { posts, deals } = setup();
+  const want = { models: M206, priceMin: 600e6, priceMax: 800e6, trim: '2', minYear: 1396, maxPaintedPanels: 1 };
+  const r = M.matchCase(want, posts, deals, { now: NOW, life: LIFE });
+  assert.ok(r.items.some((x) => x.token === 'cheapNew') && r.items.some((x) => x.token === 'painted'));
+  assert.ok(r.items.findIndex((x) => x.token === 'painted') > r.items.findIndex((x) => x.token === 'cheapNew'), 'a paint hint only ranks lower');
+  const a = M.splitByState(r.items, { cheapNew: { state: 'rejected', reason: 'قیمت بالا' } });
+  assert.ok(!a.options.some((x) => x.token === 'cheapNew'));
+  assert.equal(a.rejected[0].reason, 'قیمت بالا');
+  const gone = M.splitByState(r.items.filter((x) => x.token !== 'cheapNew'), { cheapNew: { state: 'rejected', reason: 'سایر' } }, posts);
+  assert.equal(gone.rejected.length, 1, 'stays in رد شده‌ها even when it no longer matches');
+  assert.ok(M.splitByState(r.items, { cheapNew: { state: 'seen' } }).options.some((x) => x.token === 'cheapNew'), 'restored');
+});
+
+test('case section: «why nothing found» counts the ads with each filter let go', () => {
+  const { posts, deals } = setup();
+  const c = M.relaxedCounts({ models: M206, priceMin: 600e6, priceMax: 650e6, trim: '3', minYear: 1400 }, posts, deals, { now: NOW, life: LIFE });
+  assert.equal(c.asked, 0);
+  assert.ok(c.noBudget === 0 && c.noYear === 0 && c.noKm === 0);
+  assert.ok(c.noTrim === 0, 'year 1400 still blocks');
+  const d = M.relaxedCounts({ models: M206, priceMin: 600e6, priceMax: 650e6, trim: '3', minYear: 1396 }, posts, deals, { now: NOW, life: LIFE });
+  assert.equal(d.asked, 0);
+  assert.ok(d.noTrim > 0 && d.noBudget === 0);
+  const e = M.relaxedCounts({ models: M206, priceMin: 600e6, priceMax: 650e6, trim: '2', minYear: 1400 }, posts, deals, { now: NOW, life: LIFE });
+  assert.ok(e.noYear > 0 && e.asked === 0);
+});
