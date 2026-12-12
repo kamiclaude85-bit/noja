@@ -79,6 +79,7 @@ try {
     // ---------- «پیگیری لید»: the online panel (session), the PC panel (bot key), machines (intake key) ----------
     if ($path === '/lead-intake' || $path === '/leads' || strpos($path, '/leads/') === 0) leads_route($path, $method);
     if (preg_match('#^/(contacts|sms)(/|$)#', $path)) ct_route($path, $method);
+    if ($path === '/smslog' || strpos($path, '/smslog/') === 0) sms_route($path, $method);
     if ($path === '/cases' || strpos($path, '/cases/') === 0) cases_route($path, $method);
     if ($path === '/seller-matches' || strpos($path, '/seller-matches/') === 0) sm_route($path, $method);
 

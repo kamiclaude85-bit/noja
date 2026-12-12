@@ -18,6 +18,7 @@ const NOTIFY_DEFAULTS = [
     'quiet' => ['enabled' => true, 'from' => 23, 'to' => 8],
 ];
 const NOTIFY_BASES = ['bale' => 'https://tapi.bale.ai', 'telegram' => 'https://api.telegram.org', 'sms' => 'https://api.sms.ir'];
+require_once __DIR__ . '/sms.php'; // the one door of every SMS
 
 function fa_digits(string $s): string { return strtr($s, ['0' => '۰', '1' => '۱', '2' => '۲', '3' => '۳', '4' => '۴', '5' => '۵', '6' => '۶', '7' => '۷', '8' => '۸', '9' => '۹']); }
 function fa_num($n): string { return fa_digits(number_format((float) $n, 0, '.', '٬')); }
@@ -163,10 +164,11 @@ function notify_deliver(string $text, ?array $s = null): void {
     if ($ch === 'bale' || $ch === 'telegram') {
         notify_bot_call($s, $ch, 'sendMessage', ['chat_id' => $s[$ch]['chatId'], 'text' => $text]);
     } elseif ($ch === 'sms') {
-        [$code, $data] = http_post_json(NOTIFY_BASES['sms'] . '/v1/send/bulk',
-            ['lineNumber' => (int) $s['sms']['line'], 'messageText' => mb_substr($text, 0, 600), 'mobiles' => [$s['sms']['mobile']], 'sendDateTime' => null],
-            ['x-api-key: ' . $s['sms']['apiKey']]);
-        if ($code >= 400 || ($data['status'] ?? 0) !== 1) throw new CrmError('پاسخ sms.ir: ' . ($data['message'] ?? $code));
+        // the owner's own alert: exempt from the blacklist and the test mode (sms.php)
+        $r = sms_send(['type' => 'alert', 'exempt' => true, 'phone' => $s['sms']['mobile'], 'key' => $s['sms']['apiKey'], 'tpl' => 'line:' . (int) $s['sms']['line'],
+            'bulk' => ['line' => (int) $s['sms']['line'], 'text' => mb_substr($text, 0, 600)]]);
+        if ($r['thrown']) throw new CrmError($r['reason']);
+        if (!$r['ok']) throw new CrmError('پاسخ sms.ir: ' . ($r['data']['message'] ?? $r['code']));
     } else {
         throw new CrmError('روش ارسال انتخاب نشده است.');
     }

@@ -59,6 +59,9 @@ const RADYAB_BOT_KEY = 'rk_test';
   assert.deepEqual(o.loginSend, [true, 2, '09120001234', 814468, 4], 'the login code goes by the template, 4 digits');
   assert.deepEqual(o.sendFail, [false, 'send', 0], 'a failed send leaves no live code');
   assert.equal(o.maskNoFull, true, 'the key is never in the public settings');
+  assert.deepEqual(o.otpLogDown, [true, ''], 'the login code goes out even when the SMS log write throws');
+  assert.deepEqual(o.otpLogRows, [1, 'otp', 'sent', true], 'once the log works, one row, no key in it');
+  assert.deepEqual(o.smsGate, ['skipped', 'test', 'sent', 'sent', 2, ['skipped', 'test', 'sent', 'sent'], 'L1', true], 'blacklist skips, test mode sends nothing (the login code is exempt), each leaves one log row, no message text in the log');
   assert.equal(o.bypass, false, 'config bypass: the user goes in with the password alone');
   console.log('otp test: all checks passed');
 } finally {

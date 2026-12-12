@@ -820,16 +820,12 @@ function lead_sms_na(array $rec, int $attempt, int $newEvents = 0): array {
         $rec = $claimed;
         $name = trim((string) ($rec['name'] ?? ''));
         try {
-            if ((int) $s['templateId'] > 0) {
-                [$code, $data] = http_post_json(NOTIFY_BASES['sms'] . '/v1/send/verify',
-                    ['mobile' => $phone, 'templateId' => (int) $s['templateId'], 'parameters' => [['name' => $s['param'] ?: 'NAME', 'value' => $name]]],
-                    ['x-api-key: ' . $n['sms']['apiKey']]);
-            } else {
-                [$code, $data] = http_post_json(NOTIFY_BASES['sms'] . '/v1/send/bulk',
-                    ['lineNumber' => (int) $n['sms']['line'], 'messageText' => str_replace('{name}', $name, $s['text']), 'mobiles' => [$phone], 'sendDateTime' => null],
-                    ['x-api-key: ' . $n['sms']['apiKey']]);
-            }
-            if ($code >= 400 || ($data['status'] ?? 0) !== 1) throw new CrmError('پاسخ sms.ir: ' . ($data['message'] ?? $code));
+            $q = ['type' => 'lead_na', 'phone' => $phone, 'key' => $n['sms']['apiKey'], 'ref' => ['lead' => (string) $rec['id']]];
+            if ((int) $s['templateId'] > 0) $q += ['tpl' => (string) (int) $s['templateId'], 'verify' => ['templateId' => (int) $s['templateId'], 'parameters' => [['name' => $s['param'] ?: 'NAME', 'value' => $name]]]];
+            else $q += ['tpl' => 'line:' . (int) $n['sms']['line'], 'bulk' => ['line' => (int) $n['sms']['line'], 'text' => str_replace('{name}', $name, $s['text'])]];
+            $r = sms_send($q);
+            if ($r['state'] === 'skipped' || $r['state'] === 'test' || $r['thrown']) throw new CrmError($r['reason']);
+            if (!$r['ok']) throw new CrmError('پاسخ sms.ir: ' . ($r['data']['message'] ?? $r['code']));
             $day['n'] = (int) $day['n'] + 1;
             kv_set('lead_sms_day', $day);
             $note = 'پیامک «تماس گرفتیم» رفت (تلاش ' . fa_digits((string) $attempt) . ((int) $s['templateId'] > 0 ? '، با پترن' : '') . ')';

@@ -74,6 +74,28 @@ $GLOBALS['otp_sender'] = function () { return [false, 'down']; };
 $r = otp_send_login($u, now_ms() + 300000);
 $out['sendFail'] = [$r['ok'], $r['error'], (int) $pdo->query("SELECT COUNT(*) FROM radyab_otp WHERE user_id = '" . $u['id'] . "'")->fetchColumn()];
 $out['maskNoFull'] = strpos(json_encode(otp_public()), 'test-key-not-real') === false;
+// 7. the code still goes out when the SMS log cannot be written (sms.php: the log never blocks a login code)
+unset($GLOBALS['otp_sender']);
+$GLOBALS['sms_http'] = function ($q) { return [200, ['status' => 1, 'message' => 'ok']]; };
+$GLOBALS['sms_log_throw'] = true;
+$out['otpLogDown'] = otp_sms('09120001234', 5, '1234');
+unset($GLOBALS['sms_log_throw']);
+$out['otpLogUp'] = otp_sms('09120001234', 5, '1234');
+$row = $pdo->query("SELECT type, status, phone, tpl FROM radyab_sms_log")->fetchAll(PDO::FETCH_ASSOC);
+$out['otpLogRows'] = [count($row), $row[0]['type'] ?? '', $row[0]['status'] ?? '', strpos(json_encode($row), 'test-key-not-real') === false];
+// 8. blacklist, test mode and the log for an ordinary message (not exempt): skipped / test / sent, one row each, no key and no text in the log
+$pdo->prepare("INSERT INTO radyab_sms_black (phone, at) VALUES ('09120005555', 1)")->execute();
+$hits = 0; $GLOBALS['sms_http'] = function ($q) use (&$hits) { $hits++; return [200, ['status' => 1]]; };
+$mk = function ($p) { return ['type' => 'lead_msg', 'phone' => $p, 'key' => 'test-key-not-real', 'tpl' => 'x:1', 'bulk' => ['line' => 1, 'text' => 'SECRET-BODY'], 'ref' => ['lead' => 'L1']]; };
+$a = sms_send($mk('+98 912 000 5555'));
+kv_set('sms_ctl', ['testMode' => true]);
+$b = sms_send($mk('09120006666'));
+$o = sms_send(['type' => 'otp', 'exempt' => true, 'phone' => '09120006666', 'key' => 'k', 'verify' => ['templateId' => 1, 'parameters' => []]]);
+kv_set('sms_ctl', ['testMode' => false]);
+$c = sms_send($mk('09120006666'));
+$rows = $pdo->query("SELECT status, type, lead_id FROM radyab_sms_log WHERE id > (SELECT MAX(id) - 4 FROM radyab_sms_log) ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+$out['smsGate'] = [$a['state'], $b['state'], $o['state'], $c['state'], $hits, array_column($rows, 'status'), $rows[0]['lead_id'] ?? '',
+    strpos(json_encode($pdo->query('SELECT * FROM radyab_sms_log')->fetchAll(PDO::FETCH_ASSOC)), 'SECRET-BODY') === false];
 define('RADYAB_OTP_BYPASS', ['boss']);
 $out['bypass'] = otp_required($u);
 echo json_encode($out, JSON_UNESCAPED_UNICODE);

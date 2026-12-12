@@ -37,6 +37,8 @@ function perm_catalog(): array {
         'leads.import'    => ['واردکردن لید از اکسل', 'لیدها'],
         'leads.pay_confirm' => ['تأیید پیش‌پرداخت و قرارداد حضوری', 'لیدها'],
         'leads.settings'  => ['تنظیمات لیدها (پیامک، کلید ورودی، ساعت کاری)', 'لیدها'],
+        'sms.view'        => ['دیدن گزارش پیامک، لیست سیاه و تنظیمات آن', 'پیامک'],
+        'sms.manage'      => ['حالت آزمایشی، حد اعتبار و لیست سیاه پیامک', 'پیامک'],
         'cases.view'      => ['دیدن پرونده‌های فعال', 'پرونده‌ها'],
         'cases.edit'      => ['ویرایش پرونده‌های فعال', 'پرونده‌ها'],
         'cases.delete'    => ['حذف پرونده (با دلیل)', 'پرونده‌ها'],
@@ -72,12 +74,12 @@ function perm_catalog(): array {
 function perm_default_roles(): array {
     return [
         'manager' => ['name' => 'مدیر', 'perms' => [
-            'dash.view', 'leads.view', 'leads.add', 'leads.edit', 'leads.delete', 'leads.assign', 'leads.phone_full', 'leads.export', 'leads.import', 'leads.settings', 'leads.pay_confirm', 'cases.view', 'cases.edit', 'cases.delete',
+            'dash.view', 'leads.view', 'leads.add', 'leads.edit', 'leads.delete', 'leads.assign', 'leads.phone_full', 'leads.export', 'leads.import', 'leads.settings', 'leads.pay_confirm', 'cases.view', 'cases.edit', 'cases.delete', 'sms.view', 'sms.manage',
             'market.ads', 'market.ads_edit', 'market.prices', 'market.searches', 'market.bot', 'deals.view', 'deals.edit', 'commission.view', 'reports.view',
             'sms.send', 'sms.bulk', 'sms.contacts', 'contacts.manage', 'activity.view', 'dash.manager', 'account.own']],
         // a partner: everything a manager has, and the money
         'partner' => ['name' => 'شریک', 'perms' => [
-            'dash.view', 'leads.view', 'leads.add', 'leads.edit', 'leads.delete', 'leads.assign', 'leads.phone_full', 'leads.export', 'leads.import', 'leads.settings', 'leads.pay_confirm', 'cases.view', 'cases.edit', 'cases.delete',
+            'dash.view', 'leads.view', 'leads.add', 'leads.edit', 'leads.delete', 'leads.assign', 'leads.phone_full', 'leads.export', 'leads.import', 'leads.settings', 'leads.pay_confirm', 'cases.view', 'cases.edit', 'cases.delete', 'sms.view', 'sms.manage',
             'market.ads', 'market.ads_edit', 'market.prices', 'market.searches', 'market.bot', 'deals.view', 'deals.edit', 'commission.view', 'reports.view',
             'sms.send', 'sms.bulk', 'sms.contacts', 'contacts.manage', 'activity.view', 'dash.manager', 'account.own', 'finance.view', 'finance.edit', 'finance.settings']],
         'sales' => ['name' => 'کارشناس فروش', 'perms' => [
@@ -159,6 +161,17 @@ function perm_seed(): void {
                 if (is_array($pl)) $pdo->prepare('UPDATE radyab_roles SET perms = ? WHERE id = ?')->execute([jenc(array_values(array_unique(array_merge($pl, ['cases.view', 'cases.edit', 'cases.delete'])))), $rid]);
             }
             kv_set('perm_cases_seeded', 1);
+        }
+        // the SMS log and settings: same, once
+        if (!kv_get('perm_smslog_seeded')) {
+            foreach (['manager', 'partner'] as $rid) {
+                $st = $pdo->prepare('SELECT perms FROM radyab_roles WHERE id = ?');
+                $st->execute([$rid]);
+                $pl = $st->fetchColumn();
+                $pl = $pl ? jdec((string) $pl) : null;
+                if (is_array($pl)) $pdo->prepare('UPDATE radyab_roles SET perms = ? WHERE id = ?')->execute([jenc(array_values(array_unique(array_merge($pl, ['sms.view', 'sms.manage'])))), $rid]);
+            }
+            kv_set('perm_smslog_seeded', 1);
         }
         // the one user of before: the owner, with the same name and password (nobody is locked out)
         if ((int) $pdo->query('SELECT COUNT(*) FROM radyab_users')->fetchColumn() === 0) {

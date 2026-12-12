@@ -253,8 +253,10 @@ function ct_sms_send(string $phone, string $text): array
     }
     $n = notify_settings();
     try {
-        [$code, $data] = http_post_json(NOTIFY_BASES['sms'] . '/v1/send/bulk', ['lineNumber' => (int) $n['sms']['line'], 'messageText' => $text, 'mobiles' => [$phone], 'sendDateTime' => null], ['x-api-key: ' . $n['sms']['apiKey']]);
-        if ($code >= 400 || ($data['status'] ?? 0) !== 1) return ['ok' => false, 'message' => 'sms.ir رد کرد: ' . mb_substr((string) ($data['message'] ?? $code), 0, 120)];
+        $r = sms_send(['type' => 'bulk', 'phone' => $phone, 'key' => $n['sms']['apiKey'], 'tpl' => 'line:' . (int) $n['sms']['line'], 'bulk' => ['line' => (int) $n['sms']['line'], 'text' => $text]]);
+        if ($r['state'] === 'skipped' || $r['state'] === 'test') return ['ok' => false, 'message' => $r['reason']];
+        if ($r['thrown']) throw new CrmError($r['reason']);
+        if (!$r['ok']) return ['ok' => false, 'message' => 'sms.ir رد کرد: ' . mb_substr((string) ($r['data']['message'] ?? $r['code']), 0, 120)];
     } catch (Throwable $e) {
         return ['ok' => false, 'message' => 'به sms.ir وصل نشد'];
     }

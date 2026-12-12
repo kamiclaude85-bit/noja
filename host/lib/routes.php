@@ -53,6 +53,13 @@ function route_rules(): array {
         [['GET', 'POST'], '#^/leads/messages$#', 'perm', 'leads.settings'],
         [['POST'], '#^/leads/(L[a-f0-9]{14})/handoff$#', 'perm', 'leads.edit'],
         // the cases (cases.php)
+        // the SMS log, test mode, blacklist (lib/sms.php)
+        [['GET'], '#^/smslog$#', 'perm', 'sms.view'],
+        [['GET'], '#^/smslog/settings$#', 'perm', 'sms.view'],
+        [['POST'], '#^/smslog/settings$#', 'perm', 'sms.manage'],
+        [['GET'], '#^/smslog/blacklist$#', 'perm', 'sms.view'],
+        [['POST'], '#^/smslog/blacklist$#', 'perm', 'sms.manage'],
+        [['POST'], '#^/smslog/preview$#', 'perm', 'sms.view'],
         [['GET'], '#^/cases$#', 'perm', 'cases.view'],
         [['GET'], '#^/cases/(C[a-f0-9]{14})$#', 'perm', 'cases.view'],
         [['POST'], '#^/cases/(C[a-f0-9]{14})$#', 'perm', 'cases.edit'],

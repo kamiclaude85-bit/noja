@@ -104,10 +104,11 @@ function otp_sms(string $mobile, int $template, string $code): array {
     if (isset($GLOBALS['otp_sender'])) return ($GLOBALS['otp_sender'])($mobile, $template, $code);
     $key = otp_api_key();
     if ($key === '') return [false, 'کلید پیامک تنظیم نشده'];
-    try {
-        [$http, $data] = http_post_json(NOTIFY_BASES['sms'] . '/v1/send/verify', ['mobile' => $mobile, 'templateId' => $template, 'parameters' => [['name' => 'CODE', 'value' => $code]]], ['x-api-key: ' . $key]);
-    } catch (Throwable $e) { return [false, 'ارتباط با sms.ir برقرار نشد']; }
-    if ($http >= 400 || (int) ($data['status'] ?? 0) !== 1) return [false, 'پاسخ sms.ir: ' . mb_substr((string) ($data['message'] ?? $http), 0, 80)];
+    // exempt from the blacklist and the test mode; the log is written after the send and can never stop it (sms.php)
+    $r = sms_send(['type' => 'otp', 'exempt' => true, 'phone' => $mobile, 'key' => $key, 'tpl' => (string) $template,
+        'verify' => ['templateId' => $template, 'parameters' => [['name' => 'CODE', 'value' => $code]]]]);
+    if ($r['thrown']) return [false, 'ارتباط با sms.ir برقرار نشد'];
+    if (!$r['ok']) return [false, 'پاسخ sms.ir: ' . mb_substr((string) ($r['data']['message'] ?? $r['code']), 0, 80)];
     return [true, ''];
 }
 

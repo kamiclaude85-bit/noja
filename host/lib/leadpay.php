@@ -343,16 +343,20 @@ function lead_msg_send(string $key, array $rec, array $vars, bool $auto): array
     $needsLink = strpos($m['text'], '{link}') !== false;
     if ($needsLink && trim((string) $vars['link']) === '') return ['ok' => false, 'message' => 'لینک هنوز در تنظیمات وارد نشده'];
     try {
+        $q = ['type' => 'lead_msg', 'phone' => $phone, 'key' => $n['sms']['apiKey'], 'ref' => ['lead' => (string) ($rec['id'] ?? '')]];
         if ($byTemplate) {
             $params = [];
             foreach (LP_MSG_VARS as $v) if ((string) $vars[$v] !== '') $params[] = ['name' => strtoupper($v), 'value' => (string) $vars[$v]];
-            [$code, $data] = http_post_json(NOTIFY_BASES['sms'] . '/v1/send/verify', ['mobile' => $phone, 'templateId' => (int) $m['templateId'], 'parameters' => $params], ['x-api-key: ' . $n['sms']['apiKey']]);
+            $q += ['tpl' => $key . ':' . (int) $m['templateId'], 'verify' => ['templateId' => (int) $m['templateId'], 'parameters' => $params]];
         } else {
             $text = $m['text'];
             foreach (LP_MSG_VARS as $v) $text = str_replace('{' . $v . '}', (string) $vars[$v], $text);
-            [$code, $data] = http_post_json(NOTIFY_BASES['sms'] . '/v1/send/bulk', ['lineNumber' => (int) $n['sms']['line'], 'messageText' => $text, 'mobiles' => [$phone], 'sendDateTime' => null], ['x-api-key: ' . $n['sms']['apiKey']]);
+            $q += ['tpl' => $key . ':line:' . (int) $n['sms']['line'], 'bulk' => ['line' => (int) $n['sms']['line'], 'text' => $text]];
         }
-        if ($code >= 400 || ($data['status'] ?? 0) !== 1) return ['ok' => false, 'message' => 'sms.ir پیامک را رد کرد: ' . ($data['message'] ?? $code)];
+        $r = sms_send($q);
+        if ($r['state'] === 'skipped' || $r['state'] === 'test') return ['ok' => false, 'message' => $r['reason']];
+        if ($r['thrown']) throw new CrmError($r['reason']);
+        if (!$r['ok']) return ['ok' => false, 'message' => 'sms.ir پیامک را رد کرد: ' . ($r['data']['message'] ?? $r['code'])];
     } catch (Throwable $e) {
         return ['ok' => false, 'message' => 'به sms.ir وصل نشد'];
     }
