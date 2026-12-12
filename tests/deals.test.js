@@ -435,3 +435,28 @@ test('price guide: 5 ads of the same model, trim and year give numbers; fewer gi
   assert.equal(mixed.length, 1);
   assert.equal(mixed[0].enough, true);
 });
+
+test('price rules: an invalid price, a far outlier, a removed ad and too few ads (the calculation only)', () => {
+  const D = require('../src/deals');
+  const peers = [500, 505, 495, 510, 502, 498, 503, 497, 501, 499].map((p, i) => car('p' + i, p, 100000));
+  // a price above 20 billion toman is invalid: flagged, and never part of the market
+  const huge = car('huge', 49e6, 100000); // 49 trillion toman
+  assert.equal(D.invalidPrice(huge), true);
+  assert.equal(D.invalidPrice(car('ok', 500, 1)), false);
+  assert.equal(D.realPrice(huge), false);
+  // a far outlier (inside the cap) does not move the middle; the guide counts one ad less
+  const g = D.guideFor([...peers, car('odd', 5000, 100000)].map((p) => ({ ...p, mileage: 100000 })));
+  assert.equal(g.n, 10, 'the 5-billion ad is left out');
+  assert.ok(Math.abs(g.market - 500e6) < 6e6, `the middle stays near 500M, got ${g.market}`);
+  // a removed ad is never in the live market (it only stays in history)
+  const gone = car('gone', 300, 100000, { removed: Date.now() });
+  const out = D.computeDeals([...peers, gone, car('mine', 450, 100000)], { life: { activeDays: 3, oldDays: 7 } });
+  assert.ok(out.has('mine'));
+  assert.ok(!out.get('mine').reasons.some((r) => /۱۱ آگهی/.test(r)), 'the removed ad is not counted');
+  // too few ads: no verdict; but 3 ads of the model + year in other trims give an approximate guide, marked
+  const few = [car('x1', 500, 100000), car('x2', 510, 100000, { brand: 'پژو 206 تیپ ۳' }), car('x3', 490, 100000, { brand: 'پژو 206 تیپ ۵' }), car('x4', 505, 100000, { brand: 'پژو 206 تیپ ۶' })];
+  const r = D.computeDeals(few);
+  const nv = r.noVerdict.get('x1');
+  assert.ok(nv && !r.has('x1'), 'fewer than 5 of its own trim: no verdict');
+  assert.ok(nv.guide && nv.guide.allTrims === true && nv.guide.n >= 3, 'the widened guide says it covers every trim');
+});

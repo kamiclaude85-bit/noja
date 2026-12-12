@@ -40,12 +40,20 @@
   const STRICT_MIN = 0.15; // from 15% under, an ad must say enough about itself to be a special offer
   const GUIDE_MIN = 5; // fewer ads of the same model, trim and year: no verdict and no price guide (only an approximate guide, info)
   const GUIDE_SURE = 5;
+  const MAD_Z = 3.5; // a price more than this many (scaled) MADs from the group's middle is an outlier (modified z-score)
+  const MAD_FLOOR = 0.2; // ...but never tighter than ±20% of the middle (a group of equal prices keeps them)
+  const MAD_MIN = 8; // fewer ads than this in the group: the older fixed band instead of MAD
+  const WIDEN_MIN = 3; // same model + year, every trim together: this many ads give an approximate guide
   // «وام» as a word of its own: «میخوام» («I want») is not a loan
   const INSTALLMENT_RE = /پیش\s?پرداخت|اقساط|قسطی|(?<![؀-ۿ])وام(?![؀-ۿ])|لیزینگ|بیعانه|ضامن|شرایطی|چک\s?(صیادی|ماهانه)/;
   const HAVALEH_RE = /حواله/;
 
   /** A price that can be compared: there is one, and it is not a made-up one («۱٬۰۰۰ تومان»). */
-  const realPrice = (p) => !!p && p.price > 0 && !P.fakePrice(p.price);
+  // Prices are in toman (parser.fakePrice: under 10 million toman is not a car's price either). Above 20 billion toman is not a real
+  // car price: it never joins a market or the index, and the ad is flagged «قیمت نامعتبر» (kept, not deleted).
+  const MAX_PRICE = 20e9;
+  const invalidPrice = (p) => !!p && p.price > MAX_PRICE;
+  const realPrice = (p) => !!p && p.price > 0 && p.price <= MAX_PRICE && !P.fakePrice(p.price);
   const textOf = (p) => `${p.title || ''} ${p.description || ''} ${p.priceText || ''}`;
   const isInstallment = (p) => INSTALLMENT_RE.test(textOf(p));
   const isHavaleh = (p) => HAVALEH_RE.test(P.normalizeText(`${p.title || ''} ${p.description || ''}`));
@@ -483,11 +491,17 @@
    * Market of one group (already marketable ads). Prices are "as if clean" (price / body factor).
    * Far-off prices are left out.
    */
-  function guideFor(list) {
+  function guideFor(list, minAds = GUIDE_MIN) {
     const clean = (p) => p.price / condOf(p).factor;
+    // outliers out first (median of the group, then MAD band), the guide's middle is taken from what is left
     const med0 = median(list.map(clean));
-    const used = med0 ? list.filter((p) => clean(p) > med0 * 0.75 && clean(p) < med0 * 1.35) : [];
-    if (used.length < GUIDE_MIN) return { n: used.length, enough: false };
+    const mad = med0 ? median(list.map((p) => Math.abs(clean(p) - med0))) : 0;
+    // MAD needs a sample: a group of fewer than MAD_MIN ads keeps the fixed band (25% under to 35% over the middle)
+    const half = med0 ? Math.max(MAD_Z * 1.4826 * mad, MAD_FLOOR * med0) : 0;
+    const keep = list.length >= MAD_MIN ? (p) => Math.abs(clean(p) - med0) <= half && clean(p) > med0 * 0.5 && clean(p) < med0 * 2
+      : (p) => clean(p) > med0 * 0.75 && clean(p) < med0 * 1.35;
+    const used = med0 ? list.filter(keep) : [];
+    if (used.length < minAds) return { n: used.length, enough: false };
     const raw = used.map(clean).sort((a, b) => a - b);
     const rough = quantile(raw, 0.5);
     const kms = used.filter((p) => p.mileage != null);
@@ -660,8 +674,8 @@
     const reasons = [];
     const warnings = [];
     let score = discount;
-    const basis = `${fa(g.n)} آگهی هم‌مدل، هم‌تیپ و هم‌سال`;
-    const timeBasis = g.wide ? `، ${fa(WIDE_DAYS)} روز اخیر — بازهٔ زمانی تقریبی` : '';
+    const basis = `بر اساس ${fa(g.n)} آگهی هم‌مدل، هم‌تیپ و هم‌سال`;
+    const timeBasis = g.wide ? `، ${fa(WIDE_DAYS)} روز اخیر — بازهٔ زمانی تقریبی` : `، ${fa(WINDOW_DAYS)} روز اخیر`;
     if (g.timeNote) reasons.push(`قیمت‌های ${fa(g.timeNote.days)} روز پیش ${fa(Math.abs(g.timeNote.pct))}٪ ${g.timeNote.pct > 0 ? 'بالاتر' : 'پایین‌تر'} حساب شده‌اند (قیمت بازار این مدل تغییر کرده)`);
     if (capped) reasons.push(`قیمت معمول به قیمت صفر محدود شد: صفر ${nc.year} امروز ${priceFa(nc.max)}، منهای حدود ۴٪ برای هر سال`);
     if (discount > 0.005) reasons.push(`${fa(Math.round(discount * 100))}٪ زیر قیمت معمول (${priceFa(Math.round(expected))}، از روی ${basis}${timeBasis})`);
@@ -863,6 +877,17 @@
     return { market: g.market, n: g.n, years: [Math.min(...ys), Math.max(...ys)], exact };
   }
 
+  /**
+   * Last resort for a model + year with too few ads of its own trim: every trim of that model and year together, at least
+   * WIDEN_MIN ads. Approximate and information only. { market, n, years, exact, allTrims: true } or null.
+   */
+  function widenedGuide(modelKey, y, qs, exact) {
+    const pool = qs.filter((q) => P.shamsiYear(q.year) === y);
+    const g = guideFor(pool, WIDEN_MIN);
+    if (!g.enough) return null;
+    return { market: g.market, n: g.n, years: [y, y], exact, allTrims: true };
+  }
+
   /** The market one ad is judged against: { ...guide } from its exact group, or { insufficient, n, guide }. */
   function marketFor(p, exactList, modelList) {
     const y = P.shamsiYear(p.year);
@@ -870,7 +895,7 @@
     const exact = guideFor(own);
     if (exact.enough && exact.n >= DEAL_PEERS) return exact;
     const others = (modelList || []).filter((q) => q.token !== p.token && comparableKm(p, q));
-    return { insufficient: true, n: own.length, guide: nearbyGuide(P.modelOf(p).key, trimOf(p), y, others, own.length) };
+    return { insufficient: true, n: own.length, guide: nearbyGuide(P.modelOf(p).key, trimOf(p), y, others, own.length) || widenedGuide(P.modelOf(p).key, y, others, own.length) };
   }
 
   function computeDeals(posts, { now = Date.now(), newPrices = null, life = null, ignoreLife = false } = {}) {
@@ -1082,7 +1107,7 @@
     return buildIndex(posts, now);
   }
 
-  const api = { DEAL_PEERS, priceChange, usageIndex, usageOf, lifeOf, cleanLife, LIFE_DEFAULT, LIST_DAYS, marketPost, seenAtOf, priceIndex, marketDays, WINDOW_DAYS, WIDE_DAYS, computeDeals, crossDuplicates, optionPremiums: () => optionPremiums, optionAdjust, OPTION_FA, trimKey, trimOf, kindOf, newCarFor, newCarCeiling, priceVerdict, ZONES, isInstallment, marketable: (p, now = Date.now()) => marketable(p, now), modelName, priceGuide, myCarPrice, budgetPicks, isHavaleh, isBuyAd, tipConflict, BODY_FACTORS, DEAL_MIN, SPECIAL_MIN, HOT_MIN, TOO_CHEAP, MARKET_DAYS };
+  const api = { MAX_PRICE, WIDEN_MIN, invalidPrice, realPrice, guideFor, DEAL_PEERS, priceChange, usageIndex, usageOf, lifeOf, cleanLife, LIFE_DEFAULT, LIST_DAYS, marketPost, seenAtOf, priceIndex, marketDays, WINDOW_DAYS, WIDE_DAYS, computeDeals, crossDuplicates, optionPremiums: () => optionPremiums, optionAdjust, OPTION_FA, trimKey, trimOf, kindOf, newCarFor, newCarCeiling, priceVerdict, ZONES, isInstallment, marketable: (p, now = Date.now()) => marketable(p, now), modelName, priceGuide, myCarPrice, budgetPicks, isHavaleh, isBuyAd, tipConflict, BODY_FACTORS, DEAL_MIN, SPECIAL_MIN, HOT_MIN, TOO_CHEAP, MARKET_DAYS };
   root.NojaDeals = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
