@@ -78,6 +78,7 @@ function case_for_api(array $rec): array {
     if ($sc && !$sc['phone'] && !empty($rec['phone'])) { $rec['phone'] = lead_mask_phone((string) $rec['phone']); $rec['phoneMasked'] = true; }
     $ld = lead_load((string) ($rec['leadId'] ?? ''));
     $rec['money'] = case_money($ld);
+    if (!empty($rec['ledgerOn'])) { $rec['money']['source'] = 'ledger'; $rec['ledger'] = case_ledger_summary(case_ledger_rows((string) $rec['id'])); } else { $rec['money']['source'] = 'lead'; }
     $rec['lead'] = $ld ? ['stage' => (string) ($ld['stage'] ?? ''), 'inCase' => !empty($ld['inCase']), 'fin' => !empty($ld['inCaseFin']), 'handedAt' => (int) ($ld['handedAt'] ?? 0)] : null;
     return $rec;
 }
@@ -209,7 +210,7 @@ function case_delete(string $id, array $b): array {
 }
 
 function cases_route(string $path, string $method): void {
-    if (strpos($path, '/cases/match') === 0 || preg_match('#^/cases/C[a-f0-9]{14}/(ads|ad|run-now|undo)$#', $path) || $path === '/cases/pending-leads' || $path === '/cases/handoff-bulk') { if (strpos($path, '/cases/match') !== 0) require_user(); cases_table(); casework_route($path, $method); }
+    if (strpos($path, '/cases/match') === 0 || preg_match('#^/cases/C[a-f0-9]{14}/(ads|ad|run-now|undo|money|ledger|ledger-start|service-kept)(/[a-f0-9]{12})?$#', $path) || $path === '/cases/pending-leads' || $path === '/cases/handoff-bulk') { if (strpos($path, '/cases/match') !== 0) require_user(); cases_table(); if (!casework_route($path, $method)) casemoney_route($path, $method); }
     require_user();
     cases_table();
     if ($path === '/cases' && $method === 'GET') {

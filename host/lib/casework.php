@@ -14,6 +14,11 @@ if (!defined('RADYAB')) { http_response_code(403); exit('Forbidden'); }
 const CASE_AD_STATES = ['new' => 'تازه', 'seen' => 'دیده‌شده', 'ok' => 'تأییدشده', 'rejected' => 'ردشده'];
 const CASE_REJECT_REASONS = ['شاسی آسیب‌دیده', 'بیش از یک لکه رنگ', 'ضربهٔ صندوق', 'قیمت بالا', 'سایر'];
 const CASE_WANT_KEYS = ['models', 'exclude', 'priceMin', 'priceMax', 'yearMin', 'yearMax', 'minYear', 'kmMax', 'trim', 'maxPaintedPanels', 'gearbox', 'colors', 'body', 'noBody', 'origin', 'noChinese', 'bodyCond', 'visitCity', 'cash'];
+/** The steps of one ad's track, in order (the index is the stage index). 6 and 7 come with the purchase deposit (a later step). */
+const CASE_TRACK = ['visited' => 1, 'proposed' => 2, 'approved' => 3, 'inspection_booked' => 4, 'inspection_done' => 5, 'deposit_paid' => 6, 'bought' => 7];
+const CASE_TRACK_SETTABLE = ['visited', 'proposed', 'approved', 'inspection_booked', 'inspection_done'];
+const CASE_TRACK_LABELS = ['visited' => 'بازدید شد', 'proposed' => 'به مشتری پیشنهاد شد', 'approved' => 'مشتری تأیید کرد', 'inspection_booked' => 'کارشناسی رزرو شد', 'inspection_done' => 'کارشناسی انجام شد', 'deposit_paid' => 'بیعانهٔ خرید پرداخت شد', 'bought' => 'خریده شد'];
+const CASE_STAGE_ORDER = ['active', 'visit', 'inspect', 'sale', 'transfer'];
 const CASE_SMS_GAP_MS = 3600000;      // at most one SMS an hour for a case
 const CASE_HOURS = [8, 22];           // alerts by SMS only inside these hours (Tehran)
 
@@ -23,7 +28,9 @@ function case_ads_table(): void {
     $sqlite = RADYAB_DB_DRIVER === 'sqlite';
     $text = $sqlite ? 'TEXT' : 'LONGTEXT';
     $engine = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
-    db()->exec("CREATE TABLE IF NOT EXISTS radyab_case_ads (case_id VARCHAR(32) NOT NULL, token VARCHAR(40) NOT NULL, state VARCHAR(12) NOT NULL DEFAULT 'new', reason VARCHAR(60) NOT NULL DEFAULT '', checklist $text, suggested BIGINT NOT NULL DEFAULT 0, updated BIGINT NOT NULL DEFAULT 0, PRIMARY KEY (case_id, token))$engine");
+    $pdo0 = db();
+    $pdo0->exec("CREATE TABLE IF NOT EXISTS radyab_case_ads (case_id VARCHAR(32) NOT NULL, token VARCHAR(40) NOT NULL, state VARCHAR(12) NOT NULL DEFAULT 'new', reason VARCHAR(60) NOT NULL DEFAULT '', checklist $text, suggested BIGINT NOT NULL DEFAULT 0, updated BIGINT NOT NULL DEFAULT 0, PRIMARY KEY (case_id, token))$engine");
+    sms_columns($pdo0, $sqlite, 'radyab_case_ads', ['track' => $text, 'stage_idx' => 'INT NOT NULL DEFAULT 0']); // the track of each ad (step 1)
     $done = true;
 }
 
@@ -64,10 +71,10 @@ function case_feed(): array {
 
 function case_ads_of(string $caseId): array {
     case_ads_table();
-    $st = db()->prepare('SELECT token, state, reason, checklist, suggested, updated FROM radyab_case_ads WHERE case_id = ?');
+    $st = db()->prepare('SELECT token, state, reason, checklist, suggested, updated, track, stage_idx FROM radyab_case_ads WHERE case_id = ?');
     $st->execute([$caseId]);
     $out = [];
-    foreach ($st->fetchAll() as $r) $out[$r['token']] = ['state' => $r['state'], 'reason' => $r['reason'], 'checklist' => jdec($r['checklist']) ?: new stdClass(), 'suggested' => (int) $r['suggested'], 'updated' => (int) $r['updated']];
+    foreach ($st->fetchAll() as $r) $out[$r['token']] = ['state' => $r['state'], 'reason' => $r['reason'], 'checklist' => jdec($r['checklist']) ?: new stdClass(), 'suggested' => (int) $r['suggested'], 'updated' => (int) $r['updated'], 'track' => jdec((string) ($r['track'] ?? '')) ?: new stdClass(), 'stageIdx' => (int) ($r['stage_idx'] ?? 0)];
     return $out;
 }
 
@@ -91,10 +98,59 @@ function case_ad_set(string $caseId, array $b): array {
         if (isset($in['note'])) $cl['note'] = mb_substr(trim((string) $in['note']), 0, 500);
     }
     $now = now_ms();
-    db()->prepare('REPLACE INTO radyab_case_ads (case_id, token, state, reason, checklist, suggested, updated) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        ->execute([$caseId, $t, $state, $reason, jenc($cl), (int) $cur['suggested'] ?: $now, $now]);
+    $track = (array) ($cur['track'] ?? []);
+    if (isset($b['step'])) {
+        $k = (string) $b['step'];
+        if (!in_array($k, CASE_TRACK_SETTABLE, true)) throw new CrmError('این مرحله از مسیر آگهی هنوز ثبت‌شدنی نیست.');
+        if ($state === 'rejected') throw new CrmError('این آگهی ردشده است؛ اول بازگردانی کن.');
+        if (!empty($b['undo'])) unset($track[$k]);
+        else {
+            $e = ['at' => $now, 'by' => lead_actor_name(), 'note' => mb_substr(trim((string) ($b['note'] ?? '')), 0, 300)];
+            if ($k === 'inspection_done') {
+                $res = (string) ($b['result'] ?? '');
+                if (!in_array($res, ['pass', 'fail'], true)) throw new CrmError('نتیجهٔ کارشناسی را مشخص کن (تأیید یا رد).');
+                $e['result'] = $res;
+                $link = trim((string) ($b['link'] ?? ''));
+                if ($link !== '' && !preg_match('#^https?://[^\s<>"\']{3,300}$#i', $link)) throw new CrmError('نشانی گزارش باید با http یا https شروع شود.');
+                if ($link !== '') $e['link'] = $link;
+            }
+            $track[$k] = $e;
+        }
+        if ($state === 'new') $state = 'seen';
+    }
+    $idx = 0;
+    foreach ($track as $k => $_) $idx = max($idx, (int) (CASE_TRACK[$k] ?? 0));
+    db()->prepare('REPLACE INTO radyab_case_ads (case_id, token, state, reason, checklist, suggested, updated, track, stage_idx) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        ->execute([$caseId, $t, $state, $reason, jenc($cl), (int) $cur['suggested'] ?: $now, $now, jenc($track), $idx]);
+    case_sync_stage($caseId);
     act_log('case_ad', (string) ($rec['name'] ?: 'پرونده'), $t . ' ' . $state);
-    return ['token' => $t, 'state' => $state, 'reason' => $reason, 'checklist' => $cl, 'updated' => $now];
+    return ['token' => $t, 'state' => $state, 'reason' => $reason, 'checklist' => $cl, 'updated' => $now, 'track' => $track, 'stageIdx' => $idx, 'derived' => case_track_stage(case_ads_of($caseId))];
+}
+
+/**
+ * The case's stage from its ads: the furthest step of any ad that is not rejected. Pure (ads: token → { state, stageIdx }).
+ * 0 → active; 1-3 (visited, proposed, approved) → visit; 4-5 (inspection) → inspect; 6 (deposit paid) → sale; 7 (bought) → transfer.
+ * «settled» is never derived: it comes from the lead or from the owner.
+ */
+function case_track_stage(array $ads): string {
+    $m = 0;
+    foreach ($ads as $a) if (is_array($a) && ($a['state'] ?? '') !== 'rejected') $m = max($m, (int) ($a['stageIdx'] ?? 0));
+    return $m >= 7 ? 'transfer' : ($m >= 6 ? 'sale' : ($m >= 4 ? 'inspect' : ($m >= 1 ? 'visit' : 'active')));
+}
+
+/** After a track change: the case moves forward to the derived stage (never back, never out of settled; a manual stage ahead stays). */
+function case_sync_stage(string $caseId): void {
+    try {
+        $c = case_load($caseId);
+        if (!$c || !empty($c['deletedAt']) || ($c['stage'] ?? '') === 'settled') return;
+        $to = case_track_stage(case_ads_of($caseId));
+        $from = array_search((string) ($c['stage'] ?? 'active'), CASE_STAGE_ORDER, true);
+        $now = array_search($to, CASE_STAGE_ORDER, true);
+        if ($from === false || $now === false || $now <= $from) return;
+        $c['stage'] = $to;
+        $c['notes'][] = ['id' => 'n' . now_ms() . rand_id(2), 't' => now_ms(), 'text' => 'مرحلهٔ پرونده از مسیر آگهی‌ها: ' . (CASE_STAGES[$to] ?? $to), 'by' => 'سیستم'];
+        case_update($c, (int) $c['version']); // a clash: the next track change syncs it
+    } catch (Throwable $e) { /* the track itself is saved */ }
 }
 
 function case_hour_ok(int $ms): bool {
@@ -172,7 +228,8 @@ function casework_route(string $path, string $method): bool {
         json_out(200, case_matches_save(body_json(5000000)));
     }
     if (preg_match('#^/cases/(C[a-f0-9]{14})/ads$#', $path, $m) && $method === 'GET') {
-        json_out(200, ['ads' => case_ads_of($m[1]), 'states' => CASE_AD_STATES, 'reasons' => CASE_REJECT_REASONS]);
+        $ads = case_ads_of($m[1]);
+        json_out(200, ['ads' => $ads, 'states' => CASE_AD_STATES, 'reasons' => CASE_REJECT_REASONS, 'track' => CASE_TRACK_LABELS, 'settable' => CASE_TRACK_SETTABLE, 'derived' => case_track_stage($ads)]);
     }
     if (preg_match('#^/cases/(C[a-f0-9]{14})/ad$#', $path, $m) && $method === 'POST') {
         json_out(200, ['ad' => case_ad_set($m[1], body_json(20000))]);

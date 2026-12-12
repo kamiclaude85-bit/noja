@@ -6,7 +6,7 @@
   "main": "src/index.js",
   "scripts": {
     "start": "node src/index.js",
-    "test": "node --test tests/health.test.js tests/updater.test.js tests/market.test.js tests/parser.test.js tests/notify.test.js tests/deals.test.js tests/real-pages.test.js tests/daily.test.js tests/scanner.test.js tests/store.test.js tests/bodycond.test.js tests/bama.test.js tests/companies.test.js tests/wipe.test.js tests/life.test.js tests/leads.test.js tests/leadparse.test.js tests/leads-order.test.js tests/otp.test.js tests/smslogin.test.js tests/userdelete.test.js tests/teamalerts.test.js tests/leadmatch.test.js tests/story.test.js tests/fill.test.js tests/errlog.test.js tests/access.test.js tests/leadpay.test.js tests/leadvisit.test.js tests/finance.test.js tests/contract.test.js tests/memory.test.js",
+    "test": "node --test tests/health.test.js tests/updater.test.js tests/market.test.js tests/parser.test.js tests/notify.test.js tests/deals.test.js tests/real-pages.test.js tests/daily.test.js tests/scanner.test.js tests/store.test.js tests/bodycond.test.js tests/bama.test.js tests/companies.test.js tests/wipe.test.js tests/life.test.js tests/leads.test.js tests/leadparse.test.js tests/leads-order.test.js tests/otp.test.js tests/smslogin.test.js tests/userdelete.test.js tests/teamalerts.test.js tests/leadmatch.test.js tests/casemoney.test.js tests/story.test.js tests/fill.test.js tests/errlog.test.js tests/access.test.js tests/leadpay.test.js tests/leadvisit.test.js tests/finance.test.js tests/contract.test.js tests/memory.test.js",
     "test:e2e": "node tests/bot.e2e.js",
     "test:host": "node tests/host.e2e.js",
     "test:update": "node tests/update.e2e.js",

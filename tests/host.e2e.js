@@ -794,6 +794,23 @@ async function main() {
       assert.equal(bulk.made, 0, "reopening is not a new case");
       cs = (await api('/api/cases')).cases.filter((c) => c.leadId === lid);
       assert.equal(cs.length, 1, 'handed again: the same case comes back');
+      // the case ledger: off by default; the owner starts it; the lead's prepayment is only offered (pending), once
+      const cid = cs[0].id;
+      assert.equal((await api(`/api/cases/${cid}/money`)).ledgerOn, false);
+      const bad = await fetch(`${BASE}api/cases/${cid}/ledger`, { method: 'POST', headers: { cookie }, body: JSON.stringify({ kind: 'service_deposit_in', amount: 1000 }) });
+      assert.equal(bad.status, 400, 'no entries while the ledger is off');
+      const st1 = await api(`/api/cases/${cid}/ledger-start`, { method: 'POST', body: {} });
+      assert.equal(st1.ledgerOn, true);
+      assert.equal(st1.offered, 1);
+      assert.equal(st1.summary.held, 0, 'offered rows hold nothing until confirmed');
+      const st2 = await api(`/api/cases/${cid}/ledger-start`, { method: 'POST', body: {} });
+      assert.equal(st2.offered, 0, 'the second start adds nothing');
+      const conf2 = await api(`/api/cases/${cid}/ledger/${st2.entries[0].id}`, { method: 'POST', body: { action: 'confirm' } });
+      assert.equal(conf2.summary.held, 10000000);
+      // the track of an ad moves the case forward
+      const trk = await api(`/api/cases/${cid}/ad`, { method: 'POST', body: { token: 'tok12345', step: 'visited' } });
+      assert.equal(trk.ad.stageIdx, 1);
+      assert.equal((await api(`/api/cases/${cid}`)).case.stage, 'visit');
     }
 
     // ---- sign out ----
