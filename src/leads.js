@@ -180,6 +180,8 @@
     return Math.max(0, sum(['prepay', 'fee']) - sum(['refund']) - done);
   }
   const isOpen = (lead) => !!lead && !isPartner(lead) && !isClosed(lead) && !lead.deleted;
+  // «in a case» (handed over by itself, host/lib/casework.php): still open for its money, but out of the follow-up queue and the lists
+  const isQueued = (lead) => isOpen(lead) && !lead.inCase;
 
   // ---------- inspection (کارشناسی کارنامه) ----------
   const DECISION_MS = 48 * HOUR; // contract clause 5-2: the buyer decides within 48 hours of the report
@@ -230,7 +232,7 @@
    * or a partner (partners have no call queue).
    */
   function plan(lead, now = Date.now()) {
-    if (!isOpen(lead) || (!lead.name && !lead.phone)) return null;
+    if (!isQueued(lead) || (!lead.name && !lead.phone)) return null;
     const T = dayOf(now);
     const { k, first, last } = naStreak(lead);
     const base = { k, first };
@@ -453,7 +455,7 @@
 
   /** The health of the follow-up (the «سلامت» tab). */
   function health(leads, plans, now = Date.now(), w = WORK_DEFAULT) {
-    const open = leads.filter(isOpen);
+    const open = leads.filter(isQueued);
     const T = dayOf(now);
     const noStep = open.filter((l) => (l.name || l.phone) && !plans.get(l.id)).length;
     const uncalled = open.filter((l) => !callsOf(l).length);
@@ -508,7 +510,7 @@
     TYPES, BUY_STAGES, SELL_STAGES, LOST, HANDED, DEAL_DONE, SALE_PLUS, CLOSED, CAD, RETRY_HOURS, SMS_AT, MONTHLY, PER_DAY, INTERVAL, RANK, WD, MN, CHIPS, HCHIPS, NA_RE,
     DAY, HOUR, dayOf, dayStart, atHour, jalali, jd, relDay, ago, clock, fa, en,
     parseDays, parseHour, atOf, nextOf, nextAfterNa, naStreak, callsOf, isNa,
-    stagesOf, stageLabel, normStage, stageOf, legacyUnpaid, inspectionPatch, DECISION_MS, isPaid, refundable, PAID_STAGES, isOpen, isClosed, isPartner, plan, buildPlans, queue, byNewest, act, applyPatch, phoneKey, noteId,
+    stagesOf, stageLabel, normStage, stageOf, legacyUnpaid, inspectionPatch, DECISION_MS, isPaid, refundable, PAID_STAGES, isOpen, isQueued, isClosed, isPartner, plan, buildPlans, queue, byNewest, act, applyPatch, phoneKey, noteId,
   };
   root.NojaLeads = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -6,7 +6,7 @@
  */
 'use strict';
 
-const CS = { data: { cases: [], stages: {}, reasons: [] }, deleted: [], loaded: false, stage: 'all', tab: 'live', view: null, timer: null };
+const CS = { data: { cases: [], stages: {}, reasons: [] }, deleted: [], loaded: false, stage: 'all', tab: 'live', view: null, timer: null, pending: [], q: '', undo: null };
 const csMoney = (v) => `${formatPrice(Math.round(v || 0))} تومان`;
 const csName = (c) => (c && c.name) || c.phone || 'بی‌نام';
 
@@ -15,6 +15,7 @@ async function csLoad() {
     const r = await api('/api/cases');
     CS.data = { cases: Array.isArray(r.cases) ? r.cases : [], stages: r.stages || {}, reasons: r.reasons || [] };
     if (CS.tab === 'deleted') { const d = await api('/api/cases?deleted=1'); CS.deleted = Array.isArray(d.cases) ? d.cases : []; }
+    if (can('cases.edit')) { try { CS.pending = (await api('/api/cases/pending-leads')).leads || []; } catch (_) { CS.pending = []; } }
     CS.loaded = true;
   } catch (e) { CS.loaded = true; toast(e.message, 'err'); }
 }
@@ -41,13 +42,18 @@ function csDraw() {
   if (!view || !document.body.contains(view)) return;
   const ae = document.activeElement;
   if (ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName) && view.contains(ae)) return;
-  const all = CS.data.cases;
+  const every = CS.data.cases;
+  const all = every.filter((c) => c.stage !== 'settled');
+  const doneAll = every.filter((c) => c.stage === 'settled');
   const n = (...st) => all.filter((c) => st.includes(c.stage)).length;
   const kpi = (t, v, sub) => h('div', { class: 'kpi' }, h('span', { class: 'kpi-top' }, t), h('span', { class: 'kpi-v num' }, v), sub ? h('span', { class: 'kpi-s' }, sub) : null);
   const received = all.reduce((s, c) => s + ((c.money && c.money.received) || 0), 0);
   const tab = (k, label, cnt) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(CS.tab === k), onclick: async () => { CS.tab = k; await csLoad(); csDraw(); } }, label, cnt != null ? h('small', { class: 'num' }, fa(cnt)) : null);
   const chip = (k, label, cnt) => h('button', { type: 'button', class: 'chip-btn', 'aria-pressed': String(CS.stage === k), onclick: () => { CS.stage = k; csDraw(); } }, label, h('small', { class: 'num' }, ` ${fa(cnt)}`));
-  const list = CS.tab === 'deleted' ? CS.deleted : all.filter((c) => CS.stage === 'all' || c.stage === CS.stage);
+  const qn = P.normalizeText(L.en(CS.q.trim()));
+  const cars = (c) => ((c.want && c.want.models) || []).map((m) => m.label).join(' ');
+  const done = qn ? doneAll.filter((c) => P.normalizeText(`${c.name || ''} ${c.phone || ''} ${cars(c)}`).includes(qn)) : doneAll;
+  const list = CS.tab === 'deleted' ? CS.deleted : CS.tab === 'done' ? done : all.filter((c) => CS.stage === 'all' || c.stage === CS.stage);
   view.replaceChildren(h('div', { class: 'page cs-page' },
     pageHead('پرونده‌های فعال', 'خریدارانی که پیش‌پرداختشان تأیید شده و به پرونده تحویل شده‌اند.'),
     h('div', { class: 'kpis cs-kpis' },
@@ -55,16 +61,77 @@ function csDraw() {
       kpi('بازدید و کارشناسی', fa(n('visit', 'inspect'))),
       kpi('مبایعه تا انتقال', fa(n('sale', 'transfer'))),
       kpi('مجموع دریافتی', csMoney(received), 'پیش‌پرداخت و کارمزد منهای بازپرداخت')),
-    h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, tab('live', 'پرونده‌ها', all.length), tab('deleted', 'حذف‌شده‌ها', CS.tab === 'deleted' ? CS.deleted.length : null)),
-    CS.tab === 'live' ? h('div', { class: 'chips cs-filter', role: 'group', 'aria-label': 'مرحله' }, chip('all', 'همه', all.length), Object.entries(CS.data.stages).map(([k, t]) => chip(k, t, n(k)))) : null,
-    list.length ? h('div', { class: 'cs-list' }, list.map(CS.tab === 'deleted' ? csDeletedRow : csRow))
-      : h('div', { class: 'empty' }, CS.tab === 'deleted' ? 'پرونده‌ٔ حذف‌شده‌ای نیست.' : 'هنوز پرونده‌ای نیست. وقتی پیش‌پرداخت یک لید تأیید شد، در کارت لید «پرداخت شد» را بزنید.')));
+    csUndoBar(),
+    csPendingBox(),
+    h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, tab('live', 'فعال', all.length), tab('done', 'پرونده مشتریان', doneAll.length), tab('deleted', 'حذف‌شده‌ها', CS.tab === 'deleted' ? CS.deleted.length : null)),
+    CS.tab === 'live' ? h('div', { class: 'chips cs-filter', role: 'group', 'aria-label': 'مرحله' }, chip('all', 'همه', all.length), Object.entries(CS.data.stages).filter(([k]) => k !== 'settled').map(([k, t]) => chip(k, t, n(k)))) : null,
+    CS.tab === 'done' ? h('input', { class: 'cs-q', type: 'search', placeholder: 'جستجو: نام، شماره یا خودرو', value: CS.q, 'aria-label': 'جستجو در پرونده مشتریان', oninput: (e) => { CS.q = e.target.value; csDraw(); } }) : null,
+    list.length ? h('div', { class: 'cs-list' }, list.map(CS.tab === 'deleted' ? csDeletedRow : csRowWrap))
+      : h('div', { class: 'empty' }, CS.tab === 'deleted' ? 'پرونده‌ٔ حذف‌شده‌ای نیست.' : CS.tab === 'done' ? 'هنوز پروندهٔ تمام‌شده‌ای نیست.' : 'هنوز پرونده‌ای نیست. وقتی پیش‌پرداخت یک لید تأیید شد، در کارت لید «پرداخت شد» را بزنید.')));
 }
 
 const csCell = (label, ...kids) => h('div', { class: 'cs-cell' }, h('small', { class: 'cs-lab' }, label), h('div', { class: 'cs-val' }, ...kids));
 function csMoneyCell(c) {
   const m = c.money || {};
   return csCell('وضعیت مالی', h('b', { class: 'num' }, csMoney(m.received)), m.unknown ? h('span', { class: 'ld-pill warn', title: 'قیمت نهایی در لید ثبت نشده' }, 'طلب نامشخص') : null);
+}
+/** Hours left to take a case back to its lead (24 h from the hand-over); 0 when too late or not handed over. */
+function csUndoLeft(c) {
+  const l = c.lead;
+  if (!l || !l.handedAt || !(l.inCase || l.stage === 'handed') || c.deletedAt) return 0;
+  return Math.max(0, Math.ceil((l.handedAt + 24 * 3600000 - Date.now()) / 3600000));
+}
+async function csUndo(c) {
+  try {
+    await api(`/api/cases/${encodeURIComponent(c.id)}/undo`, { method: 'POST', body: {} });
+    CS.undo = null;
+    toast('پرونده به لید برگشت');
+    await csLoad(); csDraw();
+  } catch (e) { toast(e.message, 'err'); }
+}
+function csRowWrap(c) {
+  const left = csUndoLeft(c);
+  return h('div', { class: 'cs-wrap' }, csRow(c),
+    left && can('cases.edit') ? h('div', { class: 'cs-undo-row' }, h('small', { class: 'muted' }, `${fa(left)} ساعت برای برگشت مانده`),
+      h('button', { class: 'btn ghost sm', type: 'button', onclick: () => csUndo(c) }, 'برگرداندن به لید')) : null);
+}
+/** After a hand-over from this page: a bar with the way back and the hours left. */
+function csUndoBar() {
+  const u = CS.undo;
+  if (!u) return null;
+  return h('div', { class: 'ld-inc cs-undo', role: 'status' }, h('span', { class: 'grow' }, `پروندهٔ «${u.name}» ساخته شد.`),
+    h('button', { class: 'btn ghost sm', type: 'button', onclick: () => csUndo(u.c) }, 'برگرداندن'),
+    h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'بستن', onclick: () => { CS.undo = null; csDraw(); } }, icon('x', 'sm')));
+}
+/** «پرداخت‌شده‌ها که هنوز لیدند»: shown only when there are some. */
+function csPendingBox() {
+  const p = CS.pending || [];
+  if (!p.length || !can('cases.edit')) return null;
+  const one = async (x) => csHandoff([x]);
+  return h('section', { class: 'ld-req cs-pending' },
+    h('h3', { class: 'd-h' }, `پرداخت‌شده‌ها که هنوز لیدند (${fa(p.length)})`),
+    h('div', { class: 'cs-list' }, p.map((x) => h('div', { class: 'cs-card' },
+      csCell('نام', h('b', null, x.name || x.phone || 'بی‌نام')),
+      csCell('مرحله', ldChip((L.stageLabel ? L.stageLabel(x.stage) : x.stage) || x.stage, ''), x.fin ? h('span', { class: 'ld-pill warn', title: 'مالی روی لید می‌ماند' }, 'مالی روی لید') : null),
+      csCell('دریافتی', h('b', { class: 'num' }, csMoney(x.received)), x.assignedToName ? h('small', { class: 'muted' }, ` · ${x.assignedToName}`) : null),
+      h('button', { class: 'btn sm primary', type: 'button', onclick: () => csHandoffDialog([x]) }, 'تحویل به پرونده')))),
+    p.length > 1 ? h('div', { class: 'cs-actions' }, h('button', { class: 'btn sm', type: 'button', onclick: () => csHandoffDialog(p) }, `تحویل همهٔ ${fa(p.length)} مورد`)) : null);
+}
+function csHandoffDialog(list) {
+  openDialog(list.length > 1 ? `تحویل همهٔ ${fa(list.length)} مورد به پرونده؟` : 'تحویل به پرونده؟', h('div', null,
+    h('p', null, 'این لیدها از صف پیگیری بیرون می‌روند و پروندهٔ فعال می‌شوند (مالی و مبایعه روی لید می‌ماند):'),
+    h('ul', { class: 'cs-names' }, list.map((x) => h('li', null, x.name || x.phone || 'بی‌نام')))), (close) => [
+    h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
+    h('button', { class: 'btn primary', type: 'button', onclick: async (e) => { e.currentTarget.disabled = true; close(); await csHandoff(list); } }, 'بله، تحویل شود')]);
+}
+async function csHandoff(list) {
+  try {
+    const r = await api('/api/cases/handoff-bulk', { method: 'POST', body: { ids: list.map((x) => x.id) } });
+    toast(r.made ? `${fa(r.made)} پرونده ساخته شد` : 'پرونده‌ای ساخته نشد', r.made ? undefined : 'err');
+    await csLoad();
+    if (list.length === 1 && r.made) { const c = CS.data.cases.find((x) => x.leadId === list[0].id); if (c) CS.undo = { name: csName(c), c }; }
+    csDraw();
+  } catch (e) { toast(e.message, 'err'); }
 }
 function csRow(c) {
   return h('button', { type: 'button', class: 'cs-card', onclick: () => csDrawer(c.id) },
@@ -123,6 +190,12 @@ function csDrawer(id) {
   const drawNotes = () => notes.replaceChildren(...(cur.notes || []).slice().reverse().map((n) => h('div', { class: 'cs-note' }, h('small', { class: 'muted' }, `${n.by ? `${n.by} · ` : ''}${L.jd(n.t)} ${L.clock ? L.clock(n.t) : ''}`), h('div', null, n.text))));
   drawNotes();
   const m = cur.money || {};
+  const visits = h('div', { class: 'cs-visits' });
+  if (!gone && can('leads.view')) api('/api/leads/visits').then((r) => {
+    const mine = (r.visits || []).filter((v) => v.leadId === cur.leadId);
+    if (!mine.length) return;
+    visits.replaceChildren(h('h3', { class: 'd-h' }, 'بازدیدها (فقط خواندنی، روی لید)'), ...mine.map((v) => h('div', { class: 'cs-note' }, h('small', { class: 'muted' }, `${L.jd(v.at)} ${L.clock ? L.clock(v.at) : ''}`), ` ${v.carTitle || ''}${v.place ? ` — ${v.place}` : ''}`)), h('a', { class: 'btn ghost sm', href: `#/leads?id=${encodeURIComponent(cur.leadId)}` }, 'باز کردن در لید'));
+  }).catch(() => {});
   const optsNode = csOptions(() => cur, ro, ctl);
   optsNode.hidden = true;
   const infoNode = h('div', { class: 'cs-info' });
@@ -137,11 +210,13 @@ function csDrawer(id) {
       h('div', { class: 'cs-money' }, h('b', { class: 'num' }, csMoney(m.received)), h('small', { class: 'muted' }, ` دریافتی از ${fa(m.payments || 0)} پرداخت تأییدشده`),
         m.unknown ? h('span', { class: 'ld-pill warn' }, 'طلب نامشخص') : null,
         h('div', null, h('small', { class: 'muted' }, 'مالی روی لید می‌ماند و اینجا فقط خوانده می‌شود.'))),
+      visits,
       h('h3', { class: 'd-h' }, 'یادداشت‌ها'),
       ro ? null : h('div', { class: 'cs-addnote' }, note, h('button', { class: 'btn sm', type: 'button', onclick: async () => { const t = note.value.trim(); if (!t) return; if (await save({ notes: [{ text: t }] })) { note.value = ''; drawNotes(); } } }, 'افزودن')),
       notes,
       h('div', { class: 'cs-actions' },
-        h('a', { class: 'btn ghost sm', href: `#/leads?id=${encodeURIComponent(cur.leadId)}` }, 'لید این پرونده'),
+        h('a', { class: 'btn ghost sm', href: `#/leads?id=${encodeURIComponent(cur.leadId)}` }, cur.lead && cur.lead.inCase ? 'مالی و مبایعه (روی لید)' : 'لید این پرونده'),
+        !gone && csUndoLeft(cur) && can('cases.edit') ? h('button', { class: 'btn ghost sm', type: 'button', onclick: async () => { await csUndo(cur); closeOverlay(); } }, `برگرداندن به لید (${fa(csUndoLeft(cur))} ساعت مانده)`) : null,
         h('span', { style: 'flex:1' }),
         !gone && can('cases.delete') ? h('button', { class: 'btn danger-ghost sm', type: 'button', onclick: () => csDeleteDialog(cur) }, icon('trash', 'sm'), 'حذف') : null)));
   const bodyEl = panel.querySelector('.drawer-body');

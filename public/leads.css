@@ -341,3 +341,12 @@ a.fn-tile:hover { border-color: var(--brand-accent); }
 .co-why { background: var(--warn-soft); color: var(--warn); border-radius: var(--r-sm); padding: 0.6em 0.9em; }
 .co-why summary { cursor: pointer; font-weight: 600; }
 .co[hidden], .cs-info[hidden] { display: none; }
+
+.cs-wrap { display: flex; flex-direction: column; gap: 0.3em; }
+.cs-undo-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5em; }
+.cs-undo { align-items: center; }
+.cs-undo .grow { flex: 1; }
+.cs-q { width: 100%; margin: 0.5em 0; }
+.cs-names { margin: 0.5em 0; padding-inline-start: 1.2em; max-height: 40vh; overflow: auto; }
+.cs-pending { display: flex; flex-direction: column; gap: 0.6em; margin: 0.8em 0; }
+.cs-visits { display: flex; flex-direction: column; gap: 0.4em; }

@@ -25,10 +25,10 @@ function dashLeadCards(r) {
   const hl = NL.health(leads, plans, now, r.work || undefined);
   const own = !!(App.perms && !App.perms.includes('*') && App.perms.includes('leads.own_only'));
   const scope = own ? 'فقط لیدهای شما' : 'همهٔ لیدها';
-  const open = leads.filter((l) => NL.isOpen(l));
+  const open = leads.filter((l) => NL.isQueued(l));
   const fresh = open.filter((l) => (l.stage || 'new') === 'new' && Number(l.createdAt) >= now - 864e5).length;
   const again = open.filter((l) => l.urgent && /دوباره پیام داد/.test(l.urgentWhy || '')).length;
-  const matched = leads.filter((l) => NL.isOpen(l) && l.matches && ((l.matches.good || []).length || (l.matches.tokens || []).length));
+  const matched = leads.filter((l) => NL.isQueued(l) && l.matches && ((l.matches.good || []).length || (l.matches.tokens || []).length));
   const adsMatched = matched.reduce((s, l) => s + ((l.matches.good || []).length || (l.matches.tokens || []).length), 0);
   const cards = [];
 

@@ -50,7 +50,7 @@ const ldMine = (l) => !App.perms || !App.me || !l.assignedTo || l.assignedTo ===
 function ldBadge() {
   const mine = LD.data.leads.filter((l) => !l.deleted && ldMine(l));
   const due = L.queue(mine, LD.plans, ldNow()).due.length;
-  const urgent = mine.filter((l) => L.isOpen(l) && l.urgent).length;
+  const urgent = mine.filter((l) => L.isQueued(l) && l.urgent).length;
   const set = (id, n, title) => { for (const b of $$(`[data-badge="${id}"]`)) { b.hidden = !n; b.textContent = n ? fa(n) : ''; b.title = title; } };
   set('leads', due, `${fa(due)} تماس امروز`);
   set('leadsUrgent', urgent, `${fa(urgent)} لید فوری`);
@@ -816,7 +816,7 @@ function ldUnder2b() {
       if (!g.has(m.label)) g.set(m.label, { keys: new Set(), leads: 0, closed: 0 });
       const e = g.get(m.label);
       (m.keys || []).forEach((k) => e.keys.add(k));
-      if (L.isOpen(l)) e.leads++; else e.closed++;
+      if (L.isQueued(l)) e.leads++; else e.closed++;
     }
   }
   const active = new Map(); // model key → active ads
@@ -884,11 +884,11 @@ function ldAll() {
   const q = P.normalizeText(L.en(LD.q.trim()));
   const base = LD.data.leads.filter((l) => l.type !== 'partner');
   const F = {
-    open: ['باز', (l) => L.isOpen(l)], buyer: ['خریدار', (l) => L.isOpen(l) && l.type === 'buyer'], seller: ['فروشنده', (l) => L.isOpen(l) && l.type === 'seller'],
-    trade: ['معاوضه', (l) => L.isOpen(l) && l.type === 'trade'], inc: ['نیازسنجی ناقص', (l) => L.isOpen(l) && l.incomplete && l.incomplete.length],
-    urgent: ['فوری', (l) => L.isOpen(l) && l.urgent], sms: ['فقط پیامک', (l) => L.isOpen(l) && l.smsOnly],
-    poor: ['بودجه ناکافی', (l) => L.isOpen(l) && !!(ldMatchOf(l) || {}).insufficient],
-    noads: ['آگهی فعال نداریم', (l) => L.isOpen(l) && !!(ldMatchOf(l) || {}).noActive],
+    open: ['باز', (l) => L.isQueued(l)], buyer: ['خریدار', (l) => L.isQueued(l) && l.type === 'buyer'], seller: ['فروشنده', (l) => L.isQueued(l) && l.type === 'seller'],
+    trade: ['معاوضه', (l) => L.isQueued(l) && l.type === 'trade'], inc: ['نیازسنجی ناقص', (l) => L.isQueued(l) && l.incomplete && l.incomplete.length],
+    urgent: ['فوری', (l) => L.isQueued(l) && l.urgent], sms: ['فقط پیامک', (l) => L.isQueued(l) && l.smsOnly],
+    poor: ['بودجه ناکافی', (l) => L.isQueued(l) && !!(ldMatchOf(l) || {}).insufficient],
+    noads: ['آگهی فعال نداریم', (l) => L.isQueued(l) && !!(ldMatchOf(l) || {}).noActive],
     deal: ['تسویه / معامله شد', (l) => L.DEAL_DONE.includes(l.stage)], lost: ['منصرف', (l) => l.stage === 'lost'],
   };
   if (!F[LD.filter]) LD.filter = 'open';
@@ -905,7 +905,7 @@ function ldAll() {
     list.length ? h('div', { class: 'ld-rows' }, list.map((l) => h('button', { type: 'button', class: 'ld-row card', onclick: () => ldDrawer(l.id) },
       h('span', { class: 'ld-av' }, ldIni(l)),
       h('span', { class: 'ld-row-m' }, h('b', null, ldName(l), l.urgent ? h('span', { class: 'ld-dot' }) : null), h('span', { class: 'muted' }, LP.wantLine(l.want) || (l.own && l.own.model ? `ماشین خودش: ${l.own.model}` : '') || (l.request || '').slice(0, 70))),
-      h('span', { class: 'ld-row-s' }, L.isOpen(l) && (ldMatchOf(l) || {}).insufficient ? ldChip('بودجه ناکافی', 'warn') : null, L.isOpen(l) && (ldMatchOf(l) || {}).noActive ? ldChip('آگهی فعال نداریم') : null, l.matches && l.matches.tokens && l.matches.tokens.length ? ldChip(`${fa(l.matches.tokens.length)} آگهی جور`, 'done') : null, ldChip(L.TYPES[l.type] || 'خریدار', `t-${l.type || 'buyer'}`), stage(l), nxt(l)))))
+      h('span', { class: 'ld-row-s' }, L.isQueued(l) && (ldMatchOf(l) || {}).insufficient ? ldChip('بودجه ناکافی', 'warn') : null, L.isQueued(l) && (ldMatchOf(l) || {}).noActive ? ldChip('آگهی فعال نداریم') : null, l.matches && l.matches.tokens && l.matches.tokens.length ? ldChip(`${fa(l.matches.tokens.length)} آگهی جور`, 'done') : null, ldChip(L.TYPES[l.type] || 'خریدار', `t-${l.type || 'buyer'}`), stage(l), nxt(l)))))
       : h('div', { class: 'empty' }, icon('user'), h('b', null, 'لیدی اینجا نیست'), LD.data.leads.length ? '' : 'از «ورود از اکسل» یا «لید تازه» شروع کن.'),
     total > list.length ? h('button', { class: 'btn ld-more', type: 'button', onclick: () => { LD.limit += 80; ldDrawBody(); } }, `${fa(total - list.length)} لید دیگر`) : null);
 }
