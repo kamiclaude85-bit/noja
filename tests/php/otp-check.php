@@ -81,7 +81,7 @@ $GLOBALS['sms_log_throw'] = true;
 $out['otpLogDown'] = otp_sms('09120001234', 5, '1234');
 unset($GLOBALS['sms_log_throw']);
 $out['otpLogUp'] = otp_sms('09120001234', 5, '1234');
-$row = $pdo->query("SELECT type, status, phone, tpl FROM radyab_sms_log")->fetchAll(PDO::FETCH_ASSOC);
+$row = $pdo->query("SELECT type, status, phone, tpl FROM radyab_sms_out")->fetchAll(PDO::FETCH_ASSOC);
 $out['otpLogRows'] = [count($row), $row[0]['type'] ?? '', $row[0]['status'] ?? '', strpos(json_encode($row), 'test-key-not-real') === false];
 // 8. blacklist, test mode and the log for an ordinary message (not exempt): skipped / test / sent, one row each, no key and no text in the log
 $pdo->prepare("INSERT INTO radyab_sms_black (phone, at) VALUES ('09120005555', 1)")->execute();
@@ -93,9 +93,9 @@ $b = sms_send($mk('09120006666'));
 $o = sms_send(['type' => 'otp', 'exempt' => true, 'phone' => '09120006666', 'key' => 'k', 'verify' => ['templateId' => 1, 'parameters' => []]]);
 kv_set('sms_ctl', ['testMode' => false]);
 $c = sms_send($mk('09120006666'));
-$rows = $pdo->query("SELECT status, type, lead_id FROM radyab_sms_log WHERE id > (SELECT MAX(id) - 4 FROM radyab_sms_log) ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+$rows = $pdo->query("SELECT status, type, lead_id FROM radyab_sms_out WHERE id > (SELECT MAX(id) - 4 FROM radyab_sms_out) ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
 $out['smsGate'] = [$a['state'], $b['state'], $o['state'], $c['state'], $hits, array_column($rows, 'status'), $rows[0]['lead_id'] ?? '',
-    strpos(json_encode($pdo->query('SELECT * FROM radyab_sms_log')->fetchAll(PDO::FETCH_ASSOC)), 'SECRET-BODY') === false];
+    strpos(json_encode($pdo->query('SELECT * FROM radyab_sms_out')->fetchAll(PDO::FETCH_ASSOC)), 'SECRET-BODY') === false];
 // 9. the credit check (the owner's button): the number comes back and is kept; an answer with an error is told, the key is never in it
 $GLOBALS['sms_http_get'] = function () { return json_encode(['status' => 1, 'message' => 'موفق', 'data' => 165.3]); };
 $c1 = sms_credit_fetch();
@@ -103,6 +103,17 @@ $GLOBALS['sms_http_get'] = function () { return json_encode(['status' => 0, 'mes
 $c2 = sms_credit_fetch();
 $pub = sms_ctl_public();
 $out['credit'] = [$c1['ok'], $c1['value'], $c2['ok'], $c2['error'], $pub['credit']['value'], strpos(json_encode([$c1, $c2, $pub]), 'test-key-not-real') === false];
+// 10. an older table (missing columns) gets them added; the bulk campaigns' own radyab_sms_log is left alone; the list works and old rows stay
+$pdo->exec('DROP TABLE radyab_sms_out');
+$pdo->exec("CREATE TABLE radyab_sms_out (id BIGINT PRIMARY KEY, at BIGINT NOT NULL, phone VARCHAR(24) NOT NULL DEFAULT '')");
+$pdo->exec("INSERT INTO radyab_sms_out (id, at, phone) VALUES (1, 5, '09120007777')");
+$pdo->exec("CREATE TABLE IF NOT EXISTS radyab_sms_log (id INTEGER PRIMARY KEY, camp VARCHAR(16) NOT NULL, contact VARCHAR(20) NOT NULL, phone VARCHAR(16) NOT NULL, st VARCHAR(10) NOT NULL, reason VARCHAR(200) NOT NULL DEFAULT '', at BIGINT NOT NULL DEFAULT 0)");
+$pdo->exec("INSERT INTO radyab_sms_log (camp, contact, phone, st, at) VALUES ('c1', 'k1', '09120008888', 'queued', 1)");
+sms_tables(true);
+$cols = array_column($pdo->query('PRAGMA table_info(radyab_sms_out)')->fetchAll(), 'name');
+sms_send(['type' => 'lead_msg', 'phone' => '09120006666', 'key' => 'k', 'bulk' => ['line' => 1, 'text' => 'x']]);
+$lst = sms_log_list([]);
+$out['oldTable'] = [in_array('type', $cols, true) && in_array('status', $cols, true), count($lst['rows']), $lst['rows'][1]['id'] ?? 0, (int) $pdo->query("SELECT COUNT(*) FROM radyab_sms_log WHERE st = 'queued'")->fetchColumn()];
 define('RADYAB_OTP_BYPASS', ['boss']);
 $out['bypass'] = otp_required($u);
 echo json_encode($out, JSON_UNESCAPED_UNICODE);

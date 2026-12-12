@@ -8,7 +8,7 @@
  * The API key is read by the callers (as before) and goes only into the request header: never into the log,
  * a note, a message or a response.
  *
- *   radyab_sms_log        append-only (no function here updates or deletes a row)
+ *   radyab_sms_out        append-only (no function here updates or deletes a row). NOT radyab_sms_log: that name is the bulk campaigns' own table (contacts.php)
  *   radyab_sms_black      the blocked numbers now; radyab_sms_black_log the trail of who added/removed and when
  *   kv sms_ctl            { testMode, lowCredit }      kv sms_credit  { value, at }  (last known credit)
  */
@@ -19,16 +19,28 @@ if (!defined('RADYAB')) { http_response_code(403); exit('Forbidden'); }
 const SMS_TYPES = ['otp' => 'کد ورود', 'alert' => 'هشدار مالک', 'lead_na' => 'جواب نداد', 'lead_msg' => 'پیام مشتری', 'bulk' => 'گروهی', 'other' => 'سایر'];
 const SMS_STATES = ['sent', 'skipped', 'failed', 'test'];
 
-function sms_tables(): void {
+function sms_tables(bool $force = false): void {
     static $done = false;
-    if ($done) return;
+    if ($done && !$force) return;
     $sqlite = RADYAB_DB_DRIVER === 'sqlite';
     $engine = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
     $pdo = db();
-    $pdo->exec("CREATE TABLE IF NOT EXISTS radyab_sms_log (id BIGINT PRIMARY KEY, at BIGINT NOT NULL, phone VARCHAR(24) NOT NULL DEFAULT '', type VARCHAR(16) NOT NULL DEFAULT '', lead_id VARCHAR(32) NOT NULL DEFAULT '', case_id VARCHAR(32) NOT NULL DEFAULT '', status VARCHAR(10) NOT NULL, reason VARCHAR(200) NOT NULL DEFAULT '', code INT NOT NULL DEFAULT 0, tpl VARCHAR(40) NOT NULL DEFAULT ''" . ($sqlite ? '' : ', KEY radyab_sms_log_at (at)') . ")$engine");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS radyab_sms_out (id BIGINT PRIMARY KEY, at BIGINT NOT NULL, phone VARCHAR(24) NOT NULL DEFAULT '', type VARCHAR(16) NOT NULL DEFAULT '', lead_id VARCHAR(32) NOT NULL DEFAULT '', case_id VARCHAR(32) NOT NULL DEFAULT '', status VARCHAR(10) NOT NULL, reason VARCHAR(200) NOT NULL DEFAULT '', code INT NOT NULL DEFAULT 0, tpl VARCHAR(40) NOT NULL DEFAULT ''" . ($sqlite ? '' : ', KEY radyab_sms_out_at (at)') . ")$engine");
+    sms_columns($pdo, $sqlite, 'radyab_sms_out', ['at' => 'BIGINT NOT NULL DEFAULT 0', 'phone' => "VARCHAR(24) NOT NULL DEFAULT ''", 'type' => "VARCHAR(16) NOT NULL DEFAULT ''", 'lead_id' => "VARCHAR(32) NOT NULL DEFAULT ''",
+        'case_id' => "VARCHAR(32) NOT NULL DEFAULT ''", 'status' => "VARCHAR(10) NOT NULL DEFAULT ''", 'reason' => "VARCHAR(200) NOT NULL DEFAULT ''", 'code' => 'INT NOT NULL DEFAULT 0', 'tpl' => "VARCHAR(40) NOT NULL DEFAULT ''"]);
     $pdo->exec("CREATE TABLE IF NOT EXISTS radyab_sms_black (phone VARCHAR(24) PRIMARY KEY, at BIGINT NOT NULL, by_id VARCHAR(32) NOT NULL DEFAULT '', by_name VARCHAR(80) NOT NULL DEFAULT '', note VARCHAR(120) NOT NULL DEFAULT '')$engine");
     $pdo->exec("CREATE TABLE IF NOT EXISTS radyab_sms_black_log (id BIGINT PRIMARY KEY, at BIGINT NOT NULL, phone VARCHAR(24) NOT NULL, action VARCHAR(8) NOT NULL, by_id VARCHAR(32) NOT NULL DEFAULT '', by_name VARCHAR(80) NOT NULL DEFAULT '')$engine");
     $done = true;
+}
+
+/** A table made by an older build may lack columns (CREATE IF NOT EXISTS never adds them): add each missing one, with a default. Never drops or rewrites anything. */
+function sms_columns(PDO $pdo, bool $sqlite, string $table, array $want): void {
+    try {
+        $have = [];
+        if ($sqlite) foreach ($pdo->query("PRAGMA table_info($table)")->fetchAll() as $r) $have[strtolower((string) $r['name'])] = true;
+        else foreach ($pdo->query("SHOW COLUMNS FROM $table")->fetchAll() as $r) $have[strtolower((string) $r['Field'])] = true;
+        foreach ($want as $col => $def) if (!isset($have[$col])) $pdo->exec("ALTER TABLE $table ADD COLUMN $col $def");
+    } catch (Throwable $e) { /* the list answers with what there is; the error log of the panel has the rest */ }
 }
 
 /** 09xxxxxxxxx when it is an Iranian mobile in any common spelling; otherwise just the digits. */
@@ -150,7 +162,7 @@ function sms_log(string $status, string $type, string $phone, array $q, string $
         if (!empty($GLOBALS['sms_log_throw'])) throw new RuntimeException('log down (test)');
         sms_tables();
         $ref = is_array($q['ref'] ?? null) ? $q['ref'] : [];
-        db()->prepare('INSERT INTO radyab_sms_log (id, at, phone, type, lead_id, case_id, status, reason, code, tpl) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        db()->prepare('INSERT INTO radyab_sms_out (id, at, phone, type, lead_id, case_id, status, reason, code, tpl) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
             ->execute([next_seq(), now_ms(), mb_substr($phone, 0, 24), mb_substr($type, 0, 16), mb_substr((string) ($ref['lead'] ?? ''), 0, 32), mb_substr((string) ($ref['case'] ?? ''), 0, 32),
                 $status, mb_substr($reason, 0, 200), $code, mb_substr((string) ($q['tpl'] ?? ''), 0, 40)]);
     } catch (Throwable $e) { /* the log is a courtesy: the message must not depend on it */ }
@@ -210,7 +222,7 @@ function sms_log_list(array $f): array {
     if (is_numeric($f['to'] ?? null)) { $w[] = 'at < ?'; $a[] = (int) $f['to']; }
     if (is_numeric($f['before'] ?? null)) { $w[] = 'id < ?'; $a[] = (int) $f['before']; }
     $lim = max(1, min(200, (int) ($f['limit'] ?? 50)));
-    $st = db()->prepare('SELECT id, at, phone, type, lead_id, case_id, status, reason, code, tpl FROM radyab_sms_log' . ($w ? ' WHERE ' . implode(' AND ', $w) : '') . ' ORDER BY id DESC LIMIT ' . ($lim + 1));
+    $st = db()->prepare('SELECT id, at, phone, type, lead_id, case_id, status, reason, code, tpl FROM radyab_sms_out' . ($w ? ' WHERE ' . implode(' AND ', $w) : '') . ' ORDER BY id DESC LIMIT ' . ($lim + 1));
     $st->execute($a);
     $rows = $st->fetchAll() ?: [];
     $more = count($rows) > $lim;
@@ -235,7 +247,14 @@ function sms_preview(array $b): array {
 
 function sms_route(string $path, string $method): void {
     require_user();
-    if ($path === '/smslog' && $method === 'GET') json_out(200, sms_log_list($_GET));
+    if ($path === '/smslog' && $method === 'GET') {
+        try {
+            json_out(200, sms_log_list($_GET));
+        } catch (Throwable $e) { // the list must not 500: tell the panel's error log (class and message only) and answer empty
+            err_record('php', get_class($e) . ': ' . $e->getMessage(), $e->getFile(), $e->getLine(), (string) ($_SESSION['radyab_user'] ?? ''));
+            json_out(200, ['rows' => [], 'more' => false, 'types' => SMS_TYPES, 'failed' => true]);
+        }
+    }
     if ($path === '/smslog/settings') {
         if ($method === 'GET') json_out(200, sms_ctl_public());
         if ($method === 'POST') json_out(200, sms_ctl_save(body_json(2000)));
