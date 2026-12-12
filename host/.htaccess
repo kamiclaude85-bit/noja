@@ -21,7 +21,7 @@ SetEnvIf X-Radyab-Key "(.*)" HTTP_X_RADYAB_KEY=$1
 
 # Data, backups, logs and private scripts are never served (the rewrite rules above are the first lock, this is the second).
 # .json is closed too, except the two the panel itself uses. update.php and update_rescue.php stay reachable; setup.php answers 404 by itself once config.php exists.
-<FilesMatch "(.(sqlite|db|sql|gz|md|txt|log|bak|zip|env)$|^.env|^(?!divar-cars.json$|version.json$).+.json$|^(config|cron|update_core).php$)">
+<FilesMatch "(\.(sqlite|db|sql|gz|md|txt|log|bak|zip|env)$|^\.env|^(?!divar-cars\.json$|version\.json$).+\.json$|^(config|cron|update_core)\.php$)">
   <IfModule mod_authz_core.c>
     Require all denied
   </IfModule>
