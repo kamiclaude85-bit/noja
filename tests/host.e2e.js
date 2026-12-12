@@ -52,7 +52,9 @@ async function main() {
     const setupHtml = await (await fetch(`${BASE}setup.php`, { method: 'POST', body: form })).text();
     const key = (setupHtml.match(/rk_[a-f0-9]{40}/) || [])[0];
     assert.ok(key, 'setup shows the bot key');
-    assert.match(await (await fetch(`${BASE}setup.php`)).text(), /قبلاً راه‌اندازی شده/, 'setup runs only once');
+    const again = await fetch(`${BASE}setup.php`);
+    assert.equal(again.status, 404, 'setup runs only once: after config.php it is gone');
+    assert.equal(await again.text(), '', 'no body, no form');
     for (const p of ['config.php', 'lib/boot.php', 'data/radyab.sqlite', 'cron.php']) {
       assert.equal((await fetch(BASE + p)).status, 403, `${p} is private`);
     }

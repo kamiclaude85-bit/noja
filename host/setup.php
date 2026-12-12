@@ -10,6 +10,8 @@ define('RADYAB', true);
 require __DIR__ . '/lib/boot.php';
 
 $done = radyab_configured();
+// once the panel is set up this page does not exist (a fresh install, without config.php, still gets the form)
+if ($done) { http_response_code(404); exit; }
 $error = '';
 $botKey = '';
 $isLocal = in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1'], true);

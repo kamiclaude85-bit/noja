@@ -18,11 +18,25 @@ date_default_timezone_set('Asia/Tehran');
 
 function radyab_configured(): bool { return is_file(RADYAB_ROOT . '/config.php'); }
 
+/** Closes a data folder to the web with its own .htaccess when it has none (the host's main .htaccess is the first lock). Never throws: it must not break the panel. */
+function radyab_guard_dir(string $dir): void {
+    try {
+        if (!is_dir($dir) || is_file($dir . '/.htaccess')) return;
+        @file_put_contents($dir . '/.htaccess', "# Never served to browsers
+Require all denied
+<IfModule !mod_authz_core.c>
+  Deny from all
+</IfModule>
+");
+    } catch (Throwable $e) { /* a read-only folder: the main .htaccess still holds */ }
+}
+
 function radyab_config(): void {
     static $loaded = false;
     if ($loaded) return;
     if (!radyab_configured()) { json_out(503, ['error' => 'ردیاب هنوز راه‌اندازی نشده است.', 'setup' => true]); }
     require RADYAB_ROOT . '/config.php';
+    foreach (['data', 'data/backups', 'data/update_backups'] as $g) radyab_guard_dir(RADYAB_ROOT . '/' . $g);
     $loaded = true;
 }
 
@@ -131,10 +145,10 @@ function session_start_safe(): void {
     if (session_status() === PHP_SESSION_ACTIVE) return;
     session_name('radyab_s');
     session_set_cookie_params([
-        'lifetime' => 60 * 60 * 24 * 60, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax',
+        'lifetime' => 60 * 60 * 24 * 14, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax',
         'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
     ]);
-    ini_set('session.gc_maxlifetime', (string) (60 * 60 * 24 * 60));
+    ini_set('session.gc_maxlifetime', (string) (60 * 60 * 24 * 14));
     session_start();
 }
 

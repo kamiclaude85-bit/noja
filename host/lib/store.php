@@ -531,6 +531,8 @@ function bot_sync(array $in): array {
 function backup_dir(): string {
     $d = RADYAB_ROOT . '/data/backups';
     if (!is_dir($d)) @mkdir($d, 0750, true);
+    radyab_guard_dir(dirname($d));
+    radyab_guard_dir($d);
     return $d;
 }
 
