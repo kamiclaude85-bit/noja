@@ -96,6 +96,13 @@ $c = sms_send($mk('09120006666'));
 $rows = $pdo->query("SELECT status, type, lead_id FROM radyab_sms_log WHERE id > (SELECT MAX(id) - 4 FROM radyab_sms_log) ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
 $out['smsGate'] = [$a['state'], $b['state'], $o['state'], $c['state'], $hits, array_column($rows, 'status'), $rows[0]['lead_id'] ?? '',
     strpos(json_encode($pdo->query('SELECT * FROM radyab_sms_log')->fetchAll(PDO::FETCH_ASSOC)), 'SECRET-BODY') === false];
+// 9. the credit check (the owner's button): the number comes back and is kept; an answer with an error is told, the key is never in it
+$GLOBALS['sms_http_get'] = function () { return json_encode(['status' => 1, 'message' => 'موفق', 'data' => 165.3]); };
+$c1 = sms_credit_fetch();
+$GLOBALS['sms_http_get'] = function () { return json_encode(['status' => 0, 'message' => 'کلید نامعتبر']); };
+$c2 = sms_credit_fetch();
+$pub = sms_ctl_public();
+$out['credit'] = [$c1['ok'], $c1['value'], $c2['ok'], $c2['error'], $pub['credit']['value'], strpos(json_encode([$c1, $c2, $pub]), 'test-key-not-real') === false];
 define('RADYAB_OTP_BYPASS', ['boss']);
 $out['bypass'] = otp_required($u);
 echo json_encode($out, JSON_UNESCAPED_UNICODE);

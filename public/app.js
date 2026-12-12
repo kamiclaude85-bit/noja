@@ -311,7 +311,7 @@ function parseRoute() {
   const params = new URLSearchParams(query || '');
   const m = path.match(/^\/run\/([A-Za-z0-9_-]+)/);
   if (m) return { name: 'run', id: m[1], params };
-  const name = { '/': 'dash', '': 'dash', '/ads': 'ads', '/search': 'search', '/runs': 'runs', '/backup': 'backup', '/settings': 'settings', '/story': 'story', '/errors': 'errors', '/users': 'users', '/visits': 'visits', '/contracts': 'contracts', '/contacts': 'contacts', '/my-account': 'myAccount', '/receivables': 'receivables', '/ledger': 'ledger', '/experts-acc': 'expertsAcc', '/finance-report': 'financeReport', '/activity': 'activity', '/market': 'market', '/deals': 'deals', '/prices': 'prices', '/budget': 'search', '/leads': 'leads', '/cases': 'cases' }[path] || 'dash';
+  const name = { '/': 'dash', '': 'dash', '/ads': 'ads', '/search': 'search', '/runs': 'runs', '/backup': 'backup', '/settings': 'settings', '/story': 'story', '/errors': 'errors', '/users': 'users', '/visits': 'visits', '/contracts': 'contracts', '/contacts': 'contacts', '/sms-log': 'smsLog', '/my-account': 'myAccount', '/receivables': 'receivables', '/ledger': 'ledger', '/experts-acc': 'expertsAcc', '/finance-report': 'financeReport', '/activity': 'activity', '/market': 'market', '/deals': 'deals', '/prices': 'prices', '/budget': 'search', '/leads': 'leads', '/cases': 'cases' }[path] || 'dash';
   return { name, params };
 }
 
@@ -383,12 +383,13 @@ function render() {
     case 'activity': setTitle('لاگ فعالیت'); renderActivity(view); break;
     case 'leads': setTitle('پیگیری لید'); renderLeads(view, route.params); break;
     case 'cases': setTitle('پرونده‌های فعال'); renderCases(view, route.params); break;
+    case 'smsLog': setTitle('گزارش پیامک'); renderSmsLog(view); break;
     case 'market': setTitle('تحلیل بازار'); renderMarket(view, route.params); PAGE.update = () => renderMarket(view, parseRoute().params); break;
     default:
       setTitle('پیشخوان');
       {
         // a user who may not read the ads (a sales person) gets the cards only; the others the cards and the ad follow-up
-        const draw = () => { if (App.perms && !canAds()) view.replaceChildren(h('div', { class: 'page' }, pageHead('پیشخوان', App.me ? `سلام ${App.me.name}` : ''))); else renderDashboard(view); mountDashCards(view); mountManagerCards(view); };
+        const draw = () => { if (App.perms && !canAds()) view.replaceChildren(h('div', { class: 'page' }, pageHead('پیشخوان', App.me ? `سلام ${App.me.name}` : ''))); else renderDashboard(view); mountDashCards(view); mountManagerCards(view); if (typeof mountSmsBanner === 'function') mountSmsBanner(view); };
         draw();
         PAGE.update = draw;
       }

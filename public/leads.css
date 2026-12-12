@@ -314,3 +314,18 @@ a.fn-tile:hover { border-color: var(--brand-accent); }
   .cs-lab { display: block; font-size: 12px; }
   .cs-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* SMS log page (sms-page.js) */
+.sms-bar { margin: 0 0 12px; text-decoration: none; color: inherit; }
+.sms-filters { display: flex; gap: 8px; flex-wrap: wrap; }
+.sms-filters select, .sms-filters input { flex: 1 1 130px; min-width: 0; }
+.sms-add { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+.sms-add input { flex: 1 1 140px; min-width: 0; }
+.sms-dl { display: grid; grid-template-columns: 110px 1fr; gap: 6px 10px; margin: 0 0 12px; }
+.sms-dl dt { color: var(--text-3); }
+.sms-dl dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.sms-pre { background: var(--surface-2); border-radius: var(--r-md); padding: 8px 10px; margin: 6px 0; font-size: 13px; }
+.sms-pre small { display: block; }
+.sms-trail { margin-top: 14px; }
+.sms-credit { flex: 1 1 200px; }
+@media (max-width: 640px) { .sms-dl { grid-template-columns: 90px 1fr; } .sms-filters > * { flex: 1 1 45%; } }

@@ -80,7 +80,9 @@ function sms_credit_fetch(): array {
     if ($key === '') return ['ok' => false, 'value' => null, 'error' => 'کلید sms.ir تنظیم نشده'];
     try {
         $ctx = stream_context_create(['http' => ['method' => 'GET', 'header' => "X-API-KEY: $key\r\nAccept: application/json", 'timeout' => 20, 'ignore_errors' => true]]);
-        if (function_exists('curl_init')) {
+        if (isset($GLOBALS['sms_http_get'])) { // tests: a stand-in for the network
+            $raw = ($GLOBALS['sms_http_get'])();
+        } elseif (function_exists('curl_init')) {
             $ch = curl_init(NOTIFY_BASES['sms'] . '/v1/credit');
             curl_setopt_array($ch, [CURLOPT_HTTPHEADER => ['X-API-KEY: ' . $key, 'Accept: application/json'], CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 10]);
             $raw = curl_exec($ch);
@@ -242,6 +244,7 @@ function sms_route(string $path, string $method): void {
         if ($method === 'GET') json_out(200, sms_black_list());
         if ($method === 'POST') json_out(200, sms_black_change(body_json(2000)));
     }
+    if ($path === '/smslog/credit' && $method === 'POST') { $r = sms_credit_fetch(); json_out(200, ['ok' => $r['ok'], 'error' => $r['error'], 'settings' => sms_ctl_public()]); }
     if ($path === '/smslog/preview' && $method === 'POST') json_out(200, sms_preview(body_json(5000)));
     json_out(404, ['error' => 'not found']);
 }

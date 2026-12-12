@@ -60,6 +60,7 @@ function route_rules(): array {
         [['GET'], '#^/smslog/blacklist$#', 'perm', 'sms.view'],
         [['POST'], '#^/smslog/blacklist$#', 'perm', 'sms.manage'],
         [['POST'], '#^/smslog/preview$#', 'perm', 'sms.view'],
+        [['POST'], '#^/smslog/credit$#', 'perm', 'sms.manage'],
         [['GET'], '#^/cases$#', 'perm', 'cases.view'],
         [['GET'], '#^/cases/(C[a-f0-9]{14})$#', 'perm', 'cases.view'],
         [['POST'], '#^/cases/(C[a-f0-9]{14})$#', 'perm', 'cases.edit'],

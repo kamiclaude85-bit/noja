@@ -20,7 +20,7 @@ const PAGE_PERMS = {
   prices: ['market.prices'], market: ['market.prices', 'market.ads'], search: ['market.searches'],
   runs: ['market.searches', 'market.bot'], run: ['market.searches', 'market.bot'],
   settings: ['settings.manage', 'market.bot', 'leads.settings'], backup: ['backup.manage'],
-  leads: ['leads.view', 'leads.add'], cases: ['cases.view'], visits: ['leads.view'], contracts: ['leads.edit'], myAccount: ['account.own'],
+  leads: ['leads.view', 'leads.add'], cases: ['cases.view'], smsLog: ['sms.view'], visits: ['leads.view'], contracts: ['leads.edit'], myAccount: ['account.own'],
   receivables: ['finance.view'], ledger: ['finance.view'], expertsAcc: ['finance.view'], financeReport: ['finance.view'], users: ['users.manage'], activity: ['activity.view'], errors: ['errors.view'],
 };
 const pageAllowed = (name) => !PAGE_PERMS[name] || canAny(PAGE_PERMS[name]);

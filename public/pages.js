@@ -2076,7 +2076,7 @@ async function drawLeadMsgs(box) {
     const en = h('input', { type: 'checkbox', checked: m.enabled || null });
     const text = h('textarea', { rows: 3, maxlength: 500 }, m.text);
     const tpl = h('input', { dir: 'ltr', inputmode: 'numeric', value: m.templateId || '', placeholder: 'شناسهٔ پترن (اختیاری)' });
-    return { k, en, text, tpl, node: h('div', { class: 'ld-msg' }, h('label', { class: 'check' }, en, h('b', null, m.title)), text, tpl) };
+    return { k, en, text, tpl, node: h('div', { class: 'ld-msg' }, h('label', { class: 'check' }, en, h('b', null, m.title)), text, typeof smsPreviewNode === 'function' ? smsPreviewNode(text) : null, tpl) };
   });
   box.append(h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'پیامک‌های مشتری')),
     h('p', { class: 'muted' }, 'متغیرها: ' + r.vars.map((v) => `{${v}}`).join(' ') + ' — با پترن، متغیرها با نام بزرگ (NAME، AMOUNT، LINK…) فرستاده می‌شوند.'),
