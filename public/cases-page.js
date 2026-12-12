@@ -92,6 +92,7 @@ function csDrawer(id) {
   const saved = h('span', { class: 'ld-saved', role: 'status', 'aria-live': 'polite' });
   const flash = (t) => { saved.textContent = t; if (t) setTimeout(() => { if (saved.textContent === t) saved.textContent = ''; }, 2500); };
   // one save at a time; the version read is sent back, a clash (409) shows the fresher copy
+  const ctl = { later: null, onSaved: null };
   let busy = Promise.resolve();
   const save = (patch) => { busy = busy.then(async () => {
     try {
@@ -101,6 +102,7 @@ function csDrawer(id) {
       if (i >= 0) CS.data.cases[i] = cur;
       flash('ذخیره شد');
       csDraw();
+      if (ctl.onSaved) ctl.onSaved();
       return true;
     } catch (e) {
       if (e.status === 409 && e.body && e.body.case) { cur = e.body.case; const i = CS.data.cases.findIndex((x) => x.id === cur.id); if (i >= 0) CS.data.cases[i] = cur; toast(e.message, 'err'); csDrawer(cur.id); }
@@ -110,6 +112,7 @@ function csDrawer(id) {
   }); return busy; };
   let timer = null;
   const later = (set) => { clearTimeout(timer); flash('در حال ذخیره…'); timer = setTimeout(() => save({ set }), 700); };
+  ctl.later = later;
   const field = (label, node, wide) => h('label', { class: `field${wide ? ' wide' : ''}` }, h('span', null, label), node);
   const name = h('input', { value: cur.name || '', maxlength: 120, disabled: ro || null, oninput: () => later({ name: name.value }) });
   const source = h('input', { value: cur.source || '', maxlength: 60, disabled: ro || null, oninput: () => later({ source: source.value }) });
@@ -120,9 +123,14 @@ function csDrawer(id) {
   const drawNotes = () => notes.replaceChildren(...(cur.notes || []).slice().reverse().map((n) => h('div', { class: 'cs-note' }, h('small', { class: 'muted' }, `${n.by ? `${n.by} · ` : ''}${L.jd(n.t)} ${L.clock ? L.clock(n.t) : ''}`), h('div', null, n.text))));
   drawNotes();
   const m = cur.money || {};
+  const optsNode = csOptions(() => cur, ro, ctl);
+  optsNode.hidden = true;
+  const infoNode = h('div', { class: 'cs-info' });
+  const pick = (k) => { infoNode.hidden = k !== 'info'; optsNode.hidden = k !== 'opts'; for (const b of tabsNode.children) b.setAttribute('aria-selected', String(b.dataset.k === k)); };
+  const tabsNode = h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, [['info', 'اطلاعات'], ['opts', 'جستجو و گزینه‌ها']].map(([k, t]) => h('button', { type: 'button', role: 'tab', 'data-k': k, 'aria-selected': String(k === 'info'), onclick: () => pick(k) }, t)));
   const panel = h('aside', { class: 'drawer ld-drawer cs-drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': csName(cur) },
     h('div', { class: 'drawer-head' }, h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': 'بستن', onclick: closeOverlay }, icon('x')), h('span', { class: 'grow' }, 'پروندهٔ فعال'), saved),
-    h('div', { class: 'drawer-body' },
+    h('div', { class: 'drawer-body' }, tabsNode, infoNode,
       gone ? h('div', { class: 'notice' }, icon('alert', 'sm'), h('div', null, `حذف شد: ${cur.deleteReason || ''}${cur.deleteNote ? ` — ${cur.deleteNote}` : ''} (${cur.deletedBy || ''}، ${L.jd(cur.deletedAt)})`)) : null,
       h('div', { class: 'ld-eg' }, field('نام', name), field('منبع', source), field('مرحله', stage),
         field('تماس', h('input', { value: cur.phone || '', disabled: true, dir: 'ltr' }))),
@@ -136,6 +144,9 @@ function csDrawer(id) {
         h('a', { class: 'btn ghost sm', href: `#/leads?id=${encodeURIComponent(cur.leadId)}` }, 'لید این پرونده'),
         h('span', { style: 'flex:1' }),
         !gone && can('cases.delete') ? h('button', { class: 'btn danger-ghost sm', type: 'button', onclick: () => csDeleteDialog(cur) }, icon('trash', 'sm'), 'حذف') : null)));
+  const bodyEl = panel.querySelector('.drawer-body');
+  infoNode.append(...Array.from(bodyEl.children).slice(2));
+  bodyEl.append(optsNode);
   openOverlay([h('div', { class: 'scrim', onclick: closeOverlay }), panel], null, { kind: 'case', id });
 }
 

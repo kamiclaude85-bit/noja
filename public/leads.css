@@ -329,3 +329,15 @@ a.fn-tile:hover { border-color: var(--brand-accent); }
 .sms-trail { margin-top: 14px; }
 .sms-credit { flex: 1 1 200px; }
 @media (max-width: 640px) { .sms-dl { grid-template-columns: 90px 1fr; } .sms-filters > * { flex: 1 1 45%; } }
+
+/* «جستجو و گزینه‌ها» of a case (case-options.js): only the page's variables, no colours or sizes of their own */
+.co { display: flex; flex-direction: column; gap: 1em; }
+.co-lists { display: flex; flex-direction: column; gap: 0.7em; }
+.co-ad { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); padding: 0.7em 0.9em; display: flex; flex-direction: column; gap: 0.5em; }
+.co-t { font-weight: 600; color: var(--text); }
+.co-s { color: var(--text-2); }
+.co-pills, .co-btns { display: flex; flex-wrap: wrap; gap: 0.4em; }
+.co-chk { background: var(--surface-2); border-radius: var(--r-sm); padding: 0.6em; display: flex; flex-direction: column; gap: 0.5em; }
+.co-why { background: var(--warn-soft); color: var(--warn); border-radius: var(--r-sm); padding: 0.6em 0.9em; }
+.co-why summary { cursor: pointer; font-weight: 600; }
+.co[hidden], .cs-info[hidden] { display: none; }
