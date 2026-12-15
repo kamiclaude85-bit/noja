@@ -156,6 +156,51 @@ function case_handoff(string $leadId): array {
     throw new CrmError('این لید هم‌زمان در حال تغییر است؛ چند لحظه بعد دوباره امتحان کن.');
 }
 
+/** True when a case has a confirmed ledger row (then its test flag is frozen). */
+function case_has_confirmed_rows(string $caseId): bool {
+    foreach (case_ledger_rows($caseId) as $q) if (($q['status'] ?? '') === 'confirmed') return true;
+    return false;
+}
+
+/**
+ * «پروندهٔ آزمایشی» (owner only): a case with its own hidden test lead. It uses the ledger like any case but is left out of every
+ * report, total, share, dashboard count, alert and SMS (see leads_all(), case_ledger_on_cases(), cases_open()).
+ */
+function case_test_create(array $b): array {
+    if (!perm_is_owner()) json_out(403, ['error' => 'فقط مالک پروندهٔ آزمایشی می‌سازد.']);
+    cases_table();
+    $now = now_ms();
+    $name = mb_substr(trim(preg_replace('/[\x00-\x08\x0b\x0c\x0e-\x1f]/u', '', (string) ($b['name'] ?? '')) ?? ''), 0, 120);
+    if ($name === '') $name = 'پروندهٔ آزمایشی';
+    $u = perm_user();
+    $lead = lead_insert(['id' => lead_new_id(), 'createdAt' => $now, 'stage' => 'handed', 'type' => 'buyer', 'notes' => [], 'name' => $name, 'phone' => '', 'source' => 'آزمایشی', 'isTest' => true, 'handedAt' => $now]);
+    $case = ['id' => 'C' . rand_id(7), 'leadId' => $lead['id'], 'name' => $name, 'phone' => '', 'source' => 'آزمایشی', 'stage' => 'active', 'want' => [], 'notes' => [], 'createdAt' => $now, 'createdBy' => $u ? (string) $u['name'] : '', 'isTest' => true];
+    db()->prepare('INSERT INTO radyab_cases (id, lead_id, rec, version, created, deleted) VALUES (?, ?, ?, 1, ?, 0)')->execute([$case['id'], $lead['id'], jenc($case), $now]);
+    $lead['caseId'] = $case['id'];
+    $l2 = lead_load($lead['id']);
+    if ($l2) { $l2['caseId'] = $case['id']; lead_update($l2, (int) $l2['version']); }
+    act_log('case_test_create', $name, 'پرونده ' . $case['id']);
+    $case['version'] = 1;
+    return case_for_api($case);
+}
+
+/** Owner only: mark / unmark a test case; refused once the case has a confirmed ledger row (the money would change report totals). */
+function case_test_set(string $id, bool $on): array {
+    if (!perm_is_owner()) json_out(403, ['error' => 'فقط مالک می‌تواند پروندهٔ آزمایشی را عوض کند.']);
+    $rec = case_load($id);
+    if (!$rec) throw new CrmError('پرونده پیدا نشد.');
+    if (!empty($rec['deletedAt'])) throw new CrmError('این پرونده حذف شده است.');
+    if ((bool) !empty($rec['isTest']) === $on) return case_for_api($rec);
+    if (case_has_confirmed_rows($id)) throw new CrmError('این پرونده ردیف مالی تأییدشده دارد؛ حالت آزمایشی دیگر عوض نمی‌شود.');
+    if ($on) $rec['isTest'] = true; else unset($rec['isTest']);
+    $saved = case_update($rec, (int) $rec['version']);
+    if (!$saved) throw new CrmError('این پرونده هم‌زمان تغییر کرد؛ دوباره امتحان کن.');
+    $lead = !empty($rec['leadId']) ? lead_load((string) $rec['leadId']) : null;
+    if ($lead) { if ($on) $lead['isTest'] = true; else unset($lead['isTest']); lead_update($lead, (int) $lead['version']); }
+    act_log('case_test_set', (string) ($saved['name'] ?: 'پرونده'), ($on ? 'آزمایشی شد' : 'از آزمایشی درآمد') . ' — پرونده ' . $id);
+    return case_for_api($saved);
+}
+
 function cases_list(bool $deleted): array {
     cases_table();
     $rows = db()->query('SELECT rec, version, deleted FROM radyab_cases WHERE deleted ' . ($deleted ? '> 0' : '= 0') . ' ORDER BY created DESC, id DESC')->fetchAll();
@@ -210,7 +255,7 @@ function case_delete(string $id, array $b): array {
 }
 
 function cases_route(string $path, string $method): void {
-    if (strpos($path, '/cases/match') === 0 || preg_match('#^/cases/C[a-f0-9]{14}/(ads|ad|run-now|undo|money|ledger|ledger-start|service-kept)(/[a-f0-9]{12})?$#', $path) || $path === '/cases/pending-leads' || $path === '/cases/handoff-bulk') { if (strpos($path, '/cases/match') !== 0) require_user(); cases_table(); if (!casework_route($path, $method)) casemoney_route($path, $method); }
+    if (strpos($path, '/cases/match') === 0 || preg_match('#^/cases/C[a-f0-9]{14}/(ads|ad|run-now|undo|money|ledger|ledger-start|service-kept|refund)(/[a-f0-9]{12})?$#', $path) || $path === '/cases/pending-leads' || $path === '/cases/handoff-bulk') { if (strpos($path, '/cases/match') !== 0) require_user(); cases_table(); if (!casework_route($path, $method)) casemoney_route($path, $method); }
     require_user();
     cases_table();
     if ($path === '/cases' && $method === 'GET') {
@@ -221,5 +266,7 @@ function cases_route(string $path, string $method): void {
         if ($method === 'POST') json_out(200, ['case' => case_patch($m[1], body_json(100000))]);
     }
     if (preg_match('#^/cases/(C[a-f0-9]{14})/delete$#', $path, $m) && $method === 'POST') json_out(200, ['case' => case_delete($m[1], body_json(5000))]);
+    if ($path === '/cases/test' && $method === 'POST') json_out(200, ['case' => case_test_create(body_json(5000))]);
+    if (preg_match('#^/cases/(C[a-f0-9]{14})/test$#', $path, $m) && $method === 'POST') json_out(200, ['case' => case_test_set($m[1], !empty(body_json(2000)['isTest']))]);
     json_out(404, ['error' => 'not found']);
 }

@@ -289,7 +289,7 @@ a.fn-tile:hover { border-color: var(--brand-accent); }
 }
 
 /* the user's own alerts in the bell: unread ones stand out */
-.alert-item.unread { box-shadow: inset 3px 0 0 var(--brand-accent, #ff5a00); }
+.alert-item.unread { box-shadow: inset 3px 0 0 var(--accent); }
 .alert-item.unread b { font-weight: 800; }
 
 /* «پرونده‌های فعال» (cases-page.js): one card per case; five cells in a row on a wide screen, two columns on a phone */

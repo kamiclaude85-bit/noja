@@ -736,7 +736,7 @@ function renderPrices(view, params) {
   if (seenYears.length) for (let y = Math.max(...seenYears); y >= Math.min(...seenYears) - 3; y--) years.push(y);
   const ySel = h('select', { name: 'year', 'aria-label': 'سال' }, years.map((y) => h('option', { value: y }, faYear(y))));
   const tSel = h('select', { name: 'trim', 'aria-label': 'تیپ' });
-  const km = moneyInput({ name: 'km', placeholder: 'مثلاً ۸۰٬۰۰۰' });
+  const km = unitField({ suffix: 'کیلومتر', name: 'km', placeholder: 'مثلاً ۸۰٬۰۰۰' });
   const body = h('select', { name: 'body', 'aria-label': 'بدنه' }, BODY_OPTIONS.map(([v, t]) => h('option', { value: v }, t)));
   // what was chosen before the page redrew itself (same model only)
   const mem = MY_CAR.model === modelKey ? { ...MY_CAR } : {};
@@ -820,7 +820,7 @@ function renderPrices(view, params) {
     for (const [k, v] of Array.from(q.entries())) if (v === '' || v == null) q.delete(k);
     location.hash = `#/prices?${q}`;
   };
-  const kmIn = moneyInput({ placeholder: 'مثلاً ۶۰٬۰۰۰', value: kmVal != null ? String(kmVal) : '', 'aria-label': 'کارکرد ماشین' });
+  const kmIn = unitField({ suffix: 'کیلومتر', placeholder: 'مثلاً ۶۰٬۰۰۰', value: kmVal != null ? String(kmVal) : '', 'aria-label': 'کارکرد ماشین' });
   const applyKm = () => { const n = P.parseNumber(moneyDigits(kmIn.value)); setParam({ km: n != null ? String(n < 1000 && n > 0 ? n * 1000 : n) : '' }); };
   kmIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); applyKm(); } });
   kmIn.addEventListener('change', applyKm);
@@ -1199,7 +1199,7 @@ function blocksCard() {
     box.replaceChildren(
       h('div', { class: 'card-h' }, h('h2', null, icon('shield', 'sm'), 'کپچا و محدودیت‌ها'),
         h('span', { class: 'chip-status' }, blocks.length ? `${fa(week)} بار در ۷ روز اخیر` : 'تا حالا نبوده')),
-      blocks.length ? [
+      ...(blocks.length ? [
         h('p', { class: 'muted', style: 'margin:0 0 8px' },
           `به‌طور میانگین وقتی سایت تأیید خواسته، ربات در یک ساعت قبلش ${fa(avg('views1h'))} آگهی و در ۲۴ ساعت قبلش ${fa(avg('views24h'))} آگهی باز کرده بود.`),
         h('ul', { class: 'items' }, blocks.slice(-15).reverse().map((b) => h('li', { class: 'item' },
@@ -1210,7 +1210,7 @@ function blocksCard() {
               `${fa(b.runMinutes)} دقیقه بعد از شروع جستجو`, b.sinceLastBlockMin != null ? `${fa(b.sinceLastBlockMin)} دقیقه بعد از کپچای قبلی` : null,
               HOW[b.resolved] || '',
             ].filter(Boolean).join(' · ')))))),
-      ] : h('p', { class: 'muted empty-line' }, 'هر بار سایت کپچا یا «درخواست زیاد» نشان دهد، اینجا ثبت می‌شود تا الگوی سایت معلوم شود.'));
+      ] : [h('p', { class: 'muted empty-line' }, 'هر بار سایت کپچا یا «درخواست زیاد» نشان دهد، اینجا ثبت می‌شود تا الگوی سایت معلوم شود.')]));
   }).catch(() => {}); // the online panel has no captcha log (it is kept on the PC)
   return box;
 }
@@ -1689,12 +1689,12 @@ function updateCard() {
       h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'فایل «ردیاب-آپدیت.zip» را انتخاب کنید. پیش از نصب از فایل‌های فعلی پشتیبان گرفته می‌شود؛ تنظیمات و داده‌ها دست نمی‌خورند.'),
       info.zip ? h('label', { class: 'btn primary', for: 'updFile' }, icon('upload', 'sm'), 'انتخاب فایل و نصب') : h('p', { class: 'form-error' }, 'افزونهٔ Zip روی هاست فعال نیست.'),
       file,
-      info.backups.length ? [
+      ...(info.backups.length ? [
         h('h3', { class: 'd-h', style: 'margin-top:16px' }, 'نسخه‌های قبلی (برای برگشت)'),
         h('ul', { class: 'items' }, info.backups.slice(0, 5).map((b) => h('li', { class: 'item' },
           h('div', { class: 'item-main' }, h('b', null, b.at ? dateTimeFa(Date.parse(b.at)) : b.id), h('small', null, `${fa(b.files || 0)} فایل`)),
           h('div', { class: 'item-actions' }, h('button', { class: 'btn sm', type: 'button', onclick: () => rollback(b) }, icon('undo', 'sm'), 'برگشت'))))),
-      ] : null);
+      ] : []));
   };
   box.append(h('p', { class: 'muted' }, 'در حال بارگذاری…'));
   draw();
@@ -2039,9 +2039,10 @@ async function drawPricing(box) {
   const drawItems = () => itemsBox.replaceChildren(...items.map((it, i) => h('div', { class: 'crm-row price-row' },
     h('input', { value: it.code, dir: 'ltr', style: 'width:70px', 'aria-label': 'کد', oninput: (e) => { it.code = e.target.value; } }),
     h('input', { value: it.title, placeholder: 'عنوان', 'aria-label': 'عنوان', oninput: (e) => { it.title = e.target.value; } }),
-    h('select', { 'aria-label': 'نوع', onchange: (e) => { it.kind = e.target.value; } }, KINDS.map(([k, t]) => h('option', { value: k, selected: it.kind === k || null }, t))),
-    h('input', { value: it.value == null ? '' : it.value, dir: 'ltr', inputmode: 'decimal', style: 'width:110px', placeholder: 'مقدار', 'aria-label': 'مقدار', oninput: (e) => { it.value = e.target.value; } }),
-    moneyInput({ value: it.prepay || '', style: 'width:130px', placeholder: 'پیش‌پرداخت (تومان)', 'aria-label': 'پیش‌پرداخت' }, (d) => { it.prepay = d; }),
+    h('select', { 'aria-label': 'نوع', onchange: (e) => { it.kind = e.target.value; it.value = ''; drawItems(); } }, KINDS.map(([k, t]) => h('option', { value: k, selected: it.kind === k || null }, t))),
+    it.kind === 'fixed' ? moneyField({ store: 'toman', value: it.value == null ? '' : String(it.value), placeholder: 'مبلغ', 'aria-label': 'مبلغ' }, (d) => { it.value = d; })
+      : h('input', { value: it.value == null ? '' : it.value, dir: 'ltr', inputmode: 'decimal', style: 'width:110px', placeholder: 'درصد', 'aria-label': 'درصد', oninput: (e) => { it.value = e.target.value; } }),
+    moneyField({ value: it.prepay || '', placeholder: 'پیش‌پرداخت', 'aria-label': 'پیش‌پرداخت' }, (d) => { it.prepay = d; }),
     h('label', { class: 'check', title: 'درآمدش پایهٔ سهم کارشناس نیست و هزینهٔ کارشناسی‌اش هزینهٔ مستقیم است (مثل کارنامه)' }, h('input', { type: 'checkbox', checked: it.passThrough || null, onchange: (e) => { it.passThrough = e.target.checked; } }), 'عبوری'),
     h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'حذف', onclick: () => { items.splice(i, 1); drawItems(); } }, icon('x', 'sm')))));
   drawItems();

@@ -1,6 +1,6 @@
 /* Service worker of the installed panel. It caches ONLY the offline page: pages and the API always come
    fresh from the server (a cached lead list would show old numbers). It also shows push messages. */
-const OFFLINE_CACHE = 'radyab-offline-v1';
+const OFFLINE_CACHE = 'radyab-offline-v2';
 const OFFLINE_URL = 'offline.php';
 
 self.addEventListener('install', (event) => {

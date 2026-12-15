@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>نمونهٔ صفحهٔ پروندهٔ فعال (ماکِ ثابت، دادهٔ ساختگی)</title>
+<link rel="stylesheet" href="../public/fonts/fonts.css">
+<link rel="stylesheet" href="../public/ds-tokens.css">
+<link rel="stylesheet" href="../public/app.css">
+<link rel="stylesheet" href="../public/ds.css">
+<style>
+body { margin: 0; background: var(--bg); color: var(--text); font-family: 'Vazirmatn', system-ui, sans-serif; display: block; }
+.num { font-variant-numeric: tabular-nums; }
+.cw-top { display: flex; align-items: center; gap: var(--sp-3); height: 56px; padding: 0 var(--sp-4); border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; z-index: 10; }
+.cw-top h1 { font-size: var(--fs-lg); margin: 0; white-space: nowrap; }
+@media (max-width: 640px) { .cw-top .pill { display: none; } }
+.cw-top .sp { flex: 1; }
+.cw-top .brand { font-weight: 800; } .cw-top .brand em { color: var(--accent); font-style: italic; }
+.cw { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: var(--sp-4); padding: var(--sp-4); max-width: 1280px; margin: 0 auto; align-items: start; }
+/* the list (right in RTL) */
+.cw-list { position: sticky; top: 72px; max-height: calc(100vh - 90px); overflow: auto; padding: var(--sp-2); display: flex; flex-direction: column; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.cw-list h2 { font-size: var(--fs-sm); color: var(--text-3); font-weight: 600; margin: var(--sp-2) var(--sp-3); }
+.cw-qi { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--sp-2); text-align: start; border: 0; background: transparent; border-radius: var(--r-md); padding: 10px var(--sp-3); font: inherit; color: var(--text); cursor: pointer; border-inline-start: 3px solid transparent; }
+.cw-qi:hover { background: var(--surface-2); }
+.cw-qi.on { background: var(--accent-soft); border-inline-start-color: var(--accent); }
+.cw-qi b { font-size: var(--fs-md); } .cw-qi small { color: var(--text-3); font-size: var(--fs-sm); }
+.cw-qi .cnt { grid-row: 1 / span 2; grid-column: 2; align-self: center; display: flex; gap: 6px; }
+.cw-qi .n { min-width: 24px; text-align: center; border-radius: var(--r-pill); background: var(--surface-3); font-size: var(--fs-xs); padding: 2px 8px; font-weight: 700; }
+.cw-qi .n.new { background: var(--accent-soft); color: var(--accent-ink); }
+/* the case page */
+.cw-main { min-width: 0; display: grid; gap: var(--sp-3); }
+.cw-back { display: none; }
+.cw-head { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--sp-4); display: grid; gap: var(--sp-3); }
+.cw-head .r1 { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.cw-head h2 { margin: 0; font-size: var(--fs-xl); }
+.cw-head .sub { color: var(--text-3); font-size: var(--fs-md); }
+.want { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.want span { display: inline-flex; gap: 6px; align-items: baseline; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md); padding: 6px 10px; font-size: var(--fs-md); }
+.want span small { color: var(--text-3); font-size: var(--fs-xs); }
+.cwtabs { display: flex; gap: 4px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); overflow-x: auto; overflow-y: hidden; flex: 0 0 auto; scrollbar-width: none; }
+.cwtabs::-webkit-scrollbar { display: none; }
+.cwtabs button { flex: none; border: 0; background: transparent; border-radius: var(--r-sm); min-height: 38px; padding: 0 14px; font: inherit; color: var(--text-2); display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.cwtabs button small { background: var(--surface-2); border-radius: 99px; padding: 0 7px; font-size: var(--fs-xs); color: var(--text-3); }
+.cwtabs button[aria-selected="true"] { background: var(--primary); color: var(--on-primary); font-weight: 700; }
+.cwtabs button[aria-selected="true"] small { background: rgba(255,255,255,.2); color: inherit; }
+.cwtabs button:disabled { opacity: .55; cursor: default; }
+.bar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.bar select { min-height: 38px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); font: inherit; padding: 0 10px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--r-pill); min-height: 34px; padding: 0 12px; font: inherit; font-size: var(--fs-md); cursor: pointer; color: var(--text); }
+.chip[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.bar .sp { flex: 1; }
+/* the ad card (design system section 7) */
+.ads { display: grid; gap: var(--sp-3); }
+.ad { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: var(--sp-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-xl); padding: var(--sp-4); box-shadow: var(--shadow-sm); border-inline-start: 4px solid var(--nu-bar); position: relative; }
+.ad.s-new { border-inline-start-color: var(--accent); }
+.ad.s-shown { border-inline-start-color: var(--due-bar); }
+.ad.s-visit { border-inline-start-color: var(--inf-bar); }
+.ad.s-expert { border-inline-start-color: var(--pu-bar); }
+.ad.s-deposit { border-inline-start-color: var(--wa-bar); }
+.ad.s-bought { border-inline-start-color: var(--ok-bar); }
+.ad.gone { opacity: .62; background: var(--surface-2); border-inline-start-color: var(--line-strong); }
+.ad.gone .ph { filter: grayscale(1); }
+.ph { position: relative; border-radius: var(--r-md); border: 1px solid var(--line); aspect-ratio: 4/3; background: linear-gradient(135deg, #eceef2, #dfe2e8); display: grid; place-items: center; color: var(--text-3); align-self: start; overflow: hidden; }
+.ph .cnt { position: absolute; inset-block-end: 6px; inset-inline-start: 6px; background: rgba(22,24,29,.78); color: #fff; font-size: var(--fs-xs); border-radius: var(--r-pill); padding: 1px 8px; }
+.ad h3 { margin: 0 0 4px; font-size: var(--fs-base); }
+.ad .top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+.ad .pr { display: flex; align-items: baseline; gap: var(--sp-2); flex-wrap: wrap; }
+.ad .pr b { font-size: var(--fs-xl); font-weight: 800; }
+.ad .pr small { color: var(--text-3); }
+.facts { display: flex; flex-wrap: wrap; gap: 4px var(--sp-3); color: var(--text-2); font-size: var(--fs-md); margin: 6px 0; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.age { color: var(--text-3); font-size: var(--fs-sm); display: flex; gap: var(--sp-3); flex-wrap: wrap; align-items: center; }
+.age a { color: var(--text-2); font-weight: 600; text-decoration: underline; }
+.act { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-3); align-items: center; }
+.act .btn { min-height: 38px; }
+.act .cmp { margin-inline-start: auto; display: inline-flex; gap: 6px; align-items: center; font-size: var(--fs-md); cursor: pointer; }
+.act .cmp input { width: 18px; height: 18px; accent-color: var(--accent); }
+.why { display: none; gap: 6px; flex-wrap: wrap; margin-top: var(--sp-2); padding: var(--sp-3); background: var(--surface-2); border-radius: var(--r-md); }
+.ad.rejecting .why { display: flex; }
+.why b { width: 100%; font-size: var(--fs-sm); color: var(--text-3); font-weight: 600; }
+.pill.p-cheap { background: var(--ok-bg); color: var(--ok-tx); } .pill.p-usual { background: var(--nu-bg); color: var(--nu-tx); } .pill.p-exp { background: var(--er-bg); color: var(--er-tx); }
+.src { font-size: var(--fs-xs); border-radius: var(--r-xs); padding: 1px 7px; font-weight: 700; background: var(--surface-3); color: var(--text-2); }
+/* compare */
+.cmpbar { position: sticky; bottom: 12px; z-index: 6; display: none; align-items: center; gap: var(--sp-3); background: var(--ink); color: #fff; border-radius: var(--r-lg); padding: var(--sp-3) var(--sp-4); box-shadow: var(--shadow-lg); }
+.cmpbar.on { display: flex; }
+.cmpbar .btn { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.cmptable { display: none; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: auto; }
+.cmptable.on { display: block; }
+.cmptable table { width: 100%; border-collapse: collapse; min-width: 480px; }
+.cmptable th, .cmptable td { padding: 10px var(--sp-3); border-top: 1px solid var(--line); text-align: start; font-size: var(--fs-md); vertical-align: top; }
+.cmptable th { color: var(--text-3); font-weight: 600; width: 120px; background: var(--surface-2); }
+.cmptable thead th, .cmptable thead td { border-top: 0; font-weight: 800; background: var(--surface-2); }
+.cmptable td.best { color: var(--ok-tx); font-weight: 800; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--sp-4); }
+.panel.ph2 { text-align: center; color: var(--text-3); border-style: dashed; padding: var(--sp-6); }
+.note { border-inline-start: 3px solid var(--line-strong); padding: 6px var(--sp-3); margin: var(--sp-2) 0; color: var(--text-2); }
+.note small { color: var(--text-3); display: block; }
+.sold-tag { position: absolute; inset-block-start: var(--sp-3); inset-inline-end: var(--sp-3); }
+.pane[hidden] { display: none; }
+@media (max-width: 960px) { .cw { grid-template-columns: minmax(0, 1fr); } .cw-list { position: static; max-height: none; } }
+@media (max-width: 640px) {
+  .cw { padding: var(--sp-3); }
+  .cw[data-view="list"] .cw-main { display: none; }
+  .cw[data-view="case"] .cw-list { display: none; }
+  .cw-back { display: inline-flex; }
+  .ad { grid-template-columns: 96px minmax(0, 1fr); padding: var(--sp-3); }
+  .cw-head h2 { font-size: var(--fs-lg); }
+  .cmptable { overflow-x: auto; } .cmptable table { min-width: 0; table-layout: fixed; } .cmptable th { width: 84px; } .cmptable td, .cmptable th { overflow-wrap: anywhere; } .cmptable, .cmpbar { max-width: 100%; box-sizing: border-box; }
+}
+
+/* v2 additions */
+.cmptable td, .cmptable th { white-space: normal; }
+.cmptable thead td { overflow-wrap: anywhere; line-height: 1.5; }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; gap: 0; counter-reset: st; overflow-x: auto; scrollbar-width: none; }
+.steps li { flex: 1 1 0; min-width: 96px; position: relative; text-align: center; font-size: var(--fs-sm); color: var(--text-3); padding-top: 28px; counter-increment: st; }
+.steps li::before { content: counter(st, persian); position: absolute; inset-block-start: 0; inset-inline-start: 50%; transform: translateX(50%); width: 22px; height: 22px; border-radius: 50%; background: var(--surface-3); color: var(--text-3); display: grid; place-items: center; font-size: var(--fs-xs); font-weight: 700; z-index: 1; }
+[dir=rtl] .steps li::before { transform: translateX(50%); }
+.steps li::after { content: ""; position: absolute; inset-block-start: 10px; inset-inline-start: calc(50% + 11px); width: calc(100% - 22px); height: 2px; background: var(--line); }
+.steps li:last-child::after { display: none; }
+.steps li.done { color: var(--text-2); } .steps li.done::before { background: var(--ink); color: #fff; } .steps li.done::after { background: var(--ink); }
+.steps li.cur { color: var(--text); font-weight: 700; } .steps li.cur::before { background: var(--accent); color: var(--on-accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.next { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; background: var(--accent-soft); color: var(--accent-ink); border-radius: var(--r-md); padding: 8px var(--sp-3); font-size: var(--fs-md); }
+.fit { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 2px; }
+.fit span { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); color: var(--text-2); }
+.fit span::before { content: "✓"; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 800; background: var(--ok-bg); color: var(--ok-tx); }
+.fit span.warn { color: var(--due-tx); } .fit span.warn::before { content: "!"; background: var(--due-bg); color: var(--due-tx); }
+.match { margin-inline-start: auto; font-size: var(--fs-sm); font-weight: 800; color: var(--text); background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-pill); padding: 1px 10px; }
+.match.hi { background: var(--ok-bg); color: var(--ok-tx); border-color: transparent; }
+.chip small { margin-inline-start: 6px; opacity: .7; font-size: var(--fs-xs); }
+.viewseg { display: none; }
+@media (min-width: 1100px) {
+  .viewseg { display: inline-flex; gap: 2px; padding: 3px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--r-md); }
+  .viewseg button { border: 0; background: transparent; border-radius: var(--r-sm); min-height: 30px; padding: 0 12px; font: inherit; font-size: var(--fs-sm); cursor: pointer; color: var(--text-2); }
+  .viewseg button[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); font-weight: 700; }
+  .ads.grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .ads.grid .ad { grid-template-columns: minmax(0, 1fr); }
+  .ads.grid .ph { aspect-ratio: 16 / 10; }
+  .ads.grid .ph svg { width: 56px; height: 56px; }
+}
+@media (max-width: 640px) {
+  .steps li { min-width: 0; font-size: var(--fs-xs); }
+  .steps li::before { width: 20px; height: 20px; }
+  .steps li::after { inset-block-start: 9px; inset-inline-start: calc(50% + 10px); width: calc(100% - 20px); }
+  .next { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .next .sep { display: none; }
+  .ad .top { row-gap: 4px; }
+}
+.ad:focus-within { box-shadow: var(--shadow-md); }
+</style>
+</head>
+<body>
+<header class="cw-top"><span class="brand">Car<em>Gozin</em></span><h1 id="ttl">پرونده‌های فعال</h1><span class="sp"></span><span class="pill p-nu">ماک ثابت — داده ساختگی</span></header>
+
+<div class="cw" id="cw" data-view="case">
+  <aside class="cw-list" aria-label="پرونده‌ها">
+    <h2>پرونده‌های فعال (۴)</h2>
+    <button class="cw-qi on" type="button"><b>آقای رضایی</b><span class="cnt"><span class="n new" title="گزینهٔ تازه">۳ تازه</span><span class="n" title="همهٔ گزینه‌ها">۱۱</span></span><small>پژو ۲۰۶ تیپ ۲ · بازدید</small></button>
+    <button class="cw-qi" type="button"><b>خانم احمدی</b><span class="cnt"><span class="n new">۱ تازه</span><span class="n">۷</span></span><small>رانا · فعال</small></button>
+    <button class="cw-qi" type="button"><b>آقای کریمی</b><span class="cnt"><span class="n">۵</span></span><small>سمند · کارشناسی</small></button>
+    <button class="cw-qi" type="button"><b>خانم موسوی</b><span class="cnt"><span class="n">۰</span></span><small>دنا پلاس · مبایعه‌نامه</small></button>
+  </aside>
+
+  <main class="cw-main">
+    <button class="btn ghost cw-back" type="button" onclick="document.getElementById('cw').dataset.view='list'">‹ همهٔ پرونده‌ها</button>
+    <section class="cw-head">
+      <div class="r1"><h2>آقای رضایی</h2><span class="pill p-inf">بازدید</span><span class="sub num">۰۹۱۲ ۰۰۰ ۰۰۰۱ · اینستاگرام · مسئول: پارسا</span></div>
+      <div class="want" aria-label="خواستهٔ مشتری">
+        <span><small>مدل</small><b>پژو ۲۰۶ تیپ ۲</b></span>
+        <span><small>بودجه</small><b class="num">۱٬۵۰۰ تا ۱٬۸۰۰ میلیون</b></span>
+        <span><small>سال</small><b class="num">۱۳۹۷ تا ۱۴۰۱</b></span>
+        <span><small>کارکرد تا</small><b class="num">۱۵۰٬۰۰۰ کیلومتر</b></span>
+        <span><small>رنگ‌شده</small><b class="num">حداکثر ۱ قطعه</b></span>
+      </div>
+      <ol class="steps" aria-label="مرحلهٔ پرونده"><li class="done">فعال</li><li class="cur">بازدید و کارشناسی</li><li>مبایعه‌نامه</li><li>انتقال سند و تحویل</li></ol>
+      <div class="next"><b>کار بعدی:</b><span>۳ گزینهٔ تازه برای بررسی</span><span class="sep">·</span><span>بازدید «پژو ۱۴۰۰» فردا ۱۰:۳۰</span></div>
+    </section>
+
+    <div class="cwtabs" role="tablist">
+      <button role="tab" aria-selected="true" data-p="opts">گزینه‌ها <small class="num">۱۱</small></button>
+      <button role="tab" aria-selected="false" data-p="track" disabled title="در مرحلهٔ بعد ساخته می‌شود">مسیر و مالی</button>
+      <button role="tab" aria-selected="false" data-p="notes">یادداشت‌ها <small class="num">۲</small></button>
+      <button role="tab" aria-selected="false" data-p="info">اطلاعات</button>
+    </div>
+
+    <!-- گزینه‌ها -->
+    <section class="pane" id="p-opts">
+      <div id="liveWrap"><div class="bar" style="margin-bottom:var(--sp-3)">
+        <label>مرتب‌سازی <select id="sort"><option value="match">بیشترین تطابق</option><option value="price">ارزان‌ترین</option><option value="new">تازه‌ترین</option></select></label>
+        <div class="chips" id="flt" role="group" aria-label="وضعیت">
+          <button class="chip" type="button" aria-pressed="true" data-f="all">همه</button>
+          <button class="chip" type="button" aria-pressed="false" data-f="new">تازه</button>
+          <button class="chip" type="button" aria-pressed="false" data-f="shown">نشان داده شد</button>
+          <button class="chip" type="button" aria-pressed="false" data-f="visit">بازدید</button>
+          <button class="chip" type="button" aria-pressed="false" data-f="expert">کارشناسی</button>
+          <button class="chip" type="button" aria-pressed="false" data-f="deposit">بیعانه</button>
+          <button class="chip" type="button" aria-pressed="false" data-f="rej">رد شده‌ها</button>
+        </div>
+        <span class="sp"></span>
+        <span class="viewseg" role="group" aria-label="نمای فهرست"><button type="button" data-v="grid" aria-pressed="true">کارتی</button><button type="button" data-v="list" aria-pressed="false">فهرستی</button></span>
+        <span class="muted" style="color:var(--text-3);font-size:var(--fs-sm)">برای مقایسه ۲ تا ۳ کارت را علامت بزنید</span>
+      </div>
+
+      <div class="ads grid" id="ads">
+        <article class="ad s-new" data-s="new" data-p="1620" data-t="3" data-m="96">
+          <div class="ph" aria-hidden="true"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16v-3l2-5h14l2 5v3M3 16h18M3 16v2h3v-2m12 0v2h3v-2"/><circle cx="7.5" cy="13" r=".6"/><circle cx="16.5" cy="13" r=".6"/></svg><span class="cnt num">۱۲ عکس</span></div>
+          <div>
+            <div class="top"><span class="pill p-brand">تازه</span><span class="src">دیوار</span><span class="pill p-ok">شخصی</span></div>
+            <h3>پژو ۲۰۶ تیپ ۲ مدل ۱۳۹۹</h3>
+            <div class="pr"><b class="num">۱٬۶۲۰</b><small>میلیون تومان</small><span class="pill p-cheap">۸٪ کمتر از معمول</span></div>
+            <div class="facts"><span class="num">۱۳۹۹</span><span class="num">۶۸٬۰۰۰ کیلومتر</span><span>تهران، پیروزی</span><span>دنده‌ای</span></div>
+            <div class="meta"><span class="cond good">بدنه: بدون رنگ</span><span class="cond">موتور: سالم</span></div>
+            <div class="age"><span>۲ ساعت پیش آگهی شد</span><span>آخرین دیده‌شدن: ۱۵ دقیقه پیش</span><a href="#">باز کردن در دیوار ↗</a></div>
+            <div class="act"><button class="btn sm primary" type="button">نشان دادم به مشتری</button><button class="btn sm" type="button">قرار بازدید</button><button class="btn sm" type="button">کارشناسی</button><button class="btn sm ghost" type="button" onclick="this.closest('.ad').classList.toggle('rejecting')">رد</button><label class="cmp"><input type="checkbox"> مقایسه</label></div>
+            <div class="why"><b>دلیل رد</b><button class="chip">شاسی آسیب‌دیده</button><button class="chip">بیش از یک لکه رنگ</button><button class="chip">ضربهٔ صندوق</button><button class="chip">قیمت بالا</button><button class="chip">سایر</button></div>
+          </div>
+        </article>
+
+        <article class="ad s-shown" data-s="shown" data-p="1700" data-t="2" data-m="91">
+          <div class="ph" aria-hidden="true"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16v-3l2-5h14l2 5v3M3 16h18M3 16v2h3v-2m12 0v2h3v-2"/><circle cx="7.5" cy="13" r=".6"/><circle cx="16.5" cy="13" r=".6"/></svg><span class="cnt num">۸ عکس</span></div>
+          <div>
+            <div class="top"><span class="pill p-due">نشان داده شد</span><span class="src">باما</span><span class="pill p-wa">نمایشگاه</span></div>
+            <h3>پژو ۲۰۶ تیپ ۲ مدل ۱۳۹۸</h3>
+            <div class="pr"><b class="num">۱٬۷۰۰</b><small>میلیون تومان</small><span class="pill p-usual">نزدیک قیمت معمول</span></div>
+            <div class="facts"><span class="num">۱۳۹۸</span><span class="num">۹۲٬۰۰۰ کیلومتر</span><span>تهران، ستارخان</span><span>دنده‌ای</span></div>
+            <div class="meta"><span class="cond warn">رنگ‌شده: ۱ قطعه (گلگیر)</span><span class="cond good">شاسی: سالم</span></div>
+            <div class="age"><span>۱ روز پیش آگهی شد</span><span>آخرین دیده‌شدن: ۱ ساعت پیش</span><a href="#">باز کردن در باما ↗</a></div>
+            <div class="act"><button class="btn sm primary" type="button">قرار بازدید</button><button class="btn sm" type="button">کارشناسی</button><button class="btn sm ghost" type="button" onclick="this.closest('.ad').classList.toggle('rejecting')">رد</button><label class="cmp"><input type="checkbox"> مقایسه</label></div>
+            <div class="why"><b>دلیل رد</b><button class="chip">شاسی آسیب‌دیده</button><button class="chip">بیش از یک لکه رنگ</button><button class="chip">ضربهٔ صندوق</button><button class="chip">قیمت بالا</button><button class="chip">سایر</button></div>
+          </div>
+        </article>
+
+        <article class="ad s-visit" data-s="visit" data-p="1580" data-t="1" data-m="88">
+          <div class="ph" aria-hidden="true"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16v-3l2-5h14l2 5v3M3 16h18M3 16v2h3v-2m12 0v2h3v-2"/><circle cx="7.5" cy="13" r=".6"/><circle cx="16.5" cy="13" r=".6"/></svg><span class="cnt num">۱۵ عکس</span></div>
+          <div>
+            <div class="top"><span class="pill p-inf">بازدید: فردا ۱۰:۳۰</span><span class="src">دیوار</span><span class="pill p-ok">شخصی</span></div>
+            <h3>پژو ۲۰۶ تیپ ۲ مدل ۱۴۰۰</h3>
+            <div class="pr"><b class="num">۱٬۵۸۰</b><small>میلیون تومان</small><span class="pill p-cheap">۱۱٪ کمتر از معمول</span></div>
+            <div class="facts"><span class="num">۱۴۰۰</span><span class="num">۴۵٬۰۰۰ کیلومتر</span><span>کرج، گوهردشت</span><span>دنده‌ای</span></div>
+            <div class="meta"><span class="cond good">بدنه: بدون رنگ</span><span class="cond good">شاسی: سالم</span></div>
+            <div class="age"><span>۳ روز پیش آگهی شد</span><span>آخرین دیده‌شدن: ۴۰ دقیقه پیش</span><a href="#">باز کردن در دیوار ↗</a></div>
+            <div class="act"><button class="btn sm primary" type="button">کارشناسی</button><button class="btn sm" type="button">نتیجهٔ بازدید</button><button class="btn sm ghost" type="button" onclick="this.closest('.ad').classList.toggle('rejecting')">رد</button><label class="cmp"><input type="checkbox"> مقایسه</label></div>
+            <div class="why"><b>دلیل رد</b><button class="chip">شاسی آسیب‌دیده</button><button class="chip">بیش از یک لکه رنگ</button><button class="chip">ضربهٔ صندوق</button><button class="chip">قیمت بالا</button><button class="chip">سایر</button></div>
+          </div>
+        </article>
+
+        <article class="ad s-expert" data-s="expert" data-p="1750" data-t="5" data-m="85">
+          <div class="ph" aria-hidden="true"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16v-3l2-5h14l2 5v3M3 16h18M3 16v2h3v-2m12 0v2h3v-2"/><circle cx="7.5" cy="13" r=".6"/><circle cx="16.5" cy="13" r=".6"/></svg><span class="cnt num">۶ عکس</span></div>
+          <div>
+            <div class="top"><span class="pill p-pu">کارشناسی رزرو شد</span><span class="src">دیوار</span><span class="pill p-ok">شخصی</span></div>
+            <h3>پژو ۲۰۶ تیپ ۲ مدل ۱۳۹۹</h3>
+            <div class="pr"><b class="num">۱٬۷۵۰</b><small>میلیون تومان</small><span class="pill p-exp">۶٪ بالاتر از معمول</span></div>
+            <div class="facts"><span class="num">۱۳۹۹</span><span class="num">۵۵٬۰۰۰ کیلومتر</span><span>تهران، شهرک غرب</span></div>
+            <div class="meta"><span class="cond good">بدنه: بدون رنگ</span></div>
+            <div class="age"><span>۶ روز پیش آگهی شد</span><span>آخرین دیده‌شدن: ۳ ساعت پیش</span><a href="#">باز کردن در دیوار ↗</a></div>
+            <div class="act"><button class="btn sm primary" type="button">ثبت نتیجهٔ کارشناسی</button><button class="btn sm ghost" type="button" onclick="this.closest('.ad').classList.toggle('rejecting')">رد</button><label class="cmp"><input type="checkbox"> مقایسه</label></div>
+            <div class="why"><b>دلیل رد</b><button class="chip">شاسی آسیب‌دیده</button><button class="chip">بیش از یک لکه رنگ</button><button class="chip">ضربهٔ صندوق</button><button class="chip">قیمت بالا</button><button class="chip">سایر</button></div>
+          </div>
+        </article>
+
+        <article class="ad s-deposit" data-s="deposit" data-p="1690" data-t="9" data-m="80">
+          <div class="ph" aria-hidden="true"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16v-3l2-5h14l2 5v3M3 16h18M3 16v2h3v-2m12 0v2h3v-2"/><circle cx="7.5" cy="13" r=".6"/><circle cx="16.5" cy="13" r=".6"/></svg><span class="cnt num">۹ عکس</span></div>
+          <div>
+            <div class="top"><span class="pill p-wa">بیعانهٔ خرید پرداخت شد</span><span class="src">باما</span><span class="pill p-ok">شخصی</span></div>
+            <h3>پژو ۲۰۶ تیپ ۲ مدل ۱۳۹۸</h3>
+            <div class="pr"><b class="num">۱٬۶۹۰</b><small>میلیون تومان</small><span class="pill p-usual">نزدیک قیمت معمول</span></div>
+            <div class="facts"><span class="num">۱۳۹۸</span><span class="num">۸۰٬۰۰۰ کیلومتر</span><span>تهران، تهران‌پارس</span></div>
+            <div class="age"><span>۹ روز پیش آگهی شد</span><span>آخرین دیده‌شدن: ۲ ساعت پیش</span><a href="#">باز کردن در باما ↗</a></div>
+            <div class="act"><button class="btn sm primary" type="button">ثبت خرید شد</button><label class="cmp"><input type="checkbox"> مقایسه</label></div>
+          </div>
+        </article>
+
+        <article class="ad gone" data-s="gone" data-p="1640" data-t="30" data-m="70">
+          <span class="pill p-nu sold-tag">فروخته‌شد</span>
+          <div class="ph" aria-hidden="true"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16v-3l2-5h14l2 5v3M3 16h18M3 16v2h3v-2m12 0v2h3v-2"/><circle cx="7.5" cy="13" r=".6"/><circle cx="16.5" cy="13" r=".6"/></svg><span class="cnt num">۱۰ عکس</span></div>
+          <div>
+            <div class="top"><span class="pill p-nu">از مبدأ برداشته شد</span><span class="src">دیوار</span></div>
+            <h3>پژو ۲۰۶ تیپ ۲ مدل ۱۳۹۹</h3>
+            <div class="pr"><b class="num">۱٬۶۴۰</b><small>میلیون تومان · آخرین قیمت</small></div>
+            <div class="facts"><span class="num">۱۳۹۹</span><span class="num">۷۰٬۰۰۰ کیلومتر</span><span>تهران</span></div>
+            <div class="age"><span>۲ هفته پیش آگهی شد</span><span>آخرین دیده‌شدن: ۴ روز پیش</span></div>
+            <div class="act"><button class="btn sm ghost" type="button">یادداشت</button></div>
+          </div>
+        </article>
+        <article class="ad gone" data-s="rej" data-p="1520" data-t="40" data-m="60" hidden>
+          <div class="ph" aria-hidden="true"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16v-3l2-5h14l2 5v3M3 16h18M3 16v2h3v-2m12 0v2h3v-2"/><circle cx="7.5" cy="13" r=".6"/><circle cx="16.5" cy="13" r=".6"/></svg><span class="cnt num">۷ عکس</span></div>
+          <div>
+            <div class="top"><span class="pill p-er">رد شد: بیش از یک لکه رنگ</span><span class="src">دیوار</span><span class="pill p-wa">نمایشگاه</span></div>
+            <h3>پژو ۲۰۶ تیپ ۲ مدل ۱۳۹۷</h3>
+            <div class="pr"><b class="num">۱٬۵۲۰</b><small>میلیون تومان</small></div>
+            <div class="facts"><span class="num">۱۳۹۷</span><span class="num">۱۲۰٬۰۰۰ کیلومتر</span><span>تهران</span></div>
+            <div class="act"><button class="btn sm" type="button">بازگردانی</button></div>
+          </div>
+        </article>
+      </div>
+
+      <div class="cmptable" id="cmpT" aria-live="polite"></div>
+      <div class="cmpbar" id="cmpBar"><b id="cmpN">۰ کارت انتخاب شد</b><span style="flex:1"></span><button class="btn sm" type="button" id="cmpGo">مقایسهٔ کنار هم</button><button class="btn sm ghost" type="button" id="cmpClr" style="color:#fff">پاک کردن</button></div></div>
+    </section>
+
+    <section class="pane" id="p-notes" hidden>
+      <div class="panel"><h3 style="margin-top:0">یادداشت‌ها</h3>
+        <div class="note">مشتری ترجیح می‌دهد غرب تهران ببیند.<small>پارسا · دیروز</small></div>
+        <div class="note">بودجه تا ۱٬۸۰۰ میلیون قابل افزایش نیست.<small>پارسا · ۳ روز پیش</small></div>
+        <div class="act"><textarea rows="2" placeholder="یادداشت تازه…" style="flex:1;min-width:200px;border:1px solid var(--line-strong);border-radius:var(--r-md);padding:8px;font:inherit"></textarea><button class="btn sm" type="button">افزودن</button></div>
+      </div>
+    </section>
+    <section class="pane" id="p-info" hidden>
+      <div class="panel"><h3 style="margin-top:0">اطلاعات</h3><div class="want"><span><small>نام</small><b>آقای رضایی</b></span><span><small>منبع</small><b>اینستاگرام</b></span><span><small>مرحله</small><b>بازدید</b></span><span><small>تماس</small><b class="num">۰۹۱۲۰۰۰۰۰۰۰۱</b></span></div>
+        <div class="act"><button class="btn sm danger-ghost" type="button" style="color:var(--er-tx)">حذف پرونده</button><button class="btn sm ghost" type="button">برگرداندن به لید</button></div></div>
+    </section>
+    <section class="pane" id="p-track" hidden><div class="panel ph2">«مسیر و مالی» در مرحلهٔ بعد ساخته می‌شود.</div></section>
+  </main>
+</div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const fa = (n) => String(n).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
+// case page tabs
+$$('.cw-main > .cwtabs [data-p]').forEach((b) => b.addEventListener('click', () => {
+  if (b.disabled) return;
+  $$('.cw-main > .cwtabs [data-p]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+  $$('.pane').forEach((p) => { p.hidden = true; });
+  $('#p-' + b.dataset.p).hidden = false;
+}));
+// mobile: list <-> case
+$$('.cw-qi').forEach((b) => b.addEventListener('click', () => { $$('.cw-qi').forEach((x) => x.classList.toggle('on', x === b)); $('#cw').dataset.view = 'case'; }));
+if (matchMedia('(max-width: 640px)').matches && location.hash !== '#case') $('#cw').dataset.view = 'list';
+// filter + sort
+let flt = 'all';
+const ads = $('#ads');
+function paint() {
+  const sort = $('#sort').value;
+  const list = $$('.ad', ads);
+  list.sort((a, b) => sort === 'price' ? a.dataset.p - b.dataset.p : sort === 'new' ? a.dataset.t - b.dataset.t : b.dataset.m - a.dataset.m).forEach((a) => ads.append(a));
+  list.forEach((a) => { a.hidden = flt === 'all' ? a.dataset.s === 'rej' : a.dataset.s !== flt; });
+  $$('#flt [data-f]').forEach((c) => { const k = c.dataset.f; const n = list.filter((a) => k === 'all' ? a.dataset.s !== 'rej' : a.dataset.s === k).length; let sm = $('small', c); if (!sm) { sm = document.createElement('small'); sm.className = 'num'; c.append(sm); } sm.textContent = fa(n); });
+}
+$$('#flt [data-f]').forEach((b) => b.addEventListener('click', () => { flt = b.dataset.f; $$('#flt [data-f]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); paint(); }));
+$('#sort').addEventListener('change', paint);
+$$('.why .chip').forEach((c) => c.addEventListener('click', () => { const ad = c.closest('.ad'); ad.classList.remove('rejecting'); ad.style.display = 'none'; }));
+// compare 2-3
+const pick = new Set();
+function cmp() {
+  $('#cmpN').textContent = fa(pick.size) + ' کارت انتخاب شد' + (pick.size > 3 ? ' (حداکثر ۳)' : '');
+  $('#cmpBar').classList.toggle('on', pick.size > 0);
+  $('#cmpGo').disabled = pick.size < 2 || pick.size > 3;
+}
+$$('.cmp input').forEach((i) => i.addEventListener('change', () => {
+  const ad = i.closest('.ad');
+  if (i.checked) { if (pick.size >= 3) { i.checked = false; return; } pick.add(ad); } else pick.delete(ad);
+  cmp(); $('#cmpT').classList.remove('on');
+}));
+$('#cmpClr').addEventListener('click', () => { pick.clear(); $$('.cmp input').forEach((i) => { i.checked = false; }); cmp(); $('#cmpT').classList.remove('on'); });
+$('#cmpGo').addEventListener('click', () => {
+  const ad = Array.from(pick);
+  const f = (a) => ({ t: $('h3', a).textContent, p: Number(a.dataset.p), price: $('.pr b', a).textContent, verdict: $('.pr .pill', a)?.textContent || '—', facts: $$('.facts span', a).map((x) => x.textContent), cond: $$('.meta .cond', a).map((x) => x.textContent).join('، ') || '—', seller: $$('.top .pill', a).pop().textContent, src: $('.src', a).textContent, age: $$('.age span', a).map((x) => x.textContent).join(' · '), st: $('.top .pill', a).textContent });
+  const d = ad.map(f); const best = Math.min(...d.map((x) => x.p));
+  const row = (k, fn, cls) => `<tr><th>${k}</th>${d.map((x) => `<td class="${cls ? cls(x) : ''}">${fn(x)}</td>`).join('')}</tr>`;
+  $('#cmpT').innerHTML = `<table><thead><tr><th></th>${d.map((x) => `<td>${x.t}</td>`).join('')}</tr></thead><tbody>${row('قیمت', (x) => x.price + ' میلیون', (x) => x.p === best ? 'best' : '')}${row('نسبت به معمول', (x) => x.verdict)}${row('سال', (x) => x.facts[0])}${row('کارکرد', (x) => x.facts[1])}${row('شهر', (x) => x.facts[2] || '—')}${row('بدنه و رنگ', (x) => x.cond)}${row('فروشنده', (x) => x.seller)}${row('منبع', (x) => x.src)}${row('وضعیت برای ما', (x) => x.st)}${row('سن آگهی', (x) => x.age)}</tbody></table>`;
+  $('#cmpT').classList.add('on'); $('#cmpT').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+// fit chips (price / year / km / paint vs the customer's want) + match badge
+const en = (x) => String(x).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[^\d]/g, '');
+$$('.ad').forEach((a) => {
+  if (a.dataset.s === 'gone' || a.dataset.s === 'rej') return;
+  const price = +a.dataset.p, f = $$('.facts span', a).map((x) => x.textContent);
+  const year = +en(f[0]), km = +en(f[1] || ''), pm = $$('.meta .cond', a).map((x) => x.textContent).join(' ').match(/رنگ.?شده:\s*([۰-۹\d]+)/), paint = pm ? +en(pm[1]) : 0;
+  const it = [price <= 1800 ? [0, price < 1500 ? 'زیر بودجه' : 'در بودجه'] : [1, 'بالاتر از بودجه'], year >= 1397 && year <= 1401 ? [0, 'سال مناسب'] : [1, 'سال خارج از بازه'], km <= 150000 ? [0, 'کارکرد مناسب'] : [1, 'کارکرد زیاد'], paint <= 1 ? [0, paint ? '۱ رنگ‌شده (مجاز)' : 'بدون رنگ'] : [1, 'رنگ‌شدهٔ بیشتر از حد']];
+  const d = document.createElement('div'); d.className = 'fit'; d.innerHTML = it.map(([w, t]) => `<span class="${w ? 'warn' : ''}">${t}</span>`).join('');
+  $('.pr', a).after(d);
+  const m = document.createElement('span'); m.className = 'match num' + (+a.dataset.m >= 90 ? ' hi' : ''); m.textContent = fa(a.dataset.m) + '٪ تطابق'; $('.top', a).append(m);
+});
+// layout toggle (wide screens)
+$$('.viewseg [data-v]').forEach((b) => b.addEventListener('click', () => { $$('.viewseg [data-v]').forEach((x) => x.setAttribute('aria-pressed', String(x === b))); ads.classList.toggle('grid', b.dataset.v === 'grid'); }));
+paint(); cmp();
+</script>
+</body>
+</html>

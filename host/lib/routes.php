@@ -67,6 +67,8 @@ function route_rules(): array {
         [['GET'], '#^/cases/(C[a-f0-9]{14})$#', 'perm', 'cases.view'],
         [['POST'], '#^/cases/(C[a-f0-9]{14})$#', 'perm', 'cases.edit'],
         [['POST'], '#^/cases/(C[a-f0-9]{14})/delete$#', 'perm', 'cases.delete'],
+        [['POST'], '#^/cases/test$#', 'perm', 'cases.edit'],
+        [['POST'], '#^/cases/(C[a-f0-9]{14})/test$#', 'perm', 'cases.edit'],
         [['GET'], '#^/cases/pending-leads$#', 'perm', 'cases.view'],
         [['POST'], '#^/cases/handoff-bulk$#', 'perm', 'cases.edit'],
         [['POST'], '#^/cases/(C[a-f0-9]{14})/undo$#', 'perm', 'cases.edit'],
@@ -75,6 +77,7 @@ function route_rules(): array {
         [['POST'], '#^/cases/(C[a-f0-9]{14})/ledger/([a-f0-9]{12})$#', 'perm', 'leads.pay_confirm'],
         [['POST'], '#^/cases/(C[a-f0-9]{14})/ledger-start$#', 'perm', 'cases.refund'],
         [['POST'], '#^/cases/(C[a-f0-9]{14})/service-kept$#', 'perm', 'cases.refund'],
+        [['POST'], '#^/cases/(C[a-f0-9]{14})/refund$#', 'perm', 'cases.refund'],
         [['GET'], '#^/cases/(C[a-f0-9]{14})/ads$#', 'perm', 'cases.view'],
         [['POST'], '#^/cases/(C[a-f0-9]{14})/ad$#', 'perm', 'cases.edit'],
         [['POST'], '#^/cases/(C[a-f0-9]{14})/run-now$#', 'perm', 'cases.edit'],
@@ -179,6 +182,14 @@ function route_guard(string $method, string $path): void {
         case 'bot': require_bot(); return;
     }
     require_user();
+    // CSRF: every state-changing request of a signed-in user must carry the session's token (public and bot routes are exempt above)
+    if (!in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)) {
+        $tok = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+        $mine = $_SESSION['radyab_csrf'] ?? '';
+        if (!is_string($tok) || !is_string($mine) || $mine === '' || !hash_equals($mine, $tok)) {
+            json_out(403, ['error' => 'نشست منقضی شد؛ صفحه را دوباره باز کنید.', 'csrf' => true]);
+        }
+    }
     $u = perm_user();
     if ($u && $u['mustChange'] && !in_array($path, ['/me', '/me/password', '/log-error'], true)) {
         json_out(403, ['error' => 'اول رمز موقت را عوض کنید.', 'mustChange' => true]);

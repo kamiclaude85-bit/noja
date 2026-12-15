@@ -52,27 +52,33 @@ async function loadMe() {
 function applyBrand() {
   const b = App.broker || {};
   const n = $('#brandName'); const img = $('#brandLogo');
-  if (n) n.textContent = (b.name || '').trim() || 'کارگزین';
-  if (img) img.src = /^data:image\/(png|jpeg|webp);base64,/.test(b.logo || '') ? b.logo : 'icons/cargozin-logo.png';
+  const nm = (b.name || '').trim();
+  const logo = /^data:image\/(png|jpeg|webp);base64,/.test(b.logo || '') ? b.logo : '';
+  if (n) { if (nm) n.textContent = nm; else n.replaceChildren('Car', Object.assign(document.createElement('em'), { textContent: 'Gozin' })); }
+  if (img) { if (logo) img.src = logo; img.closest('.brand-logo').hidden = !logo; }
 }
 
 /** The menu: an item without a permission is hidden, and so is a heading with nothing under it. */
 function applyPerms() {
   for (const a of $$('[data-perm]')) a.dataset.denied = a.dataset.perm === 'any' || canAny(a.dataset.perm) ? '' : '1'; // «any»: every signed-in user
   for (const el of $$('[data-perm]')) el.hidden = !!el.dataset.denied || (el.hasAttribute('data-host-only') && !App.host);
+  // two levels: a group hides itself when no link in it is visible (the inner group is judged first), a heading when nothing under it is
+  for (const g of Array.from($$('nav.nav .nav-group')).reverse()) g.hidden = !g.querySelector('a:not([hidden])');
   for (const nav of $$('nav.nav')) {
-    let group = null; let any = false;
-    const close = () => { if (group) group.hidden = !any; };
+    let sec = null; let any = false;
+    const close = () => { if (sec) sec.hidden = !any; };
     for (const el of Array.from(nav.children)) {
-      if (el.classList.contains('nav-sec')) { close(); group = el; any = false; }
-      else if (el.classList.contains('nav-group')) { close(); group = null; el.hidden = !el.querySelector('a:not([hidden])'); } // a collapsible group hides itself when empty
+      if (el.classList.contains('nav-sec')) { close(); sec = el; any = false; }
       else if (!el.hidden) any = true;
     }
     close();
   }
   const who = $('#whoami');
   applyBrand();
-  if (who) who.textContent = App.me ? `${App.me.name}${App.me.roleName ? ` · ${App.me.roleName}` : ''}` : '';
+  if (who) who.textContent = App.me ? (App.me.roleName || '') : '';
+  const wn = $('#whoName'); if (wn) wn.textContent = App.me ? App.me.name : '';
+  const av = $('#whoAvatar'); if (av) av.textContent = App.me ? Array.from(String(App.me.name || '').trim())[0] || '' : '';
+  const chip = $('.user-chip'); if (chip) chip.hidden = !App.me;
 }
 
 let MUST_SHOWN = false;

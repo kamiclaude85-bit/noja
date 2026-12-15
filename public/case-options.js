@@ -55,13 +55,13 @@ function csOptions(cur, ro, ctl) {
       h('div', { class: 'ld-eg' },
         f('مدل', model), dl,
         f('تیپ', h('input', { value: w.trim || '', disabled: ro || null, placeholder: '2', oninput: (e) => push({ trim: e.target.value }) })),
-        f('بودجه از', moneyInput({ value: w.priceMin || '', disabled: ro || null }, num('priceMin'))),
-        f('بودجه تا', moneyInput({ value: w.priceMax || '', disabled: ro || null }, num('priceMax'))),
+        f('بودجه از', moneyField({ value: w.priceMin || '', disabled: ro || null }, num('priceMin'))),
+        f('بودجه تا', moneyField({ value: w.priceMax || '', disabled: ro || null }, num('priceMax'))),
         f('سال از (شمسی)', h('input', { dir: 'ltr', inputmode: 'numeric', value: w.minYear || '', disabled: ro || null, oninput: (e) => push({ minYear: Number(e.target.value.replace(/\D/g, '')) || 0 }) })),
-        f('کیلومتر تا', moneyInput({ value: w.kmMax || '', disabled: ro || null }, num('kmMax'))),
+        f('کیلومتر تا', unitField({ suffix: 'کیلومتر', value: w.kmMax || '', disabled: ro || null }, num('kmMax'))),
         f('حداکثر قطعهٔ رنگ‌شده', h('input', { dir: 'ltr', inputmode: 'numeric', value: w.maxPaintedPanels == null ? 1 : w.maxPaintedPanels, disabled: ro || null, oninput: (e) => push({ maxPaintedPanels: Number(e.target.value.replace(/\D/g, '')) || 0 }) })),
         f('شهر (خالی: تهران و اطراف)', h('input', { value: w.visitCity || '', disabled: ro || null, oninput: (e) => push({ visitCity: e.target.value }) }))),
-      h('small', { class: 'muted' }, 'تغییر خودکار ذخیره می‌شود.'));
+      h('small', { class: 'sv' }, 'تغییر خودکار ذخیره می‌شود.'));
   };
 
   // ----- one ad -----
@@ -139,7 +139,9 @@ function csOptions(cur, ro, ctl) {
         h('div', { class: 'co-s muted' }, 'هر ۳ ساعت (۰۸ تا ۲۲) خودکار؛ جستجوی یکسان بین پرونده‌ها یک‌بار انجام می‌شود (دیوار، باما، همراه).'),
         ro || !m ? null : h('div', { class: 'co-btns' }, h('button', { class: 'btn sm', type: 'button', onclick: async () => { try { await call('run-now', {}); toast('به نوبت ربات رفت'); } catch (e) { toast(e.message, 'err'); } } }, 'همین حالا'))));
     }
-    lists.replaceChildren(h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, secs.map(tab)), ...body);
+    // the candidates now live on the case page (#/cases/:id); here only the want is edited
+    void tab; void body;
+    lists.replaceChildren(h('a', { class: 'btn primary', href: `#/cases/${cur().id}` }, 'دیدن گزینه‌ها در صفحهٔ پرونده'));
   };
   root.append(wantForm(), lists);
   ctl.onSaved = draw;

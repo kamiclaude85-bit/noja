@@ -26,7 +26,8 @@ const CASE_LEDGER_KINDS = [
     'purchase_deposit_in' => 'بیعانهٔ خرید (از مشتری)', 'purchase_deposit_out' => 'بیعانهٔ خرید (به فروشنده)', 'refund_out' => 'بازپرداخت',
     'commission_in' => 'کارمزد', 'manual' => 'ردیف دستی', 'service_deposit_kept' => 'بیعانهٔ خدمت بدون بازپرداخت (تصمیم مالک)',
 ];
-const CASE_LEDGER_RECORDABLE = ['service_deposit_in', 'expert_fee_in', 'expert_fee_out'];
+const CASE_LEDGER_RECORDABLE = ['service_deposit_in', 'expert_fee_in', 'expert_fee_out', 'purchase_deposit_in', 'purchase_deposit_out'];
+const CASE_COMMISSION_PCT = 1.5; // of the agreed purchase price (the price list's «پکیج خرید کامل»)
 const CASE_KEPT_REASONS = ['انصراف مشتری بعد از کارشناسی بدون دلیل موجه', 'سایر'];
 
 /**
@@ -134,12 +135,15 @@ function case_ledger_add(string $caseId, array $b): array {
     $date = trim((string) ($b['date'] ?? ''));
     if ($date !== '' && fin_date($date) === '') throw new CrmError('تاریخ باید مثل ۱۴۰۵/۰۹/۱۶ و واقعی باشد.');
     $method = in_array($b['method'] ?? 'card', ['card', 'cash', 'gateway'], true) ? (string) ($b['method'] ?? 'card') : 'card';
+    $cand = (string) ($b['cand'] ?? '');
+    if ($cand !== '' && !preg_match('/^[A-Za-z0-9_-]{4,40}$/', $cand)) throw new CrmError('آگهی نامعتبر.');
+    if (in_array($kind, ['purchase_deposit_in', 'purchase_deposit_out'], true) && $cand === '') throw new CrmError('بیعانهٔ خرید را برای یک آگهی ثبت کن.');
     $now = now_ms();
     foreach (case_ledger_rows($caseId) as $q) { // the same row twice within seconds is a double click
         if ($q['kind'] === $kind && $q['amount'] === $amount && $q['date'] === fin_date($date) && $now - $q['created'] < 15000) throw new CrmError('همین ردیف چند لحظه پیش ثبت شد.');
     }
     $row = case_ledger_insert($caseId, ['kind' => $kind, 'amount' => $amount, 'date' => $date !== '' ? fin_date($date) : jalali_date($now), 'method' => $method,
-        'ref' => mb_substr(trim((string) ($b['ref'] ?? '')), 0, 60), 'note' => mb_substr(trim((string) ($b['note'] ?? '')), 0, 300), 'by' => lead_actor_name(), 'status' => 'pending']);
+        'ref' => mb_substr(trim((string) ($b['ref'] ?? '')), 0, 60), 'note' => mb_substr(trim((string) ($b['note'] ?? '')), 0, 300), 'cand' => $cand, 'by' => lead_actor_name(), 'status' => 'pending']);
     act_log('case_ledger', (string) ($c['name'] ?: 'پرونده'), 'ثبت ' . (CASE_LEDGER_KINDS[$kind] ?? $kind) . ' ' . fa_num($amount) . ' تومان');
     return $row;
 }
@@ -176,8 +180,16 @@ function case_ledger_decide(string $caseId, string $id, array $b): array {
  * «شروع دفتر پرونده» (owner only). Turns ledgerOn on and OFFERS the lead's confirmed prepayments as pending rows. Again: nothing is
  * added twice (the unique source) and nothing changes on the lead. Returns the money view plus { offered, skipped }.
  */
-function case_ledger_start(string $caseId): array {
+function case_ledger_start(string $caseId, array $b = []): array {
     case_ledger_table();
+    if (!empty($b['preview'])) { // only LOOKS: what would be offered; nothing is turned on or written
+        $c0 = case_load($caseId);
+        if (!$c0) throw new CrmError('پرونده پیدا نشد.');
+        $lead0 = lead_load((string) ($c0['leadId'] ?? ''));
+        $have0 = array_values(array_filter(array_column(case_ledger_rows($caseId), 'source')));
+        return ['ledgerOn' => !empty($c0['ledgerOn'])] + case_ledger_offer($lead0 && is_array($lead0['payments'] ?? null) ? $lead0['payments'] : [], $have0);
+    }
+    $chosen = is_array($b['sources'] ?? null) ? array_flip(array_map('strval', $b['sources'])) : []; // nothing is imported without a click
     for ($try = 0; $try < 5; $try++) {
         $c = case_load($caseId);
         if (!$c) throw new CrmError('پرونده پیدا نشد.');
@@ -193,6 +205,7 @@ function case_ledger_start(string $caseId): array {
         $o = case_ledger_offer($lead && is_array($lead['payments'] ?? null) ? $lead['payments'] : [], $have);
         $made = 0;
         foreach ($o['offer'] as $x) {
+            if (!isset($chosen[$x['source']])) continue;
             try {
                 case_ledger_insert($caseId, ['kind' => 'service_deposit_in', 'amount' => $x['amount'], 'date' => $x['date'], 'method' => $x['method'], 'ref' => $x['ref'], 'note' => 'از پرداخت‌های لید', 'by' => 'سیستم', 'status' => 'pending', 'source' => $x['source']]);
                 $made++;
@@ -224,14 +237,112 @@ function case_service_kept(string $caseId, array $b): array {
     return case_money_view($caseId) + ['entry' => $row];
 }
 
+/** The commission on the agreed price in whole toman (1.5%, rounded once; shares are cut from it cumulatively, see case_income_events). */
+function case_commission(int $price, float $pct = CASE_COMMISSION_PCT): int { return (int) round($price * $pct / 100); }
+
+/** «خریده شد»: the commission becomes ONE pending row for the owner to confirm (once per ad: the unique source). Nothing is confirmed by itself. */
+function case_commission_offer(string $caseId, string $token, int $price): void {
+    case_ledger_table();
+    $amount = case_commission($price);
+    if ($amount <= 0) return;
+    foreach (case_ledger_rows($caseId) as $q) if ($q['source'] === 'bought:' . $token) return;
+    try { case_ledger_insert($caseId, ['kind' => 'commission_in', 'amount' => $amount, 'date' => jalali_date(now_ms()), 'method' => '', 'note' => 'کارمزد ۱٫۵٪ از قیمت توافقی ' . fa_num($price) . ' تومان', 'cand' => $token, 'by' => 'سیستم', 'status' => 'pending', 'source' => 'bought:' . $token]); }
+    catch (Throwable $e) { /* the same source got in first */ }
+}
+
+/** Undoing «خریده شد»: a pending commission row is rejected; a confirmed one stays (income was recognised) and blocks the undo. */
+function case_commission_withdraw(string $caseId, string $token): void {
+    foreach (case_ledger_rows($caseId) as $q) {
+        if ($q['source'] !== 'bought:' . $token) continue;
+        if ($q['status'] === 'confirmed') throw new CrmError('کارمزد این خرید تأیید شده؛ برگرداندن «خریده شد» از اینجا نمی‌شود.');
+        if ($q['status'] === 'pending') db()->prepare("UPDATE radyab_case_ledger SET status = 'rejected', confirmed_by = ?, confirmed_at = ? WHERE id = ? AND case_id = ? AND status = 'pending'")->execute([lead_actor_name(), now_ms(), $q['id'], $caseId]);
+    }
+}
+
+/** The refund rules (pure): a reason of at least 3 letters, a whole positive amount, never more than what is held. Returns [amount, reason]. */
+function case_refund_check(int $held, array $b): array {
+    $reason = mb_substr(trim((string) ($b['reason'] ?? '')), 0, 300);
+    if (mb_strlen($reason) < 3) throw new CrmError('دلیل بازپرداخت را بنویس.');
+    $amount = fin_amount($b['amount'] ?? 0);
+    if ($amount === null || $amount <= 0) throw new CrmError('مبلغ را فقط با رقم و بزرگ‌تر از صفر بنویس.');
+    if ($amount > $held) throw new CrmError('بیش از بیعانهٔ خدمتِ نگه‌داشته‌شده (' . fa_num($held) . ' تومان) نمی‌شود.');
+    return [$amount, $reason];
+}
+
+/**
+ * A refund of the held service deposit (owner only: cases.refund). The reason is mandatory; it is logged; nobody is texted. It is a confirmed row
+ * straight away (the owner is the one deciding), and it cannot exceed what is still held.
+ */
+function case_refund(string $caseId, array $b): array {
+    case_ledger_table();
+    $c = case_load($caseId);
+    if (!$c) throw new CrmError('پرونده پیدا نشد.');
+    if (empty($c['ledgerOn'])) throw new CrmError('دفتر مالی این پرونده هنوز روشن نشده.');
+    $held = case_ledger_summary(case_ledger_rows($caseId))['heldService'];
+    [$amount, $reason] = case_refund_check($held, $b);
+    $now = now_ms();
+    $row = case_ledger_insert($caseId, ['kind' => 'refund_out', 'amount' => $amount, 'date' => jalali_date($now), 'method' => in_array($b['method'] ?? '', ['card', 'cash', 'gateway'], true) ? (string) $b['method'] : 'card', 'note' => $reason,
+        'by' => lead_actor_name(), 'status' => 'confirmed', 'confirmedBy' => lead_actor_name(), 'confirmedAt' => $now]);
+    act_log('case_ledger', (string) ($c['name'] ?: 'پرونده'), 'بازپرداخت ' . fa_num($amount) . ' تومان — ' . $reason);
+    return case_money_view($caseId) + ['entry' => $row];
+}
+
+/**
+ * The income events of ONE case from its confirmed ledger rows, in the shape of fin_deal's events. Income is only: the commission (shares are cut
+ * from it: experts by $rates {uid: fraction}, the source by $srcRate, cumulatively so the rounding never drifts), a service deposit the owner kept,
+ * the expert-fee margin once Karnameh is paid, and manual rows (these three carry NO shares). A purchase deposit and a held deposit are never income.
+ * $rates: expert fractions of the commission; $srcRate: fraction (0.1 = 10%); $srcId: the source's id.
+ */
+function case_income_events(array $rows, array $rates, float $srcRate, string $srcId): array {
+    $conf = array_values(array_filter($rows, function ($r) { return ($r['status'] ?? '') === 'confirmed'; }));
+    usort($conf, function ($a, $b) { return strcmp((string) $a['date'], (string) $b['date']) ?: ((int) $a['created'] <=> (int) $b['created']); });
+    $ev = []; $cum = 0; $feeIn = 0; $feeOut = 0; $feeDate = '';
+    $mk = function (string $date, int $income, int $e, int $s, array $ex, array $src) {
+        return ['month' => fin_month($date), 'date' => $date, 'income' => $income, 'expert' => $e, 'source' => $s, 'cost' => 0, 'profit' => $income - $e - $s, 'experts' => $ex, 'sources' => $src];
+    };
+    $sumRate = array_sum($rates);
+    $expertOf = function (int $total) use ($rates, $sumRate) { // cumulative: the expert total of a running commission, split exactly
+        $t = (int) round($total * $sumRate);
+        return $t === 0 || $sumRate <= 0 ? [] : fin_split($t, array_map(function ($r) { return $r * 1e6; }, $rates));
+    };
+    foreach ($conf as $r) {
+        $a = (int) $r['amount'];
+        if ($r['kind'] === 'commission_in') {
+            $before = $cum; $cum += $a;
+            $e0 = $expertOf($before); $e1 = $expertOf($cum);
+            $ex = [];
+            foreach ($e1 as $u => $v) { $d = $v - ($e0[$u] ?? 0); if ($d !== 0) $ex[$u] = $d; }
+            $e = array_sum($ex);
+            $s = (int) round($cum * $srcRate) - (int) round($before * $srcRate);
+            $ev[] = $mk((string) $r['date'], $a, $e, $s, $ex, $s !== 0 && $srcId !== '' ? [$srcId => $s] : []);
+        } elseif ($r['kind'] === 'service_deposit_kept' || $r['kind'] === 'manual') {
+            $ev[] = $mk((string) $r['date'], $a, 0, 0, [], []);
+        } elseif ($r['kind'] === 'expert_fee_in') { $feeIn += $a; } elseif ($r['kind'] === 'expert_fee_out') { $feeOut += $a; $feeDate = (string) $r['date']; }
+    }
+    if ($feeOut > 0 && $feeIn - $feeOut !== 0) $ev[] = $mk($feeDate, $feeIn - $feeOut, 0, 0, [], []); // the margin (normally 0)
+    return $ev;
+}
+
+/** The ids of the cases whose money is in their own ledger (never the lead's payments for these). [{ id, leadId, name }] */
+function case_ledger_on_cases(): array {
+    cases_table();
+    $out = [];
+    foreach (db()->query('SELECT rec, version, deleted FROM radyab_cases WHERE deleted = 0')->fetchAll() as $r) {
+        $rec = case_row($r);
+        if ($rec && !empty($rec['ledgerOn']) && empty($rec['isTest'])) $out[] = ['id' => (string) $rec['id'], 'leadId' => (string) ($rec['leadId'] ?? ''), 'name' => (string) ($rec['name'] ?? '')];
+    }
+    return $out;
+}
+
 function casemoney_route(string $path, string $method): bool {
-    if (!preg_match('#^/cases/(C[a-f0-9]{14})/(money|ledger|ledger-start|service-kept)(?:/([a-f0-9]{12}))?$#', $path, $m)) return false;
+    if (!preg_match('#^/cases/(C[a-f0-9]{14})/(money|ledger|ledger-start|service-kept|refund)(?:/([a-f0-9]{12}))?$#', $path, $m)) return false;
     [$all, $id, $what] = $m;
     $eid = $m[3] ?? '';
     if ($what === 'money' && $method === 'GET') json_out(200, case_money_view($id));
     if ($what === 'ledger' && $eid === '' && $method === 'POST') { case_ledger_add($id, body_json(10000)); json_out(200, case_money_view($id)); }
     if ($what === 'ledger' && $eid !== '' && $method === 'POST') json_out(200, case_ledger_decide($id, $eid, body_json(5000)));
-    if ($what === 'ledger-start' && $method === 'POST') json_out(200, case_ledger_start($id));
+    if ($what === 'ledger-start' && $method === 'POST') json_out(200, case_ledger_start($id, body_json(5000)));
+    if ($what === 'refund' && $method === 'POST') json_out(200, case_refund($id, body_json(5000)));
     if ($what === 'service-kept' && $method === 'POST') json_out(200, case_service_kept($id, body_json(5000)));
     return false;
 }

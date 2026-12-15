@@ -169,8 +169,8 @@ async function ctSms(body) {
       !p.ready ? h('p', { class: 'form-error' }, 'کلید یا خط sms.ir تنظیم نشده.') : null, p.quiet ? h('p', { class: 'muted' }, 'الان ساعت سکوت شبانه است؛ ارسال صبح انجام می‌شود.') : null,
       h('button', { class: 'btn primary', type: 'button', disabled: !p.ready || p.willSend === 0, onclick: () => ctConfirm(p, req(), (r) => { location.hash = `#/contacts?tab=campaigns&camp=${r.id}`; }) }, icon('phone', 'sm'), 'ارسال…'));
   };
-  const setting = (k, label, help) => { const i = h('input', { dir: 'ltr', inputmode: 'numeric', value: st[k], style: 'width:90px' }); return [k, i, h('label', { class: 'field' }, h('span', null, label), i, help ? h('span', { class: 'help' }, help) : null)]; };
-  const sCap = setting('dailyCap', 'سقف روزانه', `امروز ${fa(st.usedToday)} رفته`); const sPrice = setting('unitPrice', 'قیمت هر پیامک (تومان)', 'اگر پر باشد هزینه نشان داده می‌شود.');
+  const setting = (k, label, help, suffix) => { const i = unitField({ suffix, value: st[k] == null ? '' : String(st[k]) }); return [k, i, h('label', { class: 'field' }, h('span', null, label), i, help ? h('span', { class: 'help' }, help) : null)]; };
+  const sCap = setting('dailyCap', 'سقف روزانه', `امروز ${fa(st.usedToday)} رفته`, 'پیامک'); const sPrice = setting('unitPrice', 'قیمت هر پیامک', 'اگر پر باشد هزینه نشان داده می‌شود.', 'تومان');
   const opt = h('input', { value: st.optOutLine, maxlength: 60 });
   body.replaceChildren(
     h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'مخاطب‌ها')),
@@ -181,7 +181,7 @@ async function ctSms(body) {
       h('small', { class: 'muted' }, st.optOutLine ? `در آخر پیام «${st.optOutLine}» اضافه می‌شود.` : 'خط لغو عضویت در تنظیمات خالی است.'),
       err, h('div', { class: 'card-actions' }, h('button', { class: 'btn primary', type: 'button', onclick: go }, 'شمارش و پیش‌نمایش')), out),
     h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'تنظیمات ارسال انبوه')), sCap[2], sPrice[2], h('label', { class: 'field' }, h('span', null, 'خط لغو عضویت'), opt),
-      h('div', { class: 'card-actions' }, h('button', { class: 'btn sm', type: 'button', onclick: async () => { try { await api('/api/sms/settings', { method: 'POST', body: { dailyCap: sCap[1].value, unitPrice: sPrice[1].value, optOutLine: opt.value } }); toast('ذخیره شد.'); ctSms(body); } catch (e) { toast(e.message, 'err'); } } }, 'ذخیره'))));
+      h('div', { class: 'card-actions' }, h('button', { class: 'btn sm', type: 'button', onclick: async () => { try { await api('/api/sms/settings', { method: 'POST', body: { dailyCap: moneyDigits(sCap[1].value), unitPrice: moneyDigits(sPrice[1].value), optOutLine: opt.value } }); toast('ذخیره شد.'); ctSms(body); } catch (e) { toast(e.message, 'err'); } } }, 'ذخیره'))));
 }
 
 function ctConfirm(p, request, done) {

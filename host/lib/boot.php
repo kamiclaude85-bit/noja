@@ -161,6 +161,8 @@ function require_user(): void {
     // update.php (which loads none of this) reads the permissions from the session: kept in step here
     session_login($u, $u['perms']);
     perm_touch($u);
+    // the anti-forgery token of this session (the same key update.php uses); sent back as X-CSRF-Token
+    if (empty($_SESSION['radyab_csrf']) || !is_string($_SESSION['radyab_csrf'])) $_SESSION['radyab_csrf'] = bin2hex(random_bytes(16));
     session_write_close();
 }
 

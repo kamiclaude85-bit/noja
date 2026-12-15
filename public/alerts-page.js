@@ -144,8 +144,9 @@ async function alertsGlobalCard() {
     const s = r.settings;
     const dry = h('input', { type: 'checkbox', checked: s.dryRun });
     const qOn = h('input', { type: 'checkbox', checked: s.quiet.enabled });
-    const num = (v, w = '70px') => h('input', { type: 'number', value: v, min: 0, dir: 'ltr', style: `width:${w}` });
-    const qFrom = num(s.quiet.from); const qTo = num(s.quiet.to); const cap = num(s.pushCap); const smsCap = num(s.smsCap); const pct = num(s.specialPct);
+    const num = (v, suffix) => unitField({ suffix, value: v == null ? '' : String(v) });
+    const dig = (el) => Number(moneyDigits(el.value) || 0);
+    const qFrom = num(s.quiet.from, 'ساعت'); const qTo = num(s.quiet.to, 'ساعت'); const cap = num(s.pushCap, 'اعلان'); const smsCap = num(s.smsCap, 'پیامک'); const pct = num(s.specialPct, 'درصد');
     const relay = h('input', { type: 'url', value: s.relay.url, dir: 'ltr', placeholder: 'خالی = ارسال مستقیم', style: 'width:100%' });
     const relayKey = h('input', { type: 'text', value: s.relay.key, dir: 'ltr', placeholder: 'کلید رله (اگر دارید)', style: 'width:100%' });
     const row = (label, ...c) => h('div', { class: 'fn-row' }, h('span', { class: 'fn-main' }, h('b', null, label)), h('span', { style: 'display:flex;gap:6px;align-items:center' }, c));
@@ -160,7 +161,7 @@ async function alertsGlobalCard() {
         h('div', { class: 'fn-row', style: 'flex-direction:column;align-items:stretch' }, h('b', null, 'رلهٔ اعلان (اختیاری)'), relay, relayKey)),
       h('div', { style: 'margin-top:10px' }, h('button', { class: 'btn primary', type: 'button', onclick: async () => {
         try {
-          await api('/api/alerts/settings', { method: 'POST', body: { dryRun: dry.checked, quiet: { enabled: qOn.checked, from: Number(qFrom.value), to: Number(qTo.value) }, pushCap: Number(cap.value), smsCap: Number(smsCap.value), specialPct: Number(pct.value), relay: { url: relay.value.trim(), key: relayKey.value.trim() } } });
+          await api('/api/alerts/settings', { method: 'POST', body: { dryRun: dry.checked, quiet: { enabled: qOn.checked, from: dig(qFrom), to: dig(qTo) }, pushCap: dig(cap), smsCap: dig(smsCap), specialPct: dig(pct), relay: { url: relay.value.trim(), key: relayKey.value.trim() } } });
           toast('ذخیره شد'); draw();
         } catch (e) { toast(e.message, 'err'); }
       } }, 'ذخیره')),

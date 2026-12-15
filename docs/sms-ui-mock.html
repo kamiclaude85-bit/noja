@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="fa" dir="rtl"><meta charset="utf-8"><title>نمونهٔ گزارش پیامک</title>
+<style>
+:root{--t:#1b1f24;--t3:#6b7280;--line:#e5e7eb;--s2:#f3f4f6;--p:#1f6feb;--good:#15803d;--goodb:#dcfce7;--bad:#b91c1c;--badb:#fee2e2;--warn:#a16207;--warnb:#fef3c7}
+*{box-sizing:border-box}body{margin:0;font:14px/1.6 Tahoma,Vazirmatn,sans-serif;color:var(--t);background:#fff;padding:16px}
+h3{margin:18px 0 8px;font-size:14px;color:var(--t3)}
+.wrap{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}
+.frame{border:1px solid var(--line);border-radius:12px;padding:14px;background:#fff}
+.desk{width:760px;max-width:100%}.mob{width:390px}
+.bar{background:var(--warnb);color:var(--warn);border-radius:10px;padding:8px 12px;margin-bottom:10px;font-weight:600}
+.tabs{display:flex;gap:6px;margin-bottom:10px}.tabs b,.tabs span{padding:6px 14px;border-radius:99px;background:var(--s2);font-size:13px}.tabs b{background:var(--p);color:#fff}
+.f{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}.f select,.f input{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;min-width:0;flex:1 1 110px}
+.row{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:9px 12px;margin-bottom:6px;cursor:pointer}
+.row:hover{border-color:#cbd5e1}.m{flex:1;min-width:0}.m b{display:block}.m .mu{color:var(--t3);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{padding:2px 10px;border-radius:99px;font-size:12.5px;background:var(--s2)}.sent{background:var(--goodb);color:var(--good)}.failed{background:var(--badb);color:var(--bad)}.skipped,.test{background:var(--warnb);color:var(--warn)}
+.card{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:10px}
+.card h4{margin:0 0 8px;font-size:14px}.sw{display:flex;align-items:center;gap:8px}
+.drawer{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:10px;background:var(--s2)}
+.drawer dl{margin:8px 0 0;display:grid;grid-template-columns:110px 1fr;gap:4px 10px}.drawer dt{color:var(--t3)}.drawer dd{margin:0}
+.btn{font:inherit;padding:6px 14px;border:1px solid var(--line);border-radius:8px;background:#fff}.btn.p{background:var(--p);color:#fff;border-color:var(--p)}
+.pre{background:var(--s2);border-radius:8px;padding:8px 10px;margin-top:6px;font-size:13px}.pre small{color:var(--t3);display:block}
+</style>
+<body>
+<h3>۱) گزارش پیامک — دسکتاپ (و بالای صفحه، نوار حالت آزمایشی)</h3>
+<div class="wrap">
+<div class="frame desk">
+ <div class="bar">حالت آزمایشی روشن است؛ هیچ پیامکی نمی‌رود.</div>
+ <div class="tabs"><b>گزارش</b><span>لیست سیاه</span><span>تنظیمات</span></div>
+ <div class="f"><select><option>همهٔ وضعیت‌ها</option></select><select><option>همهٔ نوع‌ها</option></select><input value="۱۴۰۵/۰۹/۰۱"><input value="۱۴۰۵/۰۹/۲۱"></div>
+ <div class="row"><div class="m"><b>۰۹۱۲···۴۵۶۷</b><span class="mu">جواب نداد · لید L1a2b… · ۱۴:۰۵</span></div><span class="pill sent">رفت</span></div>
+ <div class="row"><div class="m"><b>۰۹۱۹···۲۲۱۰</b><span class="mu">پیام مشتری · در لیست سیاه است · ۱۳:۴۰</span></div><span class="pill skipped">ردشده</span></div>
+ <div class="row"><div class="m"><b>۰۹۳۵···۰۰۱۱</b><span class="mu">گروهی · پاسخ sms.ir: اعتبار کافی نیست · ۱۲:۱۰</span></div><span class="pill failed">خطا</span></div>
+ <div class="row"><div class="m"><b>۰۹۱۲···۸۸۸۸</b><span class="mu">جواب نداد · حالت آزمایشی · ۱۱:۰۲</span></div><span class="pill test">آزمایشی</span></div>
+ <div class="drawer"><b>جزئیات ردیف</b><dl><dt>زمان</dt><dd>۱۴۰۵/۰۹/۲۱ ۱۴:۰۵</dd><dt>شماره</dt><dd>۰۹۱۲···۴۵۶۷</dd><dt>نوع</dt><dd>جواب نداد</dd><dt>لید</dt><dd><a href="#">باز کردن لید</a></dd><dt>وضعیت</dt><dd>رفت (کد ۲۰۰)</dd><dt>پترن/خط</dt><dd>پترن ۱۲۳۴۵</dd></dl></div>
+</div>
+
+<h3 style="width:100%">۲) همان صفحه در عرض ۳۹۰</h3>
+<div class="frame mob">
+ <div class="bar">حالت آزمایشی روشن است؛ هیچ پیامکی نمی‌رود.</div>
+ <div class="tabs"><b>گزارش</b><span>لیست سیاه</span><span>تنظیمات</span></div>
+ <div class="f"><select><option>همهٔ وضعیت‌ها</option></select><select><option>همهٔ نوع‌ها</option></select><input value="از ۱۴۰۵/۰۹/۰۱"><input value="تا ۱۴۰۵/۰۹/۲۱"></div>
+ <div class="row"><div class="m"><b>۰۹۱۲···۴۵۶۷</b><span class="mu">جواب نداد · ۱۴:۰۵</span></div><span class="pill sent">رفت</span></div>
+ <div class="row"><div class="m"><b>۰۹۱۹···۲۲۱۰</b><span class="mu">پیام مشتری · لیست سیاه</span></div><span class="pill skipped">ردشده</span></div>
+ <div class="row"><div class="m"><b>۰۹۳۵···۰۰۱۱</b><span class="mu">گروهی · اعتبار کافی نیست</span></div><span class="pill failed">خطا</span></div>
+</div>
+</div>
+
+<h3>۳) تب «تنظیمات» (دسترسی sms.manage): حالت آزمایشی، حد اعتبار، بررسی اعتبار</h3>
+<div class="wrap"><div class="frame desk">
+ <div class="card"><h4>حالت آزمایشی</h4><label class="sw"><input type="checkbox" checked> روشن (پیامکی نمی‌رود، فقط در گزارش «آزمایشی» ثبت می‌شود). کد ورود و هشدار مالک همچنان می‌روند.</label></div>
+ <div class="card"><h4>اعتبار پیامک</h4><div class="sw"><input value="۱۰۰" style="padding:6px 10px;border:1px solid var(--line);border-radius:8px;width:110px"> حداقل اعتبار؛ پایین‌تر از آن هشدار بدهد<button class="btn">بررسی اعتبار</button></div><div class="pre">آخرین بررسی: ۱۶۵٫۳ — ۱۴۰۵/۰۹/۲۱ ۱۴:۱۰ <small>فقط با کلیک شما از sms.ir پرسیده می‌شود. کلید: ••••۴۵۶۷</small></div></div>
+ <div class="card"><h4>لیست سیاه</h4><div class="sw"><input placeholder="۰۹۱۲…" style="padding:6px 10px;border:1px solid var(--line);border-radius:8px"><button class="btn p">افزودن</button></div>
+  <div class="row" style="margin-top:8px"><div class="m"><b>۰۹۱۹···۲۲۱۰</b><span class="mu">اضافه شد توسط پارسا · ۱۴۰۵/۰۹/۲۰</span></div><button class="btn">حذف</button></div></div>
+</div></div>
+
+<h3>۴) پیش‌نمایش زنده زیر متن هر پیام (در تنظیمات پیامک‌های مشتری)</h3>
+<div class="wrap"><div class="frame desk"><textarea rows="2" style="width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px">{name} عزیز، پیش‌پرداخت {amount} تومان را از این لینک واریز کنید: {link}</textarea>
+ <div class="pre"><small>پیش‌نمایش با لید نمونه (چیزی فرستاده نمی‌شود)</small>علی رضایی عزیز، پیش‌پرداخت ۵٬۰۰۰٬۰۰۰ تومان را از این لینک واریز کنید: https://example.com/x<small>۹۱ نویسه</small></div></div></div>
+</body></html>

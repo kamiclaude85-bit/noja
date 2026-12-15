@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>نظام طراحی ردیاب — نمونهٔ زنده</title>
+<meta name="claude:search" content="Live style guide for a Persian right-to-left car-brokerage panel called Radyab (CarGozin). Shows brand colors orange, black and white, type, buttons, a money input with amount in words, ad cards, case drawer with candidate track and money timeline, tables turning into cards on mobile, toast and dialogs. Looks like a clean white design-system sheet.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/Vazirmatn-font-face.css">
+<style>
+:root{
+  /* برند: نارنجی، مشکی، سفید */
+  --white:#ffffff; --ink:#16181d; --orange:#ff5800;
+  --bg:#ffffff; --surface:#ffffff; --surface-2:#f7f7f8; --surface-3:#efeff1;
+  --line:#e6e7ea; --line-strong:#cfd1d6;
+  --text:#16181d; --text-2:#4b505a; --text-3:#646a75;
+  --primary:#16181d; --primary-hover:#2e323b; --on-primary:#ffffff;
+  --accent:#ff5800; --accent-soft:#fff1e9; --accent-ink:#b03a00; --on-accent:#16181d;
+  --side-bg:#f7f7f8; --side-text:#3a3f49; --side-dim:#646a75; --side-hover:#ececee;
+  --ok-bg:#e6f4ec; --ok-tx:#0f6b45; --ok-bar:#13865a;
+  --due-bg:#e9eefb; --due-tx:#33418f; --due-bar:#4a5ac4;
+  --inf-bg:#e8f0f7; --inf-tx:#1c5580; --inf-bar:#3d82bd;
+  --wa-bg:#fdf2e3; --wa-tx:#8a5209; --wa-bar:#d98324;
+  --nu-bg:#eef0f3; --nu-tx:#4b505a; --nu-bar:#aab3bf;
+  --er-bg:#fdecec; --er-tx:#a3252f; --er-bar:#d9434c;
+  --pu-bg:#f1e9f8; --pu-tx:#5b2d82; --pu-bar:#8a5bb8;
+  --r-xs:4px; --r-sm:8px; --r-md:10px; --r-lg:14px; --r-xl:18px; --r-pill:999px;
+  --fs-xs:11px; --fs-sm:12px; --fs-md:13px; --fs-base:15px; --fs-lg:18px; --fs-xl:22px;
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:24px; --sp-6:32px;
+  --shadow-sm:0 1px 2px rgba(22,24,29,.05); --shadow-md:0 6px 16px rgba(22,24,29,.08); --shadow-lg:0 24px 48px -12px rgba(22,24,29,.22);
+  --dur:160ms; --ease:cubic-bezier(.2,0,.2,1);
+}
+:root[data-theme=dark]{
+  --bg:#0f1115; --surface:#171a20; --surface-2:#1e2229; --surface-3:#272c35;
+  --line:#2a2f39; --line-strong:#3a404c;
+  --text:#f4f5f7; --text-2:#cfd2d8; --text-3:#9aa0ab;
+  --primary:#ffffff; --primary-hover:#e6e7ea; --on-primary:#16181d;
+  --accent:#ff6a1f; --accent-soft:#3a2111; --accent-ink:#ffa268;
+  --side-bg:#12151a; --side-text:#cfd2d8; --side-dim:#9aa0ab; --side-hover:#1e2229;
+  --ok-bg:#12301f; --ok-tx:#6fd4a3; --due-bg:#1d2447; --due-tx:#a6b3f0; --inf-bg:#14283a; --inf-tx:#8cc4ee;
+  --wa-bg:#3a2a10; --wa-tx:#f0c27a; --nu-bg:#242830; --nu-tx:#b6bbc4; --er-bg:#3b1618; --er-tx:#f3a1a7; --pu-bg:#2a1c38; --pu-tx:#d3b0f0;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:var(--fs-base)/1.7 Vazirmatn,Tahoma,'Segoe UI',sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1120px;margin:0 auto;padding:var(--sp-5) var(--sp-4) 96px}
+h1{font-size:var(--fs-xl);margin:0;font-weight:800}
+h2{font-size:var(--fs-lg);margin:0 0 var(--sp-3);font-weight:800}
+h3{font-size:var(--fs-base);margin:0 0 var(--sp-2);font-weight:700}
+p{margin:0 0 var(--sp-2)} .sub{color:var(--text-2);font-size:var(--fs-md)} .mut{color:var(--text-3);font-size:var(--fs-sm)}
+.num{font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{display:flex;align-items:center;gap:var(--sp-3);justify-content:space-between;padding-bottom:var(--sp-4);border-bottom:1px solid var(--line);margin-bottom:var(--sp-5);flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:var(--sp-3)}
+.mark{width:44px;height:44px;border-radius:var(--r-md);background:var(--ink);display:grid;place-items:center;color:var(--orange);font-weight:900;font-size:20px;letter-spacing:-1px}
+.tgl{border:1px solid var(--line-strong);background:var(--surface);color:var(--text);border-radius:var(--r-pill);padding:6px 14px;font:inherit;font-size:var(--fs-md);cursor:pointer}
+.sec{margin-top:var(--sp-6)}
+.sec>.cap{display:flex;align-items:baseline;gap:var(--sp-2);margin-bottom:var(--sp-3)}
+.sec .no{font-size:var(--fs-sm);font-weight:800;background:var(--accent-soft);color:var(--accent-ink);border-radius:var(--r-pill);padding:1px 10px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-xl);padding:var(--sp-4);box-shadow:var(--shadow-sm)}
+.grid{display:grid;gap:var(--sp-3)} .g2{grid-template-columns:repeat(2,minmax(0,1fr))} .g3{grid-template-columns:repeat(3,minmax(0,1fr))} .g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media(max-width:820px){.g3,.g4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.g2,.g3,.g4{grid-template-columns:minmax(0,1fr)}}
+.sw{border-radius:var(--r-lg);overflow:hidden;border:1px solid var(--line)}
+.sw i{display:block;height:64px} .sw div{padding:var(--sp-2) var(--sp-3);font-size:var(--fs-sm);background:var(--surface)}
+.sw b{display:block;font-size:var(--fs-md)} .sw code{direction:ltr;unicode-bidi:embed;color:var(--text-3)}
+.rule{display:flex;gap:var(--sp-2);align-items:flex-start;font-size:var(--fs-md);color:var(--text-2);margin-top:var(--sp-2)}
+.rule::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--orange);margin-top:9px}
+.bar-demo{display:flex;align-items:center;gap:var(--sp-2);margin:6px 0;font-size:var(--fs-sm);color:var(--text-3)}
+.bar-demo span{display:block;height:10px;background:var(--ink);border-radius:2px}
+</style>
+<div class="wrap">
+<div class="top">
+  <div class="brand"><div class="mark">CG</div><div><h1>نظام طراحی ردیاب</h1><div class="sub">کارگزین · نمونهٔ زنده، فقط برای تأیید ظاهر. داده‌ها ساختگی‌اند.</div></div></div>
+  <button class="tgl" id="theme" type="button">تم تیره</button>
+</div>
+
+<!-- 1 رنگ -->
+<section class="sec"><div class="cap"><span class="no">۱</span><h2>رنگ سازمانی</h2></div>
+<div class="grid g4">
+  <div class="sw"><i style="background:#fff;border-bottom:1px solid var(--line)"></i><div><b>سفید</b>زمینهٔ همهٔ صفحه‌ها <code>#FFFFFF</code></div></div>
+  <div class="sw"><i style="background:#16181d"></i><div><b>مشکی</b>متن، دکمهٔ اصلی، منوی کناری <code>#16181D</code></div></div>
+  <div class="sw"><i style="background:#ff5800"></i><div><b>نارنجی</b>تأکید و حالت فعال <code>#FF5800</code></div></div>
+  <div class="sw"><i style="background:#fff1e9"></i><div><b>نارنجی کم‌رنگ</b>پس‌زمینهٔ برچسب و ردیف انتخاب‌شده <code>#FFF1E9</code></div></div>
+</div>
+<div class="card" style="margin-top:var(--sp-3)">
+  <div class="rule">زمینه همیشه سفید است. کارت‌ها با <b>خط ظریف</b> جدا می‌شوند، نه با خاکستری.</div>
+  <div class="rule">نارنجی فقط برای تأکید است: تب فعال، شمارندهٔ مهم، خط زیر عنوان، حلقهٔ فوکوس. هرگز زمینهٔ بزرگ یا متن بلند نارنجی نشود.</div>
+  <div class="rule">روی نارنجی همیشه متن <b>مشکی</b> بگذار. سفید روی نارنجی خوانا نیست (کنتراست حدود ۳٫۳).</div>
+  <div class="rule">متن نارنجی روی سفید فقط بزرگ و پررنگ مجاز است. برای متن معمولی از <b>نارنجی تیره</b> (<code style="direction:ltr">#B03A00</code>) استفاده شود.</div>
+</div></section>
+
+<!-- 2 وضعیت -->
+<section class="sec"><div class="cap"><span class="no">۲</span><h2>پالت وضعیت‌ها (از نوژا)</h2></div>
+<div class="card">
+<style>
+.pill{display:inline-flex;align-items:center;gap:6px;border-radius:var(--r-pill);padding:2px 10px;font-size:var(--fs-sm);font-weight:700;white-space:nowrap}
+.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.75}
+.p-ok{background:var(--ok-bg);color:var(--ok-tx)} .p-due{background:var(--due-bg);color:var(--due-tx)} .p-inf{background:var(--inf-bg);color:var(--inf-tx)}
+.p-wa{background:var(--wa-bg);color:var(--wa-tx)} .p-nu{background:var(--nu-bg);color:var(--nu-tx)} .p-er{background:var(--er-bg);color:var(--er-tx)}
+.p-pu{background:var(--pu-bg);color:var(--pu-tx)} .p-brand{background:var(--accent-soft);color:var(--accent-ink)}
+.pills{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
+</style>
+<div class="pills">
+  <span class="pill p-ok">فعال · تسویه‌شده</span><span class="pill p-brand">فوری · آگهی تازه جور شد</span><span class="pill p-due">سررسید · در انتظار</span>
+  <span class="pill p-inf">در جریان</span><span class="pill p-wa">احتیاط · تیپ نامشخص</span><span class="pill p-nu">بررسی‌نشده</span>
+  <span class="pill p-er">خطا · قیمت نامعتبر</span><span class="pill p-pu">ویژه · قول بیعانه</span>
+</div>
+<div class="rule">«فوری» با رنگ برند می‌آید و «خطا» قرمز است. در نوژا فوری قرمز-نارنجی بود، ولی اینجا با رنگ برند قاطی می‌شد.</div>
+<div class="rule">وضعیت هرگز فقط با رنگ نشان داده نشود: همیشه نقطه و متن کنارش است.</div>
+</div></section>
+
+<!-- 3 تایپ و فاصله -->
+<section class="sec"><div class="cap"><span class="no">۳</span><h2>فونت، فاصله و گوشه</h2></div>
+<div class="grid g2">
+<div class="card"><div style="font-size:var(--fs-xl);font-weight:800">تیتر صفحه ۲۲</div><div style="font-size:var(--fs-lg);font-weight:700">تیتر کارت ۱۸</div><div>متن بدنه ۱۵ — وزیرمتن، از روی خود هاست</div><div style="font-size:var(--fs-md)">کنترل و خانهٔ جدول ۱۳</div><div class="mut">توضیح و ریزنوشت ۱۲</div>
+<div class="rule"><b>فونت: فقط وزیرمتن</b> در همه‌جا (۴۰۰ بدنه، ۷۰۰ و ۸۰۰ تیتر و عدد مهم). فونت دیگر ممنوع است، از جمله monospace: فیلدهای لاتین مثل تلفن، کد و رمز هم همین فونت را می‌گیرند، با اعداد هم‌عرض. در برنامهٔ واقعی فونت از روی خود هاست بار می‌شود، نه CDN؛ در این نمونه فقط برای پیش‌نمایش از CDN آمده.</div><div class="rule">اعداد مالی همیشه <code>tabular-nums</code>؛ ارقام فارسی در نمایش.</div></div>
+<div class="card"><h3>فاصله (مضرب ۴)</h3>
+<div class="bar-demo"><span style="width:4px"></span>۴ فاصلهٔ آیکن</div><div class="bar-demo"><span style="width:8px"></span>۸ درون دکمه</div><div class="bar-demo"><span style="width:12px"></span>۱۲ بین فیلدها</div><div class="bar-demo"><span style="width:16px"></span>۱۶ درون کارت</div><div class="bar-demo"><span style="width:24px"></span>۲۴ بین بخش‌ها</div><div class="bar-demo"><span style="width:32px"></span>۳۲ بین بخش‌های بزرگ</div>
+<div class="rule">گوشه: ۴ خانهٔ جدول · ۸ کنترل کوچک · ۱۰ دکمه · ۱۴ قاب جدول · ۱۸ کارت · گرد کامل برای برچسب.</div></div>
+</div></section>
+
+<!-- 4 دکمه -->
+<section class="sec"><div class="cap"><span class="no">۴</span><h2>دکمه‌ها</h2></div>
+<div class="card">
+<style>
+.btn{font:inherit;font-size:var(--fs-md);font-weight:700;min-height:40px;padding:0 var(--sp-4);border-radius:var(--r-md);border:1px solid transparent;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:transform var(--dur) var(--ease),opacity var(--dur) var(--ease);text-decoration:none}
+.btn:active{transform:scale(.97)} .btn:focus-visible,.fld input:focus-visible,.fld select:focus-visible,.tab:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.b-pri{background:var(--primary);color:var(--on-primary)} .b-pri:hover{background:var(--primary-hover)}
+.b-acc{background:var(--accent);color:var(--on-accent)} .b-sec{background:var(--surface);color:var(--text);border-color:var(--line-strong)}
+.b-sec:hover{background:var(--surface-2)} .b-ghost{background:transparent;color:var(--text-2)} .b-ghost:hover{background:var(--surface-2)}
+.b-bad{background:var(--er-bg);color:var(--er-tx);border-color:transparent} .btn[disabled]{opacity:.45;cursor:not-allowed}
+.btn.sm{min-height:34px;padding:0 var(--sp-3);font-size:var(--fs-sm)}
+.row{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center}
+</style>
+<div class="row"><button class="btn b-pri">ذخیره</button><button class="btn b-acc">تحویل به پرونده</button><button class="btn b-sec">انصراف</button><button class="btn b-ghost">بستن</button><button class="btn b-bad">حذف با دلیل</button><button class="btn b-pri" disabled>غیرفعال</button><button class="btn b-pri sm">کوچک</button></div>
+<div class="rule">در هر صفحه فقط <b>یک</b> دکمهٔ اصلی مشکی. دکمهٔ نارنجی فقط برای عمل کلیدی مثل «تحویل به پرونده».</div>
+<div class="rule">کمینهٔ اندازهٔ لمسی ۴۰ پیکسل؛ حالت‌های hover، فشرده، فوکوس و غیرفعال همیشه تعریف شده‌اند.</div>
+</div></section>
+
+<!-- 5 فرم و مبلغ -->
+<section class="sec"><div class="cap"><span class="no">۵</span><h2>فرم‌ها و فیلد مبلغ</h2></div>
+<div class="card">
+<style>
+.fld{display:block;margin-bottom:var(--sp-3)} .fld>span{display:block;font-size:var(--fs-sm);font-weight:700;color:var(--text-2);margin-bottom:4px}
+.fld input,.fld select{width:100%;min-height:42px;border:1px solid var(--line-strong);background:var(--surface);color:var(--text);border-radius:var(--r-md);padding:0 var(--sp-3);font:inherit;font-size:var(--fs-md)}
+.fld input[dir=ltr]{text-align:right}
+.money{position:relative;display:flex;align-items:center}
+.money input{padding-inline-end:104px;font-variant-numeric:tabular-nums;font-weight:700;font-size:var(--fs-base)}
+.money em{position:absolute;inset-inline-end:12px;font-style:normal;font-size:var(--fs-sm);color:var(--text-3);pointer-events:none}
+.words{min-height:22px;font-size:var(--fs-sm);color:var(--accent-ink);margin-top:4px;font-weight:600}
+.hint{font-size:var(--fs-sm);color:var(--text-3);margin-top:4px}
+</style>
+<div class="grid g3">
+  <label class="fld"><span>بودجه از</span><div class="money"><input id="m1" inputmode="decimal" dir="ltr" value="1,500" autocomplete="off"><em>میلیون تومان</em></div><div class="words" id="w1"></div></label>
+  <label class="fld"><span>بودجه تا</span><div class="money"><input id="m2" inputmode="decimal" dir="ltr" value="1,800" autocomplete="off"><em>میلیون تومان</em></div><div class="words" id="w2"></div></label>
+  <label class="fld"><span>کارمزد ۱٫۵٪ (قابل ویرایش)</span><div class="money"><input id="m3" inputmode="decimal" dir="ltr" value="24.45" autocomplete="off"><em>میلیون تومان</em></div><div class="words" id="w3"></div></label>
+  <label class="fld"><span>کارکرد حداکثر</span><div class="money"><input inputmode="numeric" dir="ltr" value="150,000" autocomplete="off"><em>کیلومتر</em></div></label>
+  <label class="fld"><span>سال از (شمسی)</span><input inputmode="numeric" dir="ltr" value="1395"></label>
+  <label class="fld"><span>گیربکس</span><select><option>مهم نیست</option><option>دنده‌ای</option><option>اتوماتیک</option></select></label>
+</div>
+<div class="rule">همهٔ مبلغ‌ها یک قاعده دارند: <b>به میلیون تومان تایپ می‌شود</b>، جداکنندهٔ هزارگان خودکار است، و مقدار کامل به حروف زیرش دیده می‌شود. ذخیره‌سازی در پایگاه همچنان تومان کامل است. امتحان کن: عدد ۱۵۰۰ را به ۲۵۰۰ عوض کن.</div>
+<div class="rule">فیلد کیلومتر و سال همان شکل را دارند ولی پسوند خودشان را. عدد ۱۴ رقمی مثل ۱٬۵۰۰٬۰۰۰٬۰۰۰ دیگر هرگز تایپ نمی‌شود.</div>
+</div></section>
+
+<!-- 6 تب و پنل -->
+<section class="sec"><div class="cap"><span class="no">۶</span><h2>تب‌ها و برگه‌های جداکننده</h2></div>
+<div class="card">
+<style>
+.tabs{display:flex;gap:var(--sp-1);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.tab{font:inherit;font-size:var(--fs-md);font-weight:700;background:none;border:0;padding:10px var(--sp-3);color:var(--text-3);cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap;display:flex;gap:6px;align-items:center;margin-bottom:-1px}
+.tab[aria-selected=true]{color:var(--text);border-bottom-color:var(--orange)}
+.cnt{background:var(--surface-3);color:var(--text-2);border-radius:var(--r-pill);padding:0 8px;font-size:var(--fs-xs);min-width:22px;text-align:center}
+.tab[aria-selected=true] .cnt{background:var(--orange);color:var(--on-accent)}
+.seg{display:inline-flex;background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-pill);padding:3px;gap:2px;flex-wrap:wrap}
+.seg button{font:inherit;font-size:var(--fs-sm);font-weight:700;border:0;background:none;color:var(--text-2);padding:4px 12px;border-radius:var(--r-pill);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--surface);color:var(--text);box-shadow:var(--shadow-sm),inset 0 0 0 1px var(--orange)}
+</style>
+<div class="tabs" role="tablist"><button class="tab" role="tab" aria-selected="true">گزینه‌ها <span class="cnt">۲۱۷</span></button><button class="tab" role="tab" aria-selected="false">رد شده‌ها <span class="cnt">۰</span></button><button class="tab" role="tab" aria-selected="false">جستجوها <span class="cnt">۱</span></button></div>
+<div class="row" style="margin-top:var(--sp-3)"><div class="seg"><button aria-pressed="true">همه</button><button aria-pressed="false">فعال</button><button aria-pressed="false">بازدید</button><button aria-pressed="false">کارشناسی</button><button aria-pressed="false">مبایعه‌نامه</button></div></div>
+<div class="rule">تب فعال: متن مشکی و خط نارنجی؛ شمارندهٔ فعال نارنجی با متن مشکی. فیلتر درون صفحه با کپسول و حاشیهٔ نارنجی.</div>
+</div></section>
+
+<!-- 7 کارت آگهی -->
+<section class="sec"><div class="cap"><span class="no">۷</span><h2>کارت آگهی (گزینهٔ مشتری)</h2></div>
+<div class="grid g2">
+<style>
+.ad{display:grid;grid-template-columns:96px minmax(0,1fr);gap:var(--sp-3);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-xl);padding:var(--sp-4);box-shadow:var(--shadow-sm);border-inline-start:4px solid var(--ok-bar)}
+.ph{border-radius:var(--r-md);background:var(--surface-2);border:1px solid var(--line);display:grid;place-items:center;color:var(--text-3);min-height:72px;align-self:start;aspect-ratio:4/3}
+.ad.neu{border-inline-start-color:var(--nu-bar)}
+.ad h3{font-size:var(--fs-base);margin:0 0 var(--sp-2)}
+.ad .pr{display:flex;align-items:baseline;gap:var(--sp-2);flex-wrap:wrap}
+.ad .pr b{font-size:var(--fs-lg);font-weight:800} .ad .pr .kmx{color:var(--text-3);font-size:var(--fs-md)}
+.ad .meta{display:flex;flex-wrap:wrap;gap:6px;margin:var(--sp-2) 0 var(--sp-3)}
+.ad .act{display:flex;gap:var(--sp-2);flex-wrap:wrap}
+</style>
+<article class="ad"><div class="ph"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16v-3l2-5h14l2 5v3M3 16h18M3 16v2h3v-2m12 0v2h3v-2"/><circle cx="7.5" cy="13" r=".6"/><circle cx="16.5" cy="13" r=".6"/></svg></div><div class="bd"><h3>پژو ۲۰۶ TU5 SD مدل ۹۵</h3><div class="pr"><b class="num">۱٫۶۳ میلیارد تومان</b><span class="pill p-ok">۱۶٪ زیر قیمت معمول</span></div><div class="kmx num" style="color:var(--text-3);font-size:var(--fs-md)">۱۴۰٬۰۰۰ کیلومتر</div>
+<div class="meta"><span class="pill p-nu">بررسی‌نشده</span><span class="pill p-wa">تیپ نامشخص</span></div>
+<div class="act"><button class="btn b-sec sm">بررسی عکس‌ها</button><button class="btn b-pri sm">تأیید</button><button class="btn b-ghost sm">رد</button></div></div></article>
+<article class="ad neu"><div class="ph"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16v-3l2-5h14l2 5v3M3 16h18M3 16v2h3v-2m12 0v2h3v-2"/><circle cx="7.5" cy="13" r=".6"/><circle cx="16.5" cy="13" r=".6"/></svg></div><div class="bd"><h3>پژو ۲۰۶ SD V8 مدل ۱۳۹۵</h3><div class="pr"><b class="num">۱٫۶۲ میلیارد تومان</b><span class="pill p-ok">۱۴٪ زیر قیمت معمول</span></div><div class="kmx num" style="color:var(--text-3);font-size:var(--fs-md)">۱۹۴٬۸۷۴ کیلومتر</div>
+<div class="meta"><span class="pill p-inf">بازدید شد</span><span class="pill p-er">قیمت نامعتبر</span></div>
+<div class="act"><button class="btn b-sec sm">بررسی عکس‌ها</button><button class="btn b-pri sm">تأیید</button><button class="btn b-ghost sm">رد</button></div></div></article>
+</div>
+<div class="rule">در کارت: عکس، عنوان، قیمت درشت، برچسب قیمت نسبت به معمول، سپس کیلومتر، وضعیت‌ها و دکمه‌ها. خط رنگی کنار کارت وضعیت را می‌گوید.</div>
+</section>
+
+<!-- 8 کشوی پرونده -->
+<section class="sec"><div class="cap"><span class="no">۸</span><h2>کشوی پرونده: مسیر هر آگهی و پول (پیش‌نمایش مرحلهٔ ۶)</h2></div>
+<div class="card">
+<style>
+.kpi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp-3);margin-bottom:var(--sp-4)}
+@media(max-width:560px){.kpi{grid-template-columns:minmax(0,1fr)}}
+.k{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-lg);padding:var(--sp-3) var(--sp-4)}
+.k small{display:block;color:var(--text-3);font-size:var(--fs-sm)} .k b{font-size:var(--fs-lg);font-weight:800}
+.k.hl{background:var(--accent-soft);border-color:transparent} .k.hl b{color:var(--accent-ink)}
+.track{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:var(--sp-3) 0}
+.st{text-align:center;font-size:var(--fs-xs);color:var(--text-3);position:relative;padding-top:20px}
+.st::before{content:"";position:absolute;top:5px;inset-inline:0;height:4px;background:var(--surface-3)}
+.st::after{content:"";position:absolute;top:0;inset-inline-start:calc(50% - 7px);width:14px;height:14px;border-radius:50%;background:var(--surface);border:3px solid var(--line-strong)}
+.st.done::before{background:var(--ink)} .st.done::after{background:var(--ink);border-color:var(--ink)} .st.done{color:var(--text-2)}
+.st.now::before{background:var(--ink)} .st.now::after{background:var(--orange);border-color:var(--ink)} .st.now{color:var(--text);font-weight:800}
+@media(max-width:640px){.track{grid-template-columns:1fr;gap:0}.st{text-align:start;padding:6px 28px 10px 0;font-size:var(--fs-md)}.st::before{top:0;bottom:0;inset-inline:auto;inset-inline-start:6px;width:4px;height:auto}.st::after{top:8px;inset-inline-start:0}}
+.cand{border:1px solid var(--line);border-radius:var(--r-lg);padding:var(--sp-3) var(--sp-4);margin-bottom:var(--sp-3)}
+.cand .hd{display:flex;justify-content:space-between;gap:var(--sp-2);align-items:center;flex-wrap:wrap}
+.tl{list-style:none;margin:0;padding:0}
+.tl li{display:grid;grid-template-columns:auto 1fr auto;gap:var(--sp-3);align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.tl li:first-child{border-top:0}
+.tl .dot{width:10px;height:10px;border-radius:50%}
+.tl .t{font-size:var(--fs-md);font-weight:700} .tl .d{font-size:var(--fs-sm);color:var(--text-3)}
+.sg{display:inline-block;unicode-bidi:isolate}.tl .a{font-weight:800;font-size:var(--fs-md);text-align:end} .tl .in{color:var(--ok-tx)} .tl .out{color:var(--er-tx)}
+</style>
+<div class="row" style="justify-content:space-between;margin-bottom:var(--sp-3)"><div><h3 style="margin:0">مشتری ۲۰۶ تیپ ۲</h3><div class="sub">پروندهٔ فعال · مسئول: پارسا</div></div><span class="pill p-ok">امانی کامل</span></div>
+<div class="kpi"><div class="k"><small>مانده امانی (مال مشتری)</small><b class="num">۱۱۰ میلیون</b></div><div class="k hl"><small>کارمزد پیش‌بینی‌شده ۱٫۵٪</small><b class="num">۲۴٫۴۵ میلیون</b></div><div class="k"><small>درآمد ثبت‌شده</small><b class="num">۰</b></div></div>
+
+<div class="cand"><div class="hd"><b>پژو ۲۰۶ TU5 مدل ۹۵ · ۱٫۶۳ میلیارد</b><span class="pill p-brand">مرحلهٔ جاری: تأیید مشتری</span></div>
+<div class="track"><div class="st done">پیشنهاد</div><div class="st done">بازدید</div><div class="st done">ارائه به مشتری</div><div class="st now">تأیید مشتری</div><div class="st">کارشناسی</div><div class="st">بیعانهٔ خرید</div><div class="st">خریده شد</div></div>
+<div class="act row"><button class="btn b-pri sm">ثبت تأیید مشتری</button><button class="btn b-sec sm">رد با دلیل</button></div></div>
+
+<h3 style="margin-top:var(--sp-4)">دفتر پول پرونده</h3>
+<ul class="tl">
+<li><span class="dot" style="background:var(--ok-bar)"></span><div><div class="t">بیعانهٔ خدمت</div><div class="d">۲۱ آذر · کارت به کارت · تأییدشده · امانی</div></div><div class="a in num"><span class="sg">+</span> ۱۰ میلیون</div></li>
+<li><span class="dot" style="background:var(--ok-bar)"></span><div><div class="t">هزینهٔ کارشناسی (از مشتری)</div><div class="d">۲۳ آذر · تأییدشده · عبوری</div></div><div class="a in num"><span class="sg">+</span> ۳ میلیون</div></li>
+<li><span class="dot" style="background:var(--er-bar)"></span><div><div class="t">پرداخت به کارنامه</div><div class="d">۲۳ آذر · تأییدشده</div></div><div class="a out num"><span class="sg">−</span> ۳ میلیون</div></li>
+<li><span class="dot" style="background:var(--due-bar)"></span><div><div class="t">بیعانهٔ خرید (مشتری ← ما ← فروشنده)</div><div class="d">۲۴ آذر · در انتظار تأیید · عبوری، هرگز درآمد نیست</div></div><div class="a None num"><span class="sg">+</span> ۱۰۰ میلیون</div></li>
+</ul>
+<div class="rule">این بخش فقط نمونهٔ ظاهر است. منطق مالی را Claude Code در مرحلهٔ ۶ می‌سازد.</div>
+</div></section>
+
+<!-- 9 جدول به کارت -->
+<section class="sec"><div class="cap"><span class="no">۹</span><h2>جدول در دسکتاپ، کارت در موبایل</h2></div>
+<div class="card">
+<style>
+.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:var(--fs-md)}
+.tbl th{background:var(--surface-2);color:var(--text-2);text-align:start;font-weight:700;padding:10px var(--sp-3);font-size:var(--fs-sm);border-bottom:1px solid var(--line-strong)}
+.tbl th:first-child{border-start-start-radius:var(--r-md)} .tbl th:last-child{border-start-end-radius:var(--r-md)}
+.tbl td{padding:12px var(--sp-3);border-bottom:1px solid var(--line)} .tbl tr:hover td{background:var(--surface-2)}
+@media(max-width:640px){.tbl thead{display:none}.tbl,.tbl tbody,.tbl tr,.tbl td{display:block;width:100%}
+.tbl tr{border:1px solid var(--line);border-radius:var(--r-lg);padding:var(--sp-2) var(--sp-3);margin-bottom:var(--sp-2)}
+.tbl td{border:0;padding:4px 0;display:flex;justify-content:space-between;gap:var(--sp-3)}.tbl td::before{content:attr(data-l);color:var(--text-3);font-size:var(--fs-sm)}.tbl tr:hover td{background:none}}
+</style>
+<table class="tbl"><thead><tr><th>مشتری</th><th>منبع</th><th>مرحله</th><th>مبلغ دریافتی</th><th>وضعیت</th></tr></thead><tbody>
+<tr><td data-l="مشتری"><b>مشتری ۲۰۶ تیپ ۲</b></td><td data-l="منبع">اینستاگرام</td><td data-l="مرحله">بازدید</td><td data-l="مبلغ" class="num">۱۰ میلیون</td><td data-l="وضعیت"><span class="pill p-ok">فعال</span></td></tr>
+<tr><td data-l="مشتری"><b>آقای رضایی</b></td><td data-l="منبع">دیوار</td><td data-l="مرحله">کارشناسی</td><td data-l="مبلغ" class="num">۱۰ میلیون</td><td data-l="وضعیت"><span class="pill p-brand">فوری</span></td></tr>
+<tr><td data-l="مشتری"><b>خانم احمدی</b></td><td data-l="منبع">وردست</td><td data-l="مرحله">مبایعه‌نامه</td><td data-l="مبلغ" class="num">۲۰ میلیون</td><td data-l="وضعیت"><span class="pill p-due">در انتظار</span></td></tr>
+</tbody></table>
+<div class="rule">سرستون روشن. زیر ۶۴۰ پیکسل هر ردیف یک کارت با برچسب کنار هر مقدار می‌شود. هرگز اسکرول افقی نداریم.</div>
+</div></section>
+
+<!-- 10 پیام‌ها -->
+<section class="sec"><div class="cap"><span class="no">۱۰</span><h2>توست، پنجرهٔ تأیید و حالت خالی</h2></div>
+<div class="grid g3">
+<style>
+.toast{display:flex;align-items:center;gap:var(--sp-3);background:var(--ink);color:#fff;border-radius:var(--r-lg);padding:12px var(--sp-4);box-shadow:var(--shadow-md);font-size:var(--fs-md)}
+.toast button{margin-inline-start:auto;background:none;border:0;color:var(--orange);font:inherit;font-weight:800;cursor:pointer}
+.dlg{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-xl);padding:var(--sp-4);box-shadow:var(--shadow-lg)}
+.empty{border:2px dashed var(--line-strong);border-radius:var(--r-xl);padding:var(--sp-5) var(--sp-4);text-align:center;color:var(--text-2)}
+.empty b{display:block;color:var(--text);margin-bottom:4px}
+</style>
+<div><div class="toast"><span>پرونده به لید برگشت</span><button type="button">برگرداندن</button></div><div class="rule">توست مشکی، برای هر کار برگشت‌پذیر.</div></div>
+<div class="dlg"><h3>تحویل به پرونده؟</h3><p class="sub">این لیدها از صف پیگیری بیرون می‌روند و پروندهٔ فعال می‌شوند:</p><p><b>• مشتری ۲۰۶ تیپ ۲</b></p><div class="row"><button class="btn b-pri sm">بله، تحویل شود</button><button class="btn b-sec sm">انصراف</button></div></div>
+<div class="empty"><b>هنوز پروندهٔ فعالی نیست</b>وقتی پیش‌پرداخت یک لید تأیید شد، خودکار اینجا می‌آید.</div>
+</div></section>
+
+<!-- 11 اسکلت -->
+<section class="sec"><div class="cap"><span class="no">۱۱</span><h2>اسکلت صفحه و ساختار منو (دسته‌ها و زیرمنو)</h2></div>
+<style>
+.side{background:var(--side-bg);color:var(--side-text);border:1px solid var(--line);border-radius:var(--r-xl);padding:var(--sp-3)}
+.side .lg{display:block;padding:6px var(--sp-3) var(--sp-3);margin-bottom:var(--sp-2);font-weight:900;font-style:italic;font-size:var(--fs-lg);color:var(--ink);border-bottom:1px solid var(--line)}
+:root[data-theme=dark] .side .lg{color:var(--text)} .side .lg b{color:var(--orange)}
+.side small{display:block;color:var(--side-dim);font-size:var(--fs-xs);padding:10px var(--sp-3) 4px;font-weight:700}
+.side a.on{background:var(--accent-soft);color:var(--text);font-weight:800;box-shadow:inset -3px 0 0 var(--orange)}
+.gh{width:100%;display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);background:none;border:0;font:inherit;font-size:var(--fs-md);font-weight:700;color:var(--side-text);padding:9px var(--sp-3);border-radius:var(--r-md);cursor:pointer;margin-bottom:2px}
+.gh:hover{background:var(--side-hover)} .gh:focus-visible{outline:3px solid var(--accent);outline-offset:-2px}
+.gh .chev{transition:transform var(--dur) var(--ease);color:var(--side-dim)} .grp.open>.gh .chev{transform:rotate(180deg)}
+.grp>.sub{display:none;margin-inline-start:var(--sp-4);padding-inline-start:var(--sp-2);border-inline-start:1px solid var(--line-strong);margin-bottom:var(--sp-1)} .grp.open>.sub{display:block}
+.sub a{padding:7px 10px;font-weight:500} .grp.l2>.gh{font-weight:600;color:var(--text-2);padding:7px 10px}
+.bdg{margin-inline-start:auto;min-width:20px;text-align:center;background:var(--surface-3);color:var(--text-2);border-radius:var(--r-pill);font-size:var(--fs-xs);font-weight:700;padding:0 7px;line-height:20px}
+.bdg.red{background:var(--er-bg);color:var(--er-tx)} .side a.on .bdg{background:var(--orange);color:var(--on-accent)}
+.usr{display:flex;gap:var(--sp-2);align-items:center;margin-top:var(--sp-3);padding:var(--sp-3);border-top:1px solid var(--line)} .usr i{width:32px;height:32px;border-radius:50%;background:var(--ink);color:var(--orange);display:grid;place-items:center;font-style:normal;font-weight:800;font-size:12px;flex:none} .usr b{font-size:var(--fs-md);display:block;line-height:1.3} .usr small{padding:0}
+.shell{display:grid;grid-template-columns:210px minmax(0,1fr);gap:var(--sp-3);border:1px solid var(--line);border-radius:var(--r-xl);padding:var(--sp-3);background:var(--bg)}
+.shell .side{min-height:0}
+.main .bar{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);padding-bottom:var(--sp-3);margin-bottom:var(--sp-3);border-bottom:1px solid var(--line);flex-wrap:wrap}
+.main .bar h3{margin:0;font-size:var(--fs-lg)}
+.chip{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:var(--r-pill);padding:3px 12px 3px 4px;font-size:var(--fs-sm);background:var(--surface)}
+.chip i{width:24px;height:24px;border-radius:50%;background:var(--ink);color:var(--orange);display:grid;place-items:center;font-style:normal;font-weight:800;font-size:11px}
+.lead{display:grid;grid-template-columns:1fr auto auto;gap:var(--sp-3);align-items:center;border:1px solid var(--line);border-radius:var(--r-lg);padding:var(--sp-3) var(--sp-4);margin-top:var(--sp-2);background:var(--surface)}
+@media(max-width:820px){.shell{grid-template-columns:minmax(0,1fr)}.shell .side{display:none}.lead{grid-template-columns:1fr auto}}
+.phone{border:1px solid var(--line-strong);border-radius:28px;padding:var(--sp-3);background:var(--bg);max-width:340px;margin:var(--sp-4) auto 0;width:100%}
+.phone .scr{border:1px solid var(--line);border-radius:var(--r-lg);padding:var(--sp-3);min-height:120px;font-size:var(--fs-md)}
+.bnav{display:grid;grid-template-columns:repeat(4,1fr);margin-top:var(--sp-3);border-top:1px solid var(--line);padding-top:var(--sp-2)}
+.bnav a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:var(--fs-xs);color:var(--text-3);text-decoration:none;padding:6px 0;min-height:44px;font-weight:600}
+.bnav a i{width:22px;height:22px;border-radius:7px;background:var(--surface-3)} .bnav a.on{color:var(--text);font-weight:800} .bnav a.on i{background:var(--orange)}
+.side a{display:flex;gap:var(--sp-2);align-items:center;padding:9px var(--sp-3);border-radius:var(--r-md);color:var(--side-text);font-size:var(--fs-md);text-decoration:none;margin-bottom:2px}
+.side a:hover:not(.on){background:var(--side-hover)}
+</style>
+<div class="shell">
+ <nav class="side"><span class="lg">Car<b>Gozin</b></span><small>کار روزانه</small><a>پیشخوان</a><a>تماس‌های امروز<span class="bdg red">۳</span></a><a>پیگیری لید<span class="bdg">۱۲</span></a><a class="on">پرونده‌های فعال<span class="bdg">۱</span></a><a>بازدیدها<span class="bdg">۲</span></a><small>کسب‌وکار</small><div class="grp"><button class="gh" type="button" aria-expanded="false"><span>مشتری و قرارداد</span><svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button><div class="sub"><a>قراردادها</a><a>بانک مخاطبین</a></div></div><div class="grp open"><button class="gh" type="button" aria-expanded="true"><span>بازار خودرو</span><svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button><div class="sub"><a>آگهی‌ها<span class="bdg">۴۸</span></a><a>پیشنهاد ویژه</a><a>قیمت‌یاب</a><a>تحلیل بازار</a><div class="grp open l2"><button class="gh" type="button" aria-expanded="true"><span>ربات</span><svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button><div class="sub"><a>جستجوی ماشین</a><a>جستجوها و وضعیت ربات</a></div></div><a>استوری روزانه</a></div></div><div class="grp"><button class="gh" type="button" aria-expanded="false"><span>مالی</span><svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button><div class="sub"><a>معاملات و طلب‌ها</a><a>دفتر هزینه</a><a>حساب کارشناس‌ها</a></div></div><div class="grp"><button class="gh" type="button" aria-expanded="false"><span>گزارش‌ها</span><svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button><div class="sub"><a>گزارش لیدها</a><a>گزارش ماهانه</a><a>پیامک</a></div></div><small>سیستم</small><div class="grp"><button class="gh" type="button" aria-expanded="false"><span>مدیریت و تنظیمات</span><svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button><div class="sub"><a>کاربران و نقش‌ها</a><a>تنظیمات</a><div class="grp l2"><button class="gh" type="button" aria-expanded="false"><span>لاگ‌ها</span><svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button><div class="sub"><a>لاگ فعالیت</a><a>لاگ خطا</a></div></div><a>آپدیت و پشتیبان</a></div></div><div class="usr"><i>ک</i><div><b>کامران</b><small>مالک · حساب من</small></div></div></nav>
+ <div class="main">
+  <div class="bar"><h3>پرونده‌های فعال</h3><div class="row"><span class="pill p-ok">ربات در حال جستجو</span><span class="chip"><i>ک</i>کامران</span></div></div>
+  <div class="kpi"><div class="k"><small>فعال</small><b class="num">۱</b></div><div class="k"><small>بازدید و کارشناسی</small><b class="num">۰</b></div><div class="k hl"><small>مبایعه تا انتقال</small><b class="num">۰</b></div></div>
+  <div class="tabs"><button class="tab" aria-selected="true">فعال <span class="cnt">۱</span></button><button class="tab" aria-selected="false">پرونده مشتریان</button><button class="tab" aria-selected="false">حذف‌شده‌ها</button></div>
+  <div class="lead"><div><b>مشتری ۲۰۶ تیپ ۲</b><div class="mut">اینستاگرام · ۰۹۱۵۷۷۹۳۴۹۰</div></div><span class="pill p-inf">بازدید</span><button class="btn b-sec sm">باز کردن</button></div>
+ </div>
+</div>
+<div class="phone"><div class="scr"><b>پرونده‌های فعال</b><p class="sub" style="margin-top:6px">موبایل: منوی کناری پنهان است و نوار پایین جایش را می‌گیرد.</p><span class="pill p-ok">۱ فعال</span></div>
+<nav class="bnav"><a><i></i>پیشخوان</a><a><i></i>لیدها</a><a class="on"><i></i>پرونده‌ها</a><a><i></i>بیشتر</a></nav></div>
+<div class="rule"><b>ترتیب بر پایهٔ اولویت روزانه:</b> بالا همان کاری که هر روز چند بار انجام می‌شود (پیشخوان، تماس‌ها، لیدها، پرونده‌های فعال، بازدیدها). بعد دسته‌های کم‌تر استفاده (قرارداد، بازار، مالی، گزارش) و پایین مدیریت و سیستم.</div>
+<div class="rule">حداکثر دو سطح: دسته ← صفحه. فقط یک زیردستهٔ سطح دوم داریم (ربات، لاگ‌ها). دسته‌ای که مجوزش ندارند کلاً دیده نمی‌شود. دسته‌ها پیش‌فرض بسته‌اند (به‌جز دستهٔ صفحهٔ فعال) و باز و بستهٔ هر کاربر روی دستگاهش یادش می‌ماند.</div>
+<div class="rule">«حساب من» و «اعلان‌ها» از منو به پایین، کنار نام کاربر رفتند. شمارنده‌ها فقط کنار موردهایی که عمل لازم دارند (تماس، لید، پرونده، بازدید).</div>
+<div class="rule">آیتم فعال: نارنجی کم‌رنگ با نوار نارنجی؛ دستهٔ شامل صفحهٔ فعال خودکار باز است. منوی نمونه را باز و بسته کن.</div>
+</section>
+
+<!-- 12 فرم بلند -->
+<section class="sec"><div class="cap"><span class="no">۱۲</span><h2>کشو و فرم بلند (نمونه: کشوی «خریدار»)</h2></div>
+<style>
+.dr{border:1px solid var(--line);border-radius:var(--r-xl);background:var(--surface);box-shadow:var(--shadow-lg);max-width:560px;margin-inline:auto;overflow:hidden}
+.dr-h{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-3);padding:var(--sp-3) var(--sp-4);border-bottom:1px solid var(--line)}
+.dr-h h3{margin:0;font-size:var(--fs-lg)} .dr-x{width:36px;height:36px;border-radius:var(--r-md);border:0;background:none;color:var(--text-2);font-size:20px;cursor:pointer}
+.dr-x:hover{background:var(--surface-2)}
+.dr-b{padding:var(--sp-4);display:grid;gap:var(--sp-4);max-height:760px;overflow:auto;background:var(--surface-2)}
+.fs{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:var(--sp-4)}
+.fs>h4{margin:0 0 var(--sp-3);font-size:var(--fs-md);font-weight:800;display:flex;align-items:center;gap:var(--sp-2)}
+.fs>h4::before{content:"";width:4px;height:16px;border-radius:2px;background:var(--orange)}
+.fg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 var(--sp-3)} .fg .full{grid-column:1/-1}
+@media(max-width:480px){.fg{grid-template-columns:minmax(0,1fr)}}
+.tg{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
+.chk{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 var(--sp-3);border:1px solid var(--line-strong);border-radius:var(--r-pill);font-size:var(--fs-md);font-weight:600;cursor:pointer;background:var(--surface);user-select:none}
+.chk input{accent-color:var(--orange);width:16px;height:16px;margin:0}
+.chk:has(input:checked){background:var(--accent-soft);border-color:var(--orange);color:var(--text)}
+.dr-f{display:flex;align-items:center;gap:var(--sp-3);padding:var(--sp-3) var(--sp-4);border-top:1px solid var(--line);background:var(--surface)}
+.sv{margin-inline-start:auto;font-size:var(--fs-sm);color:var(--ok-tx);display:flex;gap:6px;align-items:center}
+.sv::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ok-bar)}
+.fld textarea{width:100%;min-height:96px;border:1px solid var(--line-strong);background:var(--surface);color:var(--text);border-radius:var(--r-md);padding:var(--sp-3);font:inherit;font-size:var(--fs-md);resize:vertical}
+</style>
+<div class="dr">
+ <div class="dr-h"><h3>خریدار · مشتری ۲۰۶ تیپ ۲</h3><button class="dr-x" type="button" aria-label="بستن">×</button></div>
+ <div class="dr-b">
+  <div class="fs"><h4>مشخصات تماس</h4><div class="fg">
+    <label class="fld"><span>نام</span><input value="مشتری ۲۰۶ تیپ ۲"></label>
+    <label class="fld"><span>تلفن</span><input dir="ltr" value="0915 779 3490"></label>
+    <label class="fld"><span>اینستاگرام</span><input dir="ltr" placeholder="نام کاربری"></label>
+    <label class="fld"><span>شهر</span><input placeholder="خالی: تهران و اطراف"></label>
+    <label class="fld"><span>منبع</span><select><option>اینستاگرام</option><option>دیوار</option><option>وردست</option></select></label>
+    <label class="fld"><span>نشانی (برای قرارداد)</span><input></label>
+    <div class="full tg"><label class="chk"><input type="checkbox" checked> فوری</label><label class="chk"><input type="checkbox"> فقط پیامک</label></div>
+  </div></div>
+
+  <div class="fs"><h4>ماشینی که می‌خواهد</h4><div class="fg">
+    <label class="fld full"><span>مدل‌ها (با ویرگول)</span><input value="پژو ۲۰۶"></label>
+    <label class="fld"><span>بودجه از</span><div class="money"><input class="mi" inputmode="decimal" dir="ltr" value="1,500"><em>میلیون تومان</em></div><div class="words"></div></label>
+    <label class="fld"><span>بودجه تا</span><div class="money"><input class="mi" inputmode="decimal" dir="ltr" value="1,800"><em>میلیون تومان</em></div><div class="words"></div></label>
+    <label class="fld"><span>سال از (شمسی)</span><input inputmode="numeric" dir="ltr" placeholder="مثلاً ۱۳۹۵"></label>
+    <label class="fld"><span>سال تا (شمسی)</span><input inputmode="numeric" dir="ltr"></label>
+    <label class="fld"><span>کارکرد حداکثر</span><div class="money"><input inputmode="numeric" dir="ltr" value="150"><em>هزار کیلومتر</em></div></label>
+    <label class="fld"><span>گیربکس</span><select><option>فرقی ندارد</option><option>دنده‌ای</option><option>اتوماتیک</option></select></label>
+    <label class="fld"><span>رنگ</span><input placeholder="مثلاً سفید، نقره‌ای"></label>
+    <label class="fld"><span>بدنه</span><input placeholder="سدان، شاسی‌بلند…"></label>
+    <label class="fld"><span>ساخت</span><select><option>فرقی ندارد</option><option>ایرانی</option><option>وارداتی</option></select></label>
+    <label class="fld"><span>نمی‌خواهد (مدل‌ها)</span><input></label>
+  </div></div>
+
+  <div class="fs"><h4>شرط‌ها</h4><div class="fg">
+    <label class="fld"><span>شرط بدنه</span><select><option>فرقی ندارد</option><option>بی‌رنگ</option><option>حداکثر ۱ قطعه رنگ</option></select></label>
+    <label class="fld"><span>شهر بازدید</span><input></label>
+    <div class="full tg"><label class="chk"><input type="checkbox"> بدون چینی</label><label class="chk"><input type="checkbox"> قسطی</label></div>
+  </div></div>
+
+  <div class="fs"><h4>متن درخواست اصلی</h4><label class="fld" style="margin:0"><textarea>متن پیام اولیهٔ مشتری اینجا نمایش داده می‌شود.</textarea></label></div>
+ </div>
+ <div class="dr-f"><button class="btn b-pri" type="button">ذخیره</button><button class="btn b-ghost" type="button">بستن</button><span class="sv">ذخیره شد</span></div>
+</div>
+<div class="rule">هر فرم بلند به <b>گروه‌های عنوان‌دار</b> تقسیم می‌شود (مشخصات، ماشین، شرط‌ها، متن). داخل هر گروه شبکهٔ دوستونه در دسکتاپ و یک‌ستونه در موبایل. برچسب همیشه بالای فیلد است و هیچ‌وقت بریده نمی‌شود.</div>
+<div class="rule">گزینه‌های بله/نه به‌صورت کپسول انتخابی (نارنجی کم‌رنگ وقتی روشن است) می‌آیند، نه چک‌باکس کوچک. پسوند مبلغ و کیلومتر داخل فیلد است و فضای کافی دارد.</div>
+<div class="rule">سربرگ کشو و نوار پایین ثابت‌اند: دکمهٔ ذخیره و نشانگر «ذخیره شد» همیشه دیده می‌شوند. زمینهٔ بدنه خاکستریِ کم‌رنگ است تا گروه‌های سفید از هم جدا دیده شوند.</div>
+</section>
+
+<section class="sec"><div class="cap"><span class="no">۱۳</span><h2>قواعد کوتاه برای همهٔ صفحه‌های بعدی</h2></div>
+<div class="card">
+<div class="rule">هیچ رنگ، اندازه یا شعاع خامی نوشته نشود؛ همه از توکن (<code style="direction:ltr">var(--…)</code>) بیاید.</div>
+<div class="rule">هر کنترل، یک کامپوننت مشترک: دکمه، فیلد مبلغ، تب، برچسب، کارت آگهی، کشو، توست، جدول-کارت.</div>
+<div class="rule">هر صفحه در ۳۹۰ و ۱۲۸۰ سنجیده شود؛ هر داده حالت خالی، بارگذاری و خطا داشته باشد.</div>
+<div class="rule">هر کار برگشت‌ناپذیر پنجرهٔ تأیید دارد و هر کار برگشت‌پذیر توست با «برگرداندن».</div>
+</div></section>
+</div>
+
+<script>
+(function(){
+var ones=['','یک','دو','سه','چهار','پنج','شش','هفت','هشت','نه'],teen=['ده','یازده','دوازده','سیزده','چهارده','پانزده','شانزده','هفده','هجده','نوزده'],
+tens=['','','بیست','سی','چهل','پنجاه','شصت','هفتاد','هشتاد','نود'],hun=['','صد','دویست','سیصد','چهارصد','پانصد','ششصد','هفتصد','هشتصد','نهصد'],
+sc=['','هزار','میلیون','میلیارد','هزار میلیارد'];
+function t3(n){var p=[],h=Math.floor(n/100),r=n%100;if(h)p.push(hun[h]);if(r>=10&&r<20)p.push(teen[r-10]);else{var t=Math.floor(r/10),o=r%10;if(t)p.push(tens[t]);if(o)p.push(ones[o]);}return p.join(' و ');}
+function words(n){if(n===0)return 'صفر';var g=[],i=0;while(n>0){var c=n%1000;if(c)g.push(t3(c)+(sc[i]?' '+sc[i]:''));n=Math.floor(n/1000);i++;}return g.reverse().join(' و ');}
+function fa(s){return s.replace(/\d/g,function(d){return '۰۱۲۳۴۵۶۷۸۹'[d]});}
+function norm(s){return s.replace(/[۰-۹]/g,function(d){return '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)}).replace(/[٠-٩]/g,function(d){return '٠١٢٣٤٥٦٧٨٩'.indexOf(d)}).replace(/٫/g,'.');}
+function bind(inp,out){
+  function upd(){var raw=norm(inp.value).replace(/[^0-9.]/g,''),parts=raw.split('.'),ip=parts[0].replace(/^0+(?=\d)/,''),dp=parts.length>1?parts[1].slice(0,3):null;
+    inp.value=ip.replace(/\B(?=(\d{3})+(?!\d))/g,',')+(dp!==null?'.'+dp:'');
+    var v=parseFloat((ip||'0')+(dp?'.'+dp:'')),toman=Math.round(v*1e6);
+    out.textContent=toman>0?words(toman)+' تومان':'';}
+  inp.addEventListener('input',upd);upd();}
+[['m1','w1'],['m2','w2'],['m3','w3']].concat([].slice.call(document.querySelectorAll('.mi')).map(function(el,i){var w=el.closest('.fld').querySelector('.words');el.id='mi'+i;w.id='miw'+i;return ['mi'+i,'miw'+i];})).forEach(function(p){bind(document.getElementById(p[0]),document.getElementById(p[1]));});
+document.getElementById('theme').addEventListener('click',function(){var r=document.documentElement,d=r.getAttribute('data-theme')==='dark';if(d)r.removeAttribute('data-theme');else r.setAttribute('data-theme','dark');this.textContent=d?'تم تیره':'تم روشن';});
+document.querySelectorAll('.gh').forEach(function(g){g.addEventListener('click',function(){var p=g.parentElement,o=p.classList.toggle('open');g.setAttribute('aria-expanded',o);});});
+document.querySelectorAll('.tabs').forEach(function(t){t.addEventListener('click',function(e){var b=e.target.closest('.tab');if(!b)return;t.querySelectorAll('.tab').forEach(function(x){x.setAttribute('aria-selected',x===b)});});});
+document.querySelectorAll('.seg').forEach(function(t){t.addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;t.querySelectorAll('button').forEach(function(x){x.setAttribute('aria-pressed',x===b)});});});
+})();
+</script>
+</body>
+</html>

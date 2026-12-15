@@ -593,7 +593,7 @@ function backup_now(bool $force, string $tag = ''): ?string {
         $first = false;
     }
     $w('}}');
-    if (function_exists('leads_all')) $w(',"leads":' . jenc(leads_all()));
+    if (function_exists('leads_all')) $w(',"leads":' . jenc(leads_all(true)));
     $w('}');
     gzclose($gz);
     @unlink("$dir/$name");

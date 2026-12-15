@@ -365,6 +365,7 @@ function fin_report_data(array $data, string $month): array
         foreach ($d['events'] as $ev) $events[] = $ev + ['leadId' => (string) $l['id'], 'leadName' => (string) (($l['name'] ?? '') ?: 'لید'), 'kind' => $d['kind']];
         $deals[(string) $l['id']] = $d;
     }
+    foreach ($data['caseEvents'] ?? [] as $ev) $events[] = $ev; // cases with their own ledger: income only as the ledger recognises it
     $fundIds = array_map(function ($f) { return (string) $f['id']; }, $funds);
     // the profit of a month is split over the funds as one total, so the shares add up exactly
     $byMonth = [];
@@ -593,7 +594,21 @@ function fin_data(): array
     $users = [];
     foreach (users_all() as $u) $users[$u['id']] = $u['name'];
     $leads = array_values(array_filter(leads_all(), function ($l) { return !in_array($l['type'] ?? 'buyer', ['seller', 'partner'], true); }));
-    return ['leads' => $leads, 'items' => pay_settings()['items'], 'funds' => fin_funds(), 'pctOf' => fin_pct_of(fin_expert_pcts()), 'srcPctOf' => fin_src_pct_of(), 'sources' => array_column(fin_sources(), 'name', 'id'), 'ledger' => fin_ledger(), 'users' => $users, 'today' => jalali_date(now_ms())];
+    // a case with its own ledger has ONE money source: its lead's payments are left out of every report (never counted twice)
+    $pctOf = fin_pct_of(fin_expert_pcts()); $srcPctOf = fin_src_pct_of(); $caseEvents = []; $skip = [];
+    foreach (case_ledger_on_cases() as $cs) {
+        $lead = $cs['leadId'] !== '' ? lead_load($cs['leadId']) : null;
+        if ($cs['leadId'] !== '') $skip[$cs['leadId']] = true;
+        $rows = case_ledger_rows($cs['id']);
+        $m = fin_this_month();
+        foreach ($rows as $q) if ($q['kind'] === 'commission_in' && $q['status'] === 'confirmed') { $m = fin_month((string) $q['date']); break; }
+        $srcId = $lead ? (string) ($lead['leadSource'] ?? '') : '';
+        $rates = $lead ? fin_expert_rates($lead, $m, $pctOf) : [];
+        $sr = $srcId !== '' ? max(0.0, (float) $srcPctOf($srcId, $m)) / 100 : 0.0;
+        foreach (case_income_events($rows, $rates, $sr, $srcId) as $ev) if ($ev['month'] >= FIN_START) $caseEvents[] = $ev + ['leadId' => $cs['id'], 'leadName' => $cs['name'] !== '' ? $cs['name'] : 'پرونده', 'kind' => 'case'];
+    }
+    $leads = array_values(array_filter($leads, function ($l) use ($skip) { return !isset($skip[(string) $l['id']]); }));
+    return ['caseEvents' => $caseEvents, 'leads' => $leads, 'items' => pay_settings()['items'], 'funds' => fin_funds(), 'pctOf' => fin_pct_of(fin_expert_pcts()), 'srcPctOf' => fin_src_pct_of(), 'sources' => array_column(fin_sources(), 'name', 'id'), 'ledger' => fin_ledger(), 'users' => $users, 'today' => jalali_date(now_ms())];
 }
 
 function fin_receivable_of(array $lead): ?array { return fin_receivable($lead, pay_settings()['items'], jalali_date(now_ms())); }

@@ -48,21 +48,7 @@ const faDigits = (s) => String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d
 /** The pure digits of a money field: Persian / Arabic digits become Latin, separators and anything else go. */
 const moneyDigits = (s) => String(s == null ? '' : s).replace(/[۰-۹]/g, (c) => c.charCodeAt(0) - 0x06F0).replace(/[٠-٩]/g, (c) => c.charCodeAt(0) - 0x0660).replace(/\D/g, '');
 const moneyGroup = (d) => String(d).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-/** A money input that groups thousands while typing (the caret stays after the same digit). Send moneyDigits(el.value); `onValue(digits)` follows every change. */
-function moneyInput(attrs, onValue) {
-  const el = h('input', { dir: 'ltr', inputmode: 'numeric', autocomplete: 'off', ...attrs, value: moneyGroup(moneyDigits(attrs && attrs.value)) });
-  el.addEventListener('input', () => {
-    const pos = el.selectionStart == null ? el.value.length : el.selectionStart;
-    const left = moneyDigits(el.value.slice(0, pos)).length;
-    const d = moneyDigits(el.value);
-    el.value = moneyGroup(d);
-    let i = 0;
-    if (left > 0) { let n = 0; for (; i < el.value.length; i++) { if (/\d/.test(el.value[i]) && ++n === left) { i++; break; } } }
-    try { el.setSelectionRange(i, i); } catch (_) { /* the caret stays at the end */ }
-    if (onValue) onValue(d);
-  });
-  return el;
-}
+/* The money / unit inputs live in ds-money.js (moneyField, unitField). */
 
 function formatPrice(n) {
   if (n == null) return null;
@@ -282,13 +268,25 @@ const prefs = {
 };
 
 // ---------- server ----------
+let csrfToken = '';
+async function csrfHeaders(method) {
+  if (method === 'GET' || method === 'HEAD') return {};
+  if (!csrfToken) {
+    try { const r = await fetch('/api/me'); if (r.ok) csrfToken = (await r.json()).csrf || ''; } catch (_) { /* the request below reports it */ }
+  }
+  return csrfToken ? { 'x-csrf-token': csrfToken } : {};
+}
+
 async function api(path, opts = {}) {
+  const method = (opts.method || 'GET').toUpperCase();
+  const headers = Object.assign({}, opts.body !== undefined ? { 'content-type': 'application/json' } : {}, await csrfHeaders(method));
   const res = await fetch(path, {
-    method: opts.method || 'GET',
-    headers: opts.body !== undefined ? { 'content-type': 'application/json' } : undefined,
+    method,
+    headers: Object.keys(headers).length ? headers : undefined,
     body: opts.body !== undefined ? (typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body)) : undefined,
   });
   const body = await res.json().catch(() => ({}));
+  if ((res.status === 403 && body.csrf) || res.status === 401) csrfToken = ''; // a new session: the token is fetched again
   // Online panel (on the host): not signed in yet, or the session ended.
   if (res.status === 401 && typeof showLogin === 'function') showLogin();
   if (res.status === 503 && body.setup) { location.href = 'setup.php'; }

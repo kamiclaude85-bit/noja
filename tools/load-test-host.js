@@ -9,6 +9,7 @@
  */
 'use strict';
 
+require('../tests/csrf-fetch');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');

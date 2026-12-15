@@ -16,7 +16,7 @@ const CASE_REJECT_REASONS = ['شاسی آسیب‌دیده', 'بیش از یک �
 const CASE_WANT_KEYS = ['models', 'exclude', 'priceMin', 'priceMax', 'yearMin', 'yearMax', 'minYear', 'kmMax', 'trim', 'maxPaintedPanels', 'gearbox', 'colors', 'body', 'noBody', 'origin', 'noChinese', 'bodyCond', 'visitCity', 'cash'];
 /** The steps of one ad's track, in order (the index is the stage index). 6 and 7 come with the purchase deposit (a later step). */
 const CASE_TRACK = ['visited' => 1, 'proposed' => 2, 'approved' => 3, 'inspection_booked' => 4, 'inspection_done' => 5, 'deposit_paid' => 6, 'bought' => 7];
-const CASE_TRACK_SETTABLE = ['visited', 'proposed', 'approved', 'inspection_booked', 'inspection_done'];
+const CASE_TRACK_SETTABLE = ['visited', 'proposed', 'approved', 'inspection_booked', 'inspection_done', 'deposit_paid', 'bought'];
 const CASE_TRACK_LABELS = ['visited' => 'بازدید شد', 'proposed' => 'به مشتری پیشنهاد شد', 'approved' => 'مشتری تأیید کرد', 'inspection_booked' => 'کارشناسی رزرو شد', 'inspection_done' => 'کارشناسی انجام شد', 'deposit_paid' => 'بیعانهٔ خرید پرداخت شد', 'bought' => 'خریده شد'];
 const CASE_STAGE_ORDER = ['active', 'visit', 'inspect', 'sale', 'transfer'];
 const CASE_SMS_GAP_MS = 3600000;      // at most one SMS an hour for a case
@@ -54,7 +54,7 @@ function cases_open(): array {
     $out = [];
     foreach (db()->query('SELECT rec, version, deleted FROM radyab_cases WHERE deleted = 0')->fetchAll() as $r) {
         $rec = case_row($r);
-        if (!$rec || ($rec['stage'] ?? 'active') === 'settled' || empty($rec['want']) || !is_array($rec['want'])) continue;
+        if (!$rec || !empty($rec['isTest']) || ($rec['stage'] ?? 'active') === 'settled' || empty($rec['want']) || !is_array($rec['want'])) continue;
         $out[] = $rec;
     }
     return $out;
@@ -76,6 +76,23 @@ function case_ads_of(string $caseId): array {
     $out = [];
     foreach ($st->fetchAll() as $r) $out[$r['token']] = ['state' => $r['state'], 'reason' => $r['reason'], 'checklist' => jdec($r['checklist']) ?: new stdClass(), 'suggested' => (int) $r['suggested'], 'updated' => (int) $r['updated'], 'track' => jdec((string) ($r['track'] ?? '')) ?: new stdClass(), 'stageIdx' => (int) ($r['stage_idx'] ?? 0)];
     return $out;
+}
+
+/**
+ * The inspection result of an ad's track. pass = approved; issues = has defects (the defects text is the note; the ad stays active, never shown as
+ * approved); fail = rejected (the ad is rejected with a reason from the list, سایر when none). Old stored 'pass'/'fail' stay valid.
+ * Pure: returns { entry, reject, reason }.
+ */
+function case_inspection_entry(array $b, array $e): array {
+    $res = (string) ($b['result'] ?? '');
+    if (!in_array($res, ['pass', 'issues', 'fail'], true)) throw new CrmError('نتیجهٔ کارشناسی را مشخص کن (تأیید، دارای ایراد یا رد).');
+    $e['result'] = $res;
+    $link = trim((string) ($b['link'] ?? ''));
+    if ($link !== '' && !preg_match('#^https?://[^\s<>"\']{3,300}$#i', $link)) throw new CrmError('نشانی گزارش باید با http یا https شروع شود.');
+    if ($link !== '') $e['link'] = $link;
+    $reason = 'سایر';
+    if ($res === 'fail') { $r = mb_substr(trim((string) ($b['reason'] ?? '')), 0, 60); if (in_array($r, CASE_REJECT_REASONS, true)) $reason = $r; }
+    return ['entry' => $e, 'reject' => $res === 'fail', 'reason' => $reason];
 }
 
 /** One ad of one case: state, reason, checklist. Restoring a rejected ad = state «seen». */
@@ -103,16 +120,23 @@ function case_ad_set(string $caseId, array $b): array {
         $k = (string) $b['step'];
         if (!in_array($k, CASE_TRACK_SETTABLE, true)) throw new CrmError('این مرحله از مسیر آگهی هنوز ثبت‌شدنی نیست.');
         if ($state === 'rejected') throw new CrmError('این آگهی ردشده است؛ اول بازگردانی کن.');
-        if (!empty($b['undo'])) unset($track[$k]);
-        else {
+        if (!empty($b['undo'])) {
+            if ($k === 'bought') case_commission_withdraw($caseId, $t); // a confirmed commission cannot be taken back here
+            unset($track[$k]);
+        } else {
             $e = ['at' => $now, 'by' => lead_actor_name(), 'note' => mb_substr(trim((string) ($b['note'] ?? '')), 0, 300)];
             if ($k === 'inspection_done') {
-                $res = (string) ($b['result'] ?? '');
-                if (!in_array($res, ['pass', 'fail'], true)) throw new CrmError('نتیجهٔ کارشناسی را مشخص کن (تأیید یا رد).');
-                $e['result'] = $res;
-                $link = trim((string) ($b['link'] ?? ''));
-                if ($link !== '' && !preg_match('#^https?://[^\s<>"\']{3,300}$#i', $link)) throw new CrmError('نشانی گزارش باید با http یا https شروع شود.');
-                if ($link !== '') $e['link'] = $link;
+                $ins = case_inspection_entry($b, $e);
+                $e = $ins['entry'];
+                if ($ins['reject']) { $state = 'rejected'; $reason = $ins['reason']; } // the expert rejected the car: the ad leaves the options
+            }
+            if ($k === 'bought') { // exactly one ad per case is bought; its agreed price makes the commission
+                foreach (case_ads_of($caseId) as $ot => $oa) {
+                    if ($ot !== $t && ($oa['state'] ?? '') !== 'rejected' && !empty(((array) ($oa['track'] ?? []))['bought'])) throw new CrmError('این پرونده قبلاً یک آگهی «خریده‌شده» دارد؛ هر پرونده فقط یکی.');
+                }
+                $price = fin_amount($b['price'] ?? 0);
+                if ($price === null || $price <= 0) throw new CrmError('قیمت توافقی خرید را فقط با رقم بنویس.');
+                $e['price'] = $price;
             }
             $track[$k] = $e;
         }
@@ -123,6 +147,7 @@ function case_ad_set(string $caseId, array $b): array {
     db()->prepare('REPLACE INTO radyab_case_ads (case_id, token, state, reason, checklist, suggested, updated, track, stage_idx) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
         ->execute([$caseId, $t, $state, $reason, jenc($cl), (int) $cur['suggested'] ?: $now, $now, jenc($track), $idx]);
     case_sync_stage($caseId);
+    if (isset($b['step']) && $b['step'] === 'bought' && empty($b['undo']) && !empty($rec['ledgerOn'])) case_commission_offer($caseId, $t, (int) $track['bought']['price']);
     act_log('case_ad', (string) ($rec['name'] ?: 'پرونده'), $t . ' ' . $state);
     return ['token' => $t, 'state' => $state, 'reason' => $reason, 'checklist' => $cl, 'updated' => $now, 'track' => $track, 'stageIdx' => $idx, 'derived' => case_track_stage(case_ads_of($caseId))];
 }

@@ -376,12 +376,14 @@ function lead_guard_patch(array $rec, array $patch): array {
 }
 
 // ---------- storage ----------
-function leads_all(): array {
+/** Every lead. A test lead (the one behind an owner's test case) is left out unless $withTest: it is in no list, report, share, alert or SMS. */
+function leads_all(bool $withTest = false): array {
     leads_table();
     $out = [];
     foreach (db()->query('SELECT rec, version FROM radyab_leads ORDER BY created DESC, id DESC')->fetchAll() as $r) {
         $rec = jdec($r['rec']);
         if (!is_array($rec)) continue;
+        if (!$withTest && !empty($rec['isTest'])) continue;
         $rec['version'] = (int) $r['version'];
         foreach (['stage', 'sellStage', 'prevStage'] as $sk) if (isset($rec[$sk])) $rec[$sk] = lead_stage_map($rec[$sk]);
         lead_legacy_unpaid($rec);

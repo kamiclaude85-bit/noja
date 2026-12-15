@@ -17,7 +17,16 @@ async function alreadyRunning() {
   } catch (_) { return false; }
 }
 
+/** A laptop where the bot must never run: an empty file data/no-bot (it lives in data/, so it stays with this PC and no update touches it). */
+function barred() {
+  try { return require('fs').existsSync(require('path').join(__dirname, '..', 'data', 'no-bot')); } catch (_) { return false; }
+}
+
 (async () => {
+  if (barred()) {
+    console.log('Radyab: this PC is barred (data/no-bot exists) — the bot does not start here. Delete that file to allow it.');
+    process.exit(0);
+  }
   if (await alreadyRunning()) {
     console.log('Radyab is already running. Control panel: http://127.0.0.1:4777/');
     process.exit(0);

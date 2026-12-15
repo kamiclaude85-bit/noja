@@ -50,14 +50,14 @@ function ldVisitDialog(l, visit, preset) {
   const items = m && m.items ? m.items.slice(0, 12) : [];
   const title = h('input', { value: v.carTitle || '', placeholder: 'مثلاً پژو ۲۰۶ تیپ ۲ مدل ۱۳۹۷' });
   const url = h('input', { dir: 'ltr', value: v.carUrl || '', placeholder: 'لینک آگهی (اختیاری)' });
-  const price = h('input', { dir: 'ltr', inputmode: 'numeric', value: v.price ? Math.round(v.price / 1e6) : '', placeholder: 'قیمت (میلیون تومان)' });
+  const price = moneyField({ value: v.price || '', placeholder: 'قیمت' });
   let token = v.adToken || '';
   const pick = items.length ? h('select', { 'aria-label': 'خودرو از آگهی‌های جورشده' }, h('option', { value: '' }, 'یکی از آگهی‌های جورشده…'),
     items.map((x, i) => h('option', { value: i }, `${x.post.title} — ${ldFaPrice(x.post.price)}`))) : null;
   if (pick) pick.addEventListener('change', () => {
     const x = items[Number(pick.value)];
     if (!x) return;
-    title.value = x.post.title || ''; url.value = x.post.url || ''; price.value = Math.round((x.post.price || 0) / 1e6); token = x.token || '';
+    title.value = x.post.title || ''; url.value = x.post.url || ''; price.value = Math.round(x.post.price || 0); token = x.token || '';
   });
   const d0 = v.at ? new Date(v.at) : new Date(Date.now() + 864e5);
   const pad = (n) => String(n).padStart(2, '0');
@@ -71,21 +71,24 @@ function ldVisitDialog(l, visit, preset) {
   const note = h('textarea', { rows: 2, maxlength: 500, placeholder: 'یادداشت (اختیاری)' }, v.note || '');
   const f = (t, el) => h('label', { class: 'field' }, h('span', null, t), el);
   const err = h('p', { class: 'form-error', role: 'alert' });
-  openDialog(visit ? 'ویرایش بازدید' : `بازدید برای «${ldName(l)}»`, h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
-    pick ? f('انتخاب از آگهی‌های جورشده', pick) : null, f('خودرو', title), f('لینک', url), f('قیمت', price), f('زمان', when), f('محل', place), f('کارشناس', expert), f('یادداشت', note), err),
+  openDialog(visit ? 'ویرایش بازدید' : `بازدید برای «${ldName(l)}»`, dsDialogBody([
+    dsSection('خودرو', [pick ? dsWide(f('انتخاب از آگهی‌های جورشده', pick)) : null, dsWide(f('خودرو', title)), dsWide(f('لینک', url)), f('قیمت', price)]),
+    dsSection('زمان و محل', [f('زمان', when), f('کارشناس', expert), dsWide(f('محل', place))]),
+    dsSection('یادداشت', [dsWide(f('یادداشت', note))])], err),
   (close) => [
     h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
     h('button', { class: 'btn primary', type: 'button', onclick: async (e) => {
       err.textContent = '';
       const at = new Date(when.value).getTime();
       if (!Number.isFinite(at)) { err.textContent = 'زمان بازدید را مشخص کنید.'; return; }
-      const body = { carTitle: title.value, carUrl: url.value, adToken: token, price: price.value.trim() ? (Number(L.en(price.value)) || 0) * 1e6 : 0, at, place: place.value, expertId: expert.value, note: note.value };
+      const body = { carTitle: title.value, carUrl: url.value, adToken: token, price: price.value.trim() ? (Number(moneyDigits(price.value)) || 0) : 0, at, place: place.value, expertId: expert.value, note: note.value };
       const btn = e.currentTarget; // null after an await
       if (btn) btn.disabled = true;
       try {
         if (visit) await api(`/api/leads/visits/${visit.id}`, { method: 'POST', body });
         else await api('/api/leads/visits', { method: 'POST', body: { ...body, leadId: l.id, fromMatch: preset && preset.fromMatch ? preset.fromMatch : '' } });
         close(); toast('بازدید ثبت شد.');
+        if (preset && typeof preset.onDone === 'function') preset.onDone(); // the case page marks the ad's track
         await Promise.all([vsLoad(), ldLoad()]);
         if (VS.view && document.body.contains(VS.view)) vsDraw();
         ldRefreshCard(l.id);
@@ -99,41 +102,44 @@ function ldInspectDialog(l, preset) {
   const items = LD.data.priceList || [];
   const k1 = items.find((x) => x.code === 'K1');
   const car = h('input', { value: p.carTitle || '', placeholder: 'خودروی کارشناسی‌شده' });
-  const cost = h('input', { dir: 'ltr', inputmode: 'numeric', placeholder: k1 && k1.kind === 'fixed' && k1.value ? `هزینه (پیش‌فرض ${fa(k1.value)} تومان)` : 'هزینه (تومان)', value: '' });
+  const cost = moneyField({ placeholder: k1 && k1.kind === 'fixed' && k1.value ? `پیش‌فرض ${fa(k1.value)} تومان` : 'هزینه', value: '' });
   const link = h('input', { dir: 'ltr', placeholder: 'لینک گزارش (فایل جدا نگه داشته می‌شود)' });
   const result = h('select', null, [['ok', 'سالم'], ['issues', 'دارای ایراد'], ['reject', 'رد شد']].map(([k, t]) => h('option', { value: k }, t)));
   const given = h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: true }), 'گزارش همین حالا به خریدار داده شد (مهلت ۴۸ ساعته از الان)');
   const note = h('textarea', { rows: 2, maxlength: 500, placeholder: 'یادداشت' });
   const f = (t, el) => h('label', { class: 'field' }, h('span', null, t), el);
   const err = h('p', { class: 'form-error', role: 'alert' });
-  openDialog(`کارشناسی برای «${ldName(l)}»`, h('div', { style: 'display:flex;flex-direction:column;gap:10px' }, f('خودرو', car), f('هزینه', cost), f('لینک گزارش', link), f('نتیجه', result), given, f('یادداشت', note), err), (close) => [
+  openDialog(`کارشناسی برای «${ldName(l)}»`, dsDialogBody([
+    dsSection('کارشناسی', [dsWide(f('خودرو', car)), f('هزینه', cost), f('نتیجه', result), dsWide(f('لینک گزارش', link))]),
+    dsSection('گزارش و یادداشت', [dsWide(given), dsWide(f('یادداشت', note))])], err), (close) => [
     h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
     h('button', { class: 'btn primary', type: 'button', onclick: async (e) => {
       err.textContent = '';
       if (!car.value.trim()) { err.textContent = 'خودرو را بنویسید.'; return; }
       const now = ldNow();
-      const r = L.inspectionPatch(l, { carTitle: car.value.trim(), visitId: p.visitId, at: now, cost: cost.value.trim() ? Number(L.en(cost.value)) : '', reportUrl: link.value.trim(), result: result.value, reportGivenAt: given.querySelector('input').checked ? now : 0, note: note.value }, items, now);
+      const r = L.inspectionPatch(l, { carTitle: car.value.trim(), visitId: p.visitId, at: now, cost: cost.value.trim() ? Number(moneyDigits(cost.value)) : '', reportUrl: link.value.trim(), result: result.value, reportGivenAt: given.querySelector('input').checked ? now : 0, note: note.value }, items, now);
       if (r.blocked) { err.textContent = r.msg; return; }
       const btn = e.currentTarget; // null after an await
       if (btn) btn.disabled = true;
       const { inspection, ...patch } = r;
-      if (await ldSend(l, patch, 'کارشناسی ثبت شد')) { close(); ldRefreshCard(l.id); } else if (btn) btn.disabled = false;
+      if (await ldSend(l, patch, 'کارشناسی ثبت شد')) { close(); ldRefreshCard(l.id); if (typeof p.onDone === 'function') p.onDone(result.value, note.value.trim()); } else if (btn) btn.disabled = false;
     } }, 'ثبت')]);
 }
 
 /** The result of a visit. «نیاز به کارشناسی» goes straight to the inspection. */
-function vsResultDialog(v) {
+function vsResultDialog(v, hook) {
   const res = h('select', null, [['liked', 'پسندید'], ['rejected', 'رد کرد'], ['needs_inspection', 'نیاز به کارشناسی']].map(([k, t]) => h('option', { value: k, selected: v.result === k || null }, t)));
   const note = h('textarea', { rows: 2, maxlength: 500, placeholder: 'یادداشت' }, v.note || '');
-  openDialog(`نتیجهٔ بازدید «${v.carTitle}»`, h('div', { style: 'display:flex;flex-direction:column;gap:10px' }, h('label', { class: 'field' }, h('span', null, 'نتیجه'), res), h('label', { class: 'field' }, h('span', null, 'یادداشت'), note)), (close) => [
+  openDialog(`نتیجهٔ بازدید «${v.carTitle}»`, dsDialogBody([dsSection('نتیجهٔ بازدید', [h('label', { class: 'field' }, h('span', null, 'نتیجه'), res), dsWide(h('label', { class: 'field' }, h('span', null, 'یادداشت'), note))])]), (close) => [
     h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
     h('button', { class: 'btn primary', type: 'button', onclick: async () => {
       try {
         await api(`/api/leads/visits/${v.id}`, { method: 'POST', body: { status: 'done', result: res.value, note: note.value } });
         close(); toast('نتیجه ثبت شد.');
         await Promise.all([vsLoad(), ldLoad()]); vsDraw();
+        if (hook && typeof hook.onDone === 'function') hook.onDone(res.value); // the case page marks the ad's track
         const l = ldLead(v.leadId);
-        if (res.value === 'needs_inspection' && l && can('leads.edit')) ldInspectDialog(l, { visitId: v.id, carTitle: v.carTitle });
+        if (res.value === 'needs_inspection' && l && can('leads.edit')) ldInspectDialog(l, { visitId: v.id, carTitle: v.carTitle, ...(hook && hook.inspect ? hook.inspect : {}) });
       } catch (e) { toast(e.message, 'err'); }
     } }, 'ثبت')]);
 }

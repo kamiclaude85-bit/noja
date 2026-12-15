@@ -243,15 +243,15 @@ function cpEditor(view) {
   const name = inp(fill.name); const nid = inp(fill.nationalId, { dir: 'ltr', inputmode: 'numeric' }); const addr = inp(fill.address);
   const models = inp(fill.car, { placeholder: 'پژو ۲۰۶، دنا' });
   const mil = (v) => (v ? Math.round(v / 1e6) : '');
-  const pMin = inp(mil((l.want || {}).priceMin), { dir: 'ltr', inputmode: 'numeric' }); const pMax = inp(mil((l.want || {}).priceMax), { dir: 'ltr', inputmode: 'numeric' });
+  const pMin = moneyField({ value: (l.want || {}).priceMin || '' }); const pMax = moneyField({ value: (l.want || {}).priceMax || '' });
   const svc = fill.services.map((x) => ({ ...x }));
   const svcBox = h('div', { class: 'ld-svc' });
   const preview = h('div', { class: 'cp-prev' });
   /** The lead and server data with the editor's values, for the preview and for saving. */
   const edited = () => {
     const w = { ...(l.want || {}), models: ldModels(models.value) };
-    const m1 = Number(L.en(pMin.value)); const m2 = Number(L.en(pMax.value));
-    w.priceMin = pMin.value.trim() && Number.isFinite(m1) ? m1 * 1e6 : null; w.priceMax = pMax.value.trim() && Number.isFinite(m2) ? m2 * 1e6 : null;
+    const m1 = Number(moneyDigits(pMin.value)); const m2 = Number(moneyDigits(pMax.value));
+    w.priceMin = pMin.value.trim() && Number.isFinite(m1) ? m1 : null; w.priceMax = pMax.value.trim() && Number.isFinite(m2) ? m2 : null;
     return { lead: { ...l, name: name.value.trim(), want: w, services: svc }, data: { ...CPG.data, nationalId: L.en(nid.value.trim()), address: addr.value.trim() } };
   };
   const redraw = () => { const e = edited(); preview.innerHTML = cpBuild(e.lead, e.data); };

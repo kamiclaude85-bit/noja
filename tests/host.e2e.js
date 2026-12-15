@@ -13,6 +13,7 @@
  */
 'use strict';
 
+require('./csrf-fetch');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -799,11 +800,17 @@ async function main() {
       assert.equal((await api(`/api/cases/${cid}/money`)).ledgerOn, false);
       const bad = await fetch(`${BASE}api/cases/${cid}/ledger`, { method: 'POST', headers: { cookie }, body: JSON.stringify({ kind: 'service_deposit_in', amount: 1000 }) });
       assert.equal(bad.status, 400, 'no entries while the ledger is off');
-      const st1 = await api(`/api/cases/${cid}/ledger-start`, { method: 'POST', body: {} });
+      const pv = await api(`/api/cases/${cid}/ledger-start`, { method: 'POST', body: { preview: true } });
+      assert.equal(pv.ledgerOn, false, 'a preview turns nothing on');
+      assert.equal(pv.offer.length, 1);
+      assert.equal((await api(`/api/cases/${cid}/money`)).ledgerOn, false);
+      const none = await api(`/api/cases/${cid}/ledger-start`, { method: 'POST', body: {} });
+      assert.equal(none.offered, 0, 'nothing is imported without a click');
+      const st1 = await api(`/api/cases/${cid}/ledger-start`, { method: 'POST', body: { sources: [pv.offer[0].source] } });
       assert.equal(st1.ledgerOn, true);
       assert.equal(st1.offered, 1);
       assert.equal(st1.summary.held, 0, 'offered rows hold nothing until confirmed');
-      const st2 = await api(`/api/cases/${cid}/ledger-start`, { method: 'POST', body: {} });
+      const st2 = await api(`/api/cases/${cid}/ledger-start`, { method: 'POST', body: { sources: [pv.offer[0].source] } });
       assert.equal(st2.offered, 0, 'the second start adds nothing');
       const conf2 = await api(`/api/cases/${cid}/ledger/${st2.entries[0].id}`, { method: 'POST', body: { action: 'confirm' } });
       assert.equal(conf2.summary.held, 10000000);
@@ -811,6 +818,23 @@ async function main() {
       const trk = await api(`/api/cases/${cid}/ad`, { method: 'POST', body: { token: 'tok12345', step: 'visited' } });
       assert.equal(trk.ad.stageIdx, 1);
       assert.equal((await api(`/api/cases/${cid}`)).case.stage, 'visit');
+      // ---- a test case: full ledger, but in no report, list or total ----
+      const repBefore = JSON.stringify((await api('/api/finance/report?month=1405/09')).report || (await api('/api/finance/report?month=1405/09')));
+      const leadsBefore = (await api('/api/leads')).leads.length;
+      const tc = (await api('/api/cases/test', { method: 'POST', body: { name: 'آزمایش' } })).case;
+      assert.equal(tc.isTest, true);
+      assert.equal((await api('/api/leads')).leads.length, leadsBefore, 'the hidden test lead is in no lead list');
+      await api(`/api/cases/${tc.id}/ledger-start`, { method: 'POST', body: {} });
+      const dep = await api(`/api/cases/${tc.id}/ledger`, { method: 'POST', body: { kind: 'service_deposit_in', amount: 5000000, date: '1405/09/16' } });
+      const rowId = dep.entries[0].id;
+      await api(`/api/cases/${tc.id}/ledger/${rowId}`, { method: 'POST', body: { action: 'confirm' } });
+      const kept = await fetch(`${BASE}api/cases/${tc.id}/service-kept`, { method: 'POST', headers: { cookie }, body: JSON.stringify({ reason: 'سایر', note: 'آزمایش' }) });
+      assert.equal(kept.status, 200, 'the test case uses the ledger like any case');
+      assert.equal(JSON.stringify((await api('/api/finance/report?month=1405/09')).report || (await api('/api/finance/report?month=1405/09'))), repBefore, 'a test case changes no report');
+      const tog = await fetch(`${BASE}api/cases/${tc.id}/test`, { method: 'POST', headers: { cookie }, body: JSON.stringify({ isTest: false }) });
+      assert.equal(tog.status, 400, 'the flag is frozen once a confirmed row exists');
+      assert.equal((await api('/api/cases')).cases.find((c) => c.id === tc.id).isTest, true);
+      assert.equal((await api(`/api/cases/${tc.id}/delete`, { method: 'POST', body: { reason: 'سایر', note: 'پایان آزمایش' } })).case.deletedAt > 0, true, 'a test case is only soft-deleted');
     }
 
     // ---- sign out ----

@@ -23,6 +23,8 @@ async function csLoad() {
 async function renderCases(view, params) {
   if (!App.host) return renderLeadsDoor(view, { hash: '#/cases', title: 'پرونده‌های فعال روی پنل آنلاین است' });
   CS.view = view;
+  if (params && params.get('ws')) return renderCaseWorkspace(view, params.get('ws'));
+  if (params && params.get('id') && /^C[a-f0-9]{14}$/.test(params.get('id'))) { location.replace(`#/cases/${params.get('id')}`); return undefined; }
   if (!CS.loaded) view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'list' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' }))));
   await csLoad();
   csDraw();
@@ -45,9 +47,9 @@ function csDraw() {
   const every = CS.data.cases;
   const all = every.filter((c) => c.stage !== 'settled');
   const doneAll = every.filter((c) => c.stage === 'settled');
-  const n = (...st) => all.filter((c) => st.includes(c.stage)).length;
+  const n = (...st) => all.filter((c) => !c.isTest && st.includes(c.stage)).length; // test cases are not in the counts
   const kpi = (t, v, sub) => h('div', { class: 'kpi' }, h('span', { class: 'kpi-top' }, t), h('span', { class: 'kpi-v num' }, v), sub ? h('span', { class: 'kpi-s' }, sub) : null);
-  const received = all.reduce((s, c) => s + ((c.money && c.money.received) || 0), 0);
+  const received = all.filter((c) => !c.isTest).reduce((s, c) => s + ((c.money && c.money.received) || 0), 0);
   const tab = (k, label, cnt) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(CS.tab === k), onclick: async () => { CS.tab = k; await csLoad(); csDraw(); } }, label, cnt != null ? h('small', { class: 'num' }, fa(cnt)) : null);
   const chip = (k, label, cnt) => h('button', { type: 'button', class: 'chip-btn', 'aria-pressed': String(CS.stage === k), onclick: () => { CS.stage = k; csDraw(); } }, label, h('small', { class: 'num' }, ` ${fa(cnt)}`));
   const qn = P.normalizeText(L.en(CS.q.trim()));
@@ -61,6 +63,7 @@ function csDraw() {
       kpi('بازدید و کارشناسی', fa(n('visit', 'inspect'))),
       kpi('مبایعه تا انتقال', fa(n('sale', 'transfer'))),
       kpi('مجموع دریافتی', csMoney(received), 'پیش‌پرداخت و کارمزد منهای بازپرداخت')),
+    App.perms && App.perms.includes('*') ? h('div', { class: 'cs-actions' }, h('button', { class: 'btn sm ghost', type: 'button', onclick: csTestCreate }, 'پروندهٔ آزمایشی')) : null,
     csUndoBar(),
     csPendingBox(),
     h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, tab('live', 'فعال', all.length), tab('done', 'پرونده مشتریان', doneAll.length), tab('deleted', 'حذف‌شده‌ها', CS.tab === 'deleted' ? CS.deleted.length : null)),
@@ -133,9 +136,16 @@ async function csHandoff(list) {
     csDraw();
   } catch (e) { toast(e.message, 'err'); }
 }
+async function csTestCreate() {
+  try {
+    const r = await api('/api/cases/test', { method: 'POST', body: {} });
+    toast('پروندهٔ آزمایشی ساخته شد؛ در هیچ گزارش مالی نمی‌آید.');
+    location.hash = `#/cases/${r.case.id}`;
+  } catch (e) { toast(e.message, 'err'); }
+}
 function csRow(c) {
-  return h('button', { type: 'button', class: 'cs-card', onclick: () => csDrawer(c.id) },
-    csCell('نام', h('b', null, csName(c))),
+  return h('button', { type: 'button', class: 'cs-card', onclick: () => { location.hash = `#/cases/${c.id}`; } },
+    csCell('نام', h('b', null, csName(c)), c.isTest ? h('span', { class: 'ld-pill warn', title: 'در هیچ گزارش مالی نمی‌آید' }, 'آزمایشی') : null),
     csCell('تماس', h('span', { class: 'num', dir: 'ltr' }, c.phone || '—')),
     csCell('منبع', c.source || '—'),
     csCell('مرحله', ldChip(CS.data.stages[c.stage] || c.stage, c.stage === 'settled' ? 'done' : '')),
@@ -202,7 +212,7 @@ function csDrawer(id) {
   const pick = (k) => { infoNode.hidden = k !== 'info'; optsNode.hidden = k !== 'opts'; for (const b of tabsNode.children) b.setAttribute('aria-selected', String(b.dataset.k === k)); };
   const tabsNode = h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, [['info', 'اطلاعات'], ['opts', 'جستجو و گزینه‌ها']].map(([k, t]) => h('button', { type: 'button', role: 'tab', 'data-k': k, 'aria-selected': String(k === 'info'), onclick: () => pick(k) }, t)));
   const panel = h('aside', { class: 'drawer ld-drawer cs-drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': csName(cur) },
-    h('div', { class: 'drawer-head' }, h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': 'بستن', onclick: closeOverlay }, icon('x')), h('span', { class: 'grow' }, 'پروندهٔ فعال'), saved),
+    h('div', { class: 'drawer-head' }, h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': 'بستن', onclick: closeOverlay }, icon('x')), h('span', { class: 'grow' }, 'پروندهٔ فعال')),
     h('div', { class: 'drawer-body' }, tabsNode, infoNode,
       gone ? h('div', { class: 'notice' }, icon('alert', 'sm'), h('div', null, `حذف شد: ${cur.deleteReason || ''}${cur.deleteNote ? ` — ${cur.deleteNote}` : ''} (${cur.deletedBy || ''}، ${L.jd(cur.deletedAt)})`)) : null,
       h('div', { class: 'ld-eg' }, field('نام', name), field('منبع', source), field('مرحله', stage),
@@ -215,18 +225,20 @@ function csDrawer(id) {
       ro ? null : h('div', { class: 'cs-addnote' }, note, h('button', { class: 'btn sm', type: 'button', onclick: async () => { const t = note.value.trim(); if (!t) return; if (await save({ notes: [{ text: t }] })) { note.value = ''; drawNotes(); } } }, 'افزودن')),
       notes,
       h('div', { class: 'cs-actions' },
-        h('a', { class: 'btn ghost sm', href: `#/leads?id=${encodeURIComponent(cur.leadId)}` }, cur.lead && cur.lead.inCase ? 'مالی و مبایعه (روی لید)' : 'لید این پرونده'),
-        !gone && csUndoLeft(cur) && can('cases.edit') ? h('button', { class: 'btn ghost sm', type: 'button', onclick: async () => { await csUndo(cur); closeOverlay(); } }, `برگرداندن به لید (${fa(csUndoLeft(cur))} ساعت مانده)`) : null,
-        h('span', { style: 'flex:1' }),
+        h('details', { class: 'cs-more' }, h('summary', { class: 'btn ghost sm' }, 'بیشتر'), h('div', { class: 'cs-more-pop' },
+          h('a', { class: 'btn ghost sm', href: `#/leads?id=${encodeURIComponent(cur.leadId)}` }, cur.lead && cur.lead.inCase ? 'مالی و مبایعه (روی لید)' : 'لید این پرونده'),
+          !gone && csUndoLeft(cur) && can('cases.edit') ? h('button', { class: 'btn ghost sm', type: 'button', onclick: async () => { await csUndo(cur); closeOverlay(); } }, `برگرداندن به لید (${fa(csUndoLeft(cur))} ساعت مانده)`) : null)),
+    saved,
         !gone && can('cases.delete') ? h('button', { class: 'btn danger-ghost sm', type: 'button', onclick: () => csDeleteDialog(cur) }, icon('trash', 'sm'), 'حذف') : null)));
   const bodyEl = panel.querySelector('.drawer-body');
   infoNode.append(...Array.from(bodyEl.children).slice(2));
+  dsSectionize(infoNode, 'مشخصات پرونده');
   bodyEl.append(optsNode);
   openOverlay([h('div', { class: 'scrim', onclick: closeOverlay }), panel], null, { kind: 'case', id });
 }
 
 /** Soft delete: a reason from the list (and a few words for «سایر»); the case goes to «حذف‌شده‌ها». */
-function csDeleteDialog(c) {
+function csDeleteDialog(c, onDone) {
   let reason = '';
   const note = h('input', { maxlength: 300, placeholder: 'توضیح کوتاه (برای «سایر» لازم است)' });
   const chips = h('div', { class: 'chips' }, CS.data.reasons.map((r) => h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': 'false',
@@ -235,6 +247,6 @@ function csDeleteDialog(c) {
     h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
     h('button', { class: 'btn danger', type: 'button', onclick: async () => {
       if (!reason) { toast('دلیل حذف را انتخاب کنید', 'err'); return; }
-      try { await api(`/api/cases/${c.id}/delete`, { method: 'POST', body: { reason, note: note.value } }); close(); closeOverlay(); toast('پرونده حذف شد (در «حذف‌شده‌ها» می‌ماند)'); await csLoad(); csDraw(); } catch (e) { toast(e.message, 'err'); }
+      try { await api(`/api/cases/${c.id}/delete`, { method: 'POST', body: { reason, note: note.value } }); close(); closeOverlay(); toast('پرونده حذف شد (در «حذف‌شده‌ها» می‌ماند)'); await csLoad(); csDraw(); if (onDone) onDone(); } catch (e) { toast(e.message, 'err'); }
     } }, 'حذف')]);
 }

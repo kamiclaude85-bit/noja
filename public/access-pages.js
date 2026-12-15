@@ -15,7 +15,7 @@ const whenShort = (t) => new Date(t).toLocaleString('fa-IR', { dateStyle: 'short
 
 /** A temporary password: shown once, with a copy button. */
 function showTempPassword(user, temp) {
-  const box = h('div', { class: 'temp-pass', dir: 'ltr', style: 'font:600 22px monospace;padding:12px;background:var(--surface-2);border-radius:10px;text-align:center;user-select:all' }, temp);
+  const box = h('div', { class: 'temp-pass', dir: 'ltr' }, temp);
   openDialog('رمز موقت', h('div', null,
     h('p', null, `رمز موقت «${user.name || user.username}»:`), box,
     h('p', { class: 'muted' }, 'این رمز فقط همین یک بار دیده می‌شود. کاربر باید با اولین ورود آن را عوض کند.')),
@@ -145,8 +145,8 @@ async function renderUsers(view) {
     const groups = new Map();
     for (const p of data.catalog) { if (!groups.has(p.group)) groups.set(p.group, []); groups.get(p.group).push(p); }
     const boxes = new Map();
-    const sections = Array.from(groups, ([g, list]) => h('fieldset', { style: 'border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin:0' }, h('legend', null, g),
-      list.map((p) => { const cb = h('input', { type: 'checkbox', checked: owner || have.has(p.key), disabled: owner }); boxes.set(p.key, cb); return h('label', { class: 'check', style: 'display:flex;gap:8px;margin:4px 0' }, cb, p.title); })));
+    const sections = Array.from(groups, ([g, list]) => h('fieldset', { class: 'fs role-group' }, h('legend', null, g), h('div', { class: 'chips' },
+      list.map((p) => { const cb = h('input', { type: 'checkbox', checked: owner || have.has(p.key), disabled: owner }); boxes.set(p.key, cb); return h('label', { class: 'check' }, cb, p.title); }))));
     openDialog(r ? (owner ? 'نقش مالک' : 'ویرایش نقش') : 'نقش تازه', h('div', { style: 'display:flex;flex-direction:column;gap:10px;max-height:60vh;overflow:auto' },
       owner ? h('p', { class: 'muted' }, 'مالک همیشه همه‌چیز دارد و عوض نمی‌شود.') : null,
       h('label', { class: 'field' }, h('span', null, 'نام'), name), ...sections),

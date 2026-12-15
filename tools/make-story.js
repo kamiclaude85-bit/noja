@@ -107,10 +107,16 @@ async function load(now = Date.now()) {
     local = { posts: postsOf(Object.values(j.ads || {})), newItems: bamaItems(j), source: 'local' };
   } catch (_) { /* none yet */ }
   let best = { ...local, dataAt: SP.dataAt(local.posts) };
-  if (SP.isStale(best.dataAt, now)) {
+  // this PC may hold only a small part of the ads (the bot works elsewhere, or its searches were cleared): the
+  // online panel has the whole memory, so it is asked too when this PC has fewer than 4000 ads
+  if (SP.isStale(best.dataAt, now) || local.posts.length < 4000) {
     try {
       const on = await loadOnline();
-      if (on) { const at = SP.dataAt(on.posts); if (at > (best.dataAt || 0)) best = { ...on, dataAt: at, newItems: on.newItems.length ? on.newItems : best.newItems }; }
+      if (on) {
+        const at = SP.dataAt(on.posts);
+        const older = SP.isStale(at, now) && !SP.isStale(best.dataAt, now); // the online set is old: keep this PC's fresh one
+        if (!older && (at > (best.dataAt || 0) || on.posts.length > local.posts.length)) best = { ...on, dataAt: Math.max(at, best.dataAt || 0), newItems: on.newItems.length ? on.newItems : best.newItems };
+      }
     } catch (e) { console.log(`online data: ${e.message}`); }
   }
   return { ...best, stale: SP.isStale(best.dataAt, now) };

@@ -1,0 +1,48 @@
+/* Radyab design system: tokens (white page, black ink, orange emphasis). Old names are kept as aliases. */
+:root {
+  --white: #ffffff; --ink: #16181d; --orange: #ff5800;
+  --bg: #ffffff; --surface: #ffffff; --surface-2: #f7f7f8; --surface-3: #efeff1;
+  --line: #e6e7ea; --line-strong: #cfd1d6;
+  --text: #16181d; --text-2: #4b505a; --text-3: #646a75;
+  --primary: #16181d; --primary-hover: #2e323b; --primary-soft: #f1f1f3; --on-primary: #ffffff;
+  --accent: #ff5800; --accent-soft: #fff1e9; --accent-ink: #b03a00; --on-accent: #16181d;
+  --brand-accent: var(--accent); --brand-accent-soft: var(--accent-soft); --brand-accent-ink: var(--accent-ink);
+  --side-bg: #f7f7f8; --side-text: #3a3f49; --side-dim: #646a75; --side-hover: #ececee; --side-line: var(--line); --side-strong: #16181d;
+  --logo-plate: #ffffff;
+  --ok-bg: #e6f4ec; --ok-tx: #0f6b45; --ok-bar: #13865a;
+  --due-bg: #e9eefb; --due-tx: #33418f; --due-bar: #4a5ac4;
+  --inf-bg: #e8f0f7; --inf-tx: #1c5580; --inf-bar: #3d82bd;
+  --wa-bg: #fdf2e3; --wa-tx: #8a5209; --wa-bar: #d98324;
+  --nu-bg: #eef0f3; --nu-tx: #4b505a; --nu-bar: #aab3bf;
+  --er-bg: #fdecec; --er-tx: #a3252f; --er-bar: #d9434c;
+  --pu-bg: #f1e9f8; --pu-tx: #5b2d82; --pu-bar: #8a5bb8;
+  --good: var(--ok-tx); --good-soft: var(--ok-bg);
+  --warn: var(--wa-tx); --warn-soft: var(--wa-bg);
+  --bad: var(--er-tx); --bad-soft: var(--er-bg);
+  --dealer: var(--pu-tx); --dealer-soft: var(--pu-bg);
+  --star: #f59e0b;
+  --scrim: rgba(22, 24, 29, .45);
+  --r-xs: 4px; --r-sm: 8px; --r-md: 10px; --r-lg: 14px; --r-xl: 18px; --r-pill: 999px;
+  --fs-xs: 11px; --fs-sm: 12px; --fs-md: 13px; --fs-base: 15px; --fs-lg: 18px; --fs-xl: 22px;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px;
+  --shadow-sm: 0 1px 2px rgba(22, 24, 29, .05);
+  --shadow-md: 0 6px 16px rgba(22, 24, 29, .08);
+  --shadow-lg: 0 24px 48px -12px rgba(22, 24, 29, .22);
+  --dur: 160ms; --ease: cubic-bezier(.2, 0, .2, 1);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1115; --surface: #171a20; --surface-2: #1e2229; --surface-3: #272c35;
+    --line: #2a2f39; --line-strong: #3a404c;
+    --text: #f4f5f7; --text-2: #cfd2d8; --text-3: #9aa0ab;
+    --primary: #ffffff; --primary-hover: #e6e7ea; --primary-soft: #232832; --on-primary: #16181d;
+    --accent: #ff6a1f; --accent-soft: #3a2111; --accent-ink: #ffa268;
+    --side-bg: #12151a; --side-text: #cfd2d8; --side-dim: #9aa0ab; --side-hover: #1e2229; --side-strong: #ffffff;
+    --logo-plate: #e6e8ec;
+    --ok-bg: #12301f; --ok-tx: #6fd4a3; --due-bg: #1d2447; --due-tx: #a6b3f0; --inf-bg: #14283a; --inf-tx: #8cc4ee;
+    --wa-bg: #3a2a10; --wa-tx: #f0c27a; --nu-bg: #242830; --nu-tx: #b6bbc4; --er-bg: #3b1618; --er-tx: #f3a1a7;
+    --pu-bg: #2a1c38; --pu-tx: #d3b0f0;
+    --scrim: rgba(0, 0, 0, .6);
+    --shadow-sm: none; --shadow-md: 0 6px 16px rgba(0, 0, 0, .35); --shadow-lg: 0 24px 48px rgba(0, 0, 0, .5);
+  }
+}

@@ -127,6 +127,7 @@ function updateShell() {
   const acc = $('#account');
   if (App.host) {
     // Online panel: is the bot on the PC connected right now?
+    acc.hidden = true; // on the online panel the bot status lives in the top bar only
     acc.classList.toggle('on', !!App.bot.online);
     acc.classList.add('host');
     $('.label', acc).textContent = App.offline ? 'اینترنت قطع است'
@@ -137,14 +138,20 @@ function updateShell() {
     $('#pwBtn').hidden = !App.me;
     const chip = $('#botChip');
     chip.hidden = false;
-    chip.classList.toggle('on', !!App.bot.online && !App.offline);
-    $('.label', chip).textContent = App.offline ? 'بدون اینترنت' : App.bot.online ? (App.state.busy ? 'در حال جستجو' : 'ربات روشن') : 'ربات خاموش';
-    chip.title = $('.label', acc).textContent;
+    const st = botState();
+    chip.classList.toggle('on', st.k === 'on');
+    chip.classList.toggle('warn', st.k === 'warn');
+    $('.label', chip).textContent = st.short;
+    chip.title = st.text;
+    chip.setAttribute('aria-label', 'وضعیت ربات: ' + st.text);
+    if (!botPop.hidden) drawBotPop();
     return;
   }
+  acc.hidden = true; // the laptop panel too: the status lives in the top bar only
+  { const chip = $('#botChip'); const st = botState(); chip.hidden = false; chip.classList.toggle('on', st.k === 'on'); chip.classList.toggle('warn', st.k === 'warn'); $('.label', chip).textContent = st.short; chip.title = st.text; chip.setAttribute('aria-label', 'وضعیت ربات: ' + st.text); if (!botPop.hidden) drawBotPop(); }
   acc.classList.toggle('on', !!App.state.loggedIn);
   $('.label', acc).textContent = App.offline ? 'ربات در دسترس نیست' : App.state.loggedIn ? 'به سایت آگهی‌ها وصل هستید' : 'ورود به سایت (اختیاری)';
-  $('#todayCount').textContent = App.offline ? '' : `امروز ${fa(App.state.today || 0)} آگهی باز شد`;
+  $('#todayCount').textContent = ''; // the count lives in the status popover
 }
 
 // the online panel has no bot of its own: no story there
@@ -253,6 +260,88 @@ function showLogin() {
   api('/api/session/methods').then((m) => { if (m && m.sms) draw(true); }).catch(() => {});
 }
 
+// ---------- bot status: one button in the top bar + a popover (same data as before, no new requests) ----------
+const botBtn = $('#botChip');
+const botPop = $('#botPop');
+/** green = on, amber = needs a look (no internet, captcha / sign-in, update waiting), gray = off */
+function botState() {
+  if (!App.host) { // laptop panel: the bot is this computer; what matters is the connection to the ads site
+    if (App.offline) return { k: 'warn', short: 'در دسترس نیست', text: 'ربات در دسترس نیست' };
+    return App.state.loggedIn ? { k: 'on', short: App.state.busy ? 'در حال جستجو' : 'ربات روشن', text: 'به سایت آگهی‌ها وصل هستید' } : { k: 'warn', short: 'ورود به سایت', text: 'ورود به سایت (اختیاری)' };
+  }
+  const on = !!(App.bot && App.bot.online);
+  const needs = liveIds().map(liveRun).find((r) => r && (r.status === 'blocked' || r.status === 'waiting-login'));
+  if (App.offline) return { k: 'warn', short: 'بدون اینترنت', text: 'اینترنت قطع است' };
+  if (!on) return { k: 'off', short: 'ربات خاموش', text: 'ربات خاموش است' };
+  if (needs) return { k: 'warn', short: 'منتظر شما', text: needs.status === 'blocked' ? 'ربات منتظر شماست — سایت سؤال امنیتی (کپچا) پرسیده' : 'ربات منتظر شماست — ورود به سایت لازم است' };
+  return App.state.busy ? { k: 'on', short: 'در حال جستجو', text: 'ربات در حال جستجو' } : { k: 'on', short: 'ربات روشن', text: 'ربات روشن است' };
+}
+function drawBotPop() {
+  const st = botState();
+  const u = App.state.update || null;
+  const verFa = (v) => (!v || v === 'dev' ? 'نسخهٔ توسعه' : v.replace(/^\d+\.\d+\.\d+-/, '').replace(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})$/, '$1/$2/$3 ساعت $4:$5'));
+  const row = (k, v) => h('div', { class: 'bp-row' }, h('span', null, k), h('b', null, v));
+  if (!App.host) {
+    botPop.replaceChildren(...[h('h3', null, 'وضعیت ربات'), h('div', { class: 'bp-state ' + st.k }, h('span', { class: 'dot', 'aria-hidden': 'true' }), st.text),
+      App.offline ? null : row('امروز', `${fa(App.state.today || 0)} آگهی باز شد`),
+      !App.offline && !App.state.loggedIn ? h('button', { class: 'btn sm', type: 'button', onclick: () => { api('/api/login', { method: 'POST' }).catch(() => {}); closeBotPop(); } }, 'ورود به سایت') : null,
+      h('a', { class: 'link bp-link', href: '#/settings?tab=bot', onclick: () => closeBotPop() }, 'صفحهٔ ربات')].filter(Boolean));
+    return;
+  }
+  const run = liveIds().map(liveRun).find(Boolean);
+  const scan = run ? [run.message || '', run.activity ? ' — «' + run.activity + '»' : ''].join('') : '';
+  botPop.replaceChildren(...[
+    h('h3', null, 'وضعیت ربات'),
+    h('div', { class: 'bp-state ' + st.k }, h('span', { class: 'dot', 'aria-hidden': 'true' }), st.text),
+    row('آخرین ارتباط', App.bot && App.bot.lastSeenAt ? agoFa(App.bot.lastSeenAt) : 'هنوز وصل نشده'),
+    u ? row('نسخهٔ در حال اجرا', verFa(u.version)) : null,
+    u && u.waiting ? row('آپدیت در انتظار', 'بعد از تمام شدن جستجو نصب می‌شود') : null,
+    scan ? h('div', { class: 'bp-scan' }, scan) : null,
+    h('a', { class: 'link bp-link', href: '#/settings?tab=bot', onclick: () => closeBotPop() }, 'صفحهٔ ربات')].filter(Boolean));
+}
+// ---------- user chip: the account menu in the top bar (same popover pattern as the bell and the bot) ----------
+const userBtn = $('#userBtn');
+const userPop = $('#userPop');
+/** under its button on a desktop screen; the CSS makes it a bottom sheet on a phone */
+function placePop(pop, btn) {
+  if (innerWidth > 640) {
+    const r = btn.getBoundingClientRect();
+    pop.style.top = (r.bottom + 8) + 'px'; pop.style.right = 'auto';
+    pop.style.left = Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8)) + 'px';
+  } else { pop.style.top = pop.style.left = pop.style.right = ''; }
+}
+function closeUserPop() { userPop.hidden = true; userBtn.setAttribute('aria-expanded', 'false'); }
+function closeBotPop() { botPop.hidden = true; botBtn.setAttribute('aria-expanded', 'false'); }
+userBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const open = userPop.hidden;
+  if (open) {
+    closeBotPop(); bellPop.hidden = true; bellBtn.setAttribute('aria-expanded', 'false');
+    $('#umName').textContent = $('#whoName').textContent; $('#umRole').textContent = $('#whoami').textContent; $('#umAvatar').textContent = $('#whoAvatar').textContent;
+  }
+  userPop.hidden = !open;
+  userBtn.setAttribute('aria-expanded', String(open));
+  if (open) { placePop(userPop, userBtn); const first = $('.um-item:not([hidden])', userPop); if (first && e.detail === 0) first.focus(); }
+});
+userPop.addEventListener('click', (e) => { if (e.target.closest('.um-item')) closeUserPop(); });
+userPop.addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const items = Array.from(userPop.querySelectorAll('.um-item:not([hidden])')); const i = items.indexOf(document.activeElement);
+  e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+});
+document.addEventListener('click', (e) => { if (!userPop.hidden && !userPop.contains(e.target)) closeUserPop(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !userPop.hidden) { closeUserPop(); userBtn.focus(); } });
+botBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const open = botPop.hidden;
+  if (open) { drawBotPop(); closeUserPop(); bellPop.hidden = true; bellBtn.setAttribute('aria-expanded', 'false'); }
+  botPop.hidden = !open;
+  botBtn.setAttribute('aria-expanded', String(open));
+  if (open) placePop(botPop, botBtn);
+});
+document.addEventListener('click', (e) => { if (!botPop.hidden && !botPop.contains(e.target)) closeBotPop(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !botPop.hidden) { closeBotPop(); botBtn.focus(); } });
+
 const bellBtn = $('#bellBtn');
 const bellPop = $('#bellPop');
 function drawBellPop() {
@@ -264,11 +353,13 @@ function drawBellPop() {
     ...(al.length ? al.slice(0, 20).map((x) => h('a', { class: `alert-item k-${x.kind}`, href: `#/ads?open=${x.token}` },
       icon(ic[x.kind]), h('div', null, h('b', null, x.text), h('small', null, x.sub))))
       : (mine.length ? [] : [h('p', { class: 'muted', style: 'margin:8px 12px' }, 'یادآوری‌ای نیست.')])));
+  if (App.host) bellPop.append(h('a', { class: 'link bell-all', href: '#/settings?tab=alerts' }, 'اعلان‌های من'));
 }
 bellBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   const open = bellPop.hidden;
   if (open) {
+    closeBotPop(); closeUserPop();
     drawBellPop();
     // the user's own alerts come from the server: fetch the newest and draw again if it is still open
     if (App.host && typeof alertsRefresh === 'function') alertsRefresh().then(() => { if (!bellPop.hidden) drawBellPop(); });
@@ -279,11 +370,11 @@ bellBtn.addEventListener('click', (e) => {
 document.addEventListener('click', (e) => { if (!bellPop.hidden && !bellPop.contains(e.target)) { bellPop.hidden = true; bellBtn.setAttribute('aria-expanded', 'false'); } });
 
 // ---------- menu: collapsible groups (the folded ones are remembered on this device) ----------
-const NAV_FOLD = 'radyab.navFolded';
+const NAV_FOLD = 'radyab.navOpen'; // the groups the user opened (default: all closed; the group of the open page opens by itself)
 const navFolded = () => { try { return new Set(JSON.parse(localStorage.getItem(NAV_FOLD) || '[]')); } catch (_) { return new Set(); } };
 {
-  const folded = navFolded();
-  for (const g of $$('.nav-group')) { g.classList.toggle('closed', folded.has(g.dataset.group)); $('.nav-group-h', g).setAttribute('aria-expanded', String(!folded.has(g.dataset.group))); }
+  const opened = navFolded();
+  for (const g of $$('.nav-group')) { g.classList.toggle('closed', !opened.has(g.dataset.group)); $('.nav-group-h', g).setAttribute('aria-expanded', String(opened.has(g.dataset.group))); }
 }
 for (const hd of $$('.nav-group-h')) {
   hd.addEventListener('click', () => {
@@ -291,7 +382,7 @@ for (const hd of $$('.nav-group-h')) {
     const closed = g.classList.toggle('closed');
     hd.setAttribute('aria-expanded', String(!closed));
     const folded = navFolded();
-    if (closed) folded.add(g.dataset.group); else folded.delete(g.dataset.group);
+    if (closed) folded.delete(g.dataset.group); else folded.add(g.dataset.group);
     try { localStorage.setItem(NAV_FOLD, JSON.stringify([...folded])); } catch (_) { /* private mode */ }
   });
 }
@@ -311,6 +402,8 @@ function parseRoute() {
   const params = new URLSearchParams(query || '');
   const m = path.match(/^\/run\/([A-Za-z0-9_-]+)/);
   if (m) return { name: 'run', id: m[1], params };
+  const mc = path.match(/^\/cases\/(C[a-f0-9]{14})$/); // the case page
+  if (mc) { params.set('ws', mc[1]); return { name: 'cases', params }; }
   const name = { '/': 'dash', '': 'dash', '/ads': 'ads', '/search': 'search', '/runs': 'runs', '/backup': 'backup', '/settings': 'settings', '/story': 'story', '/errors': 'errors', '/users': 'users', '/visits': 'visits', '/contracts': 'contracts', '/contacts': 'contacts', '/sms-log': 'smsLog', '/my-account': 'myAccount', '/receivables': 'receivables', '/ledger': 'ledger', '/experts-acc': 'expertsAcc', '/finance-report': 'financeReport', '/activity': 'activity', '/market': 'market', '/deals': 'deals', '/prices': 'prices', '/budget': 'search', '/leads': 'leads', '/cases': 'cases' }[path] || 'dash';
   return { name, params };
 }
@@ -333,6 +426,7 @@ function render() {
   refreshModelStrip = null;
   toggleSide(false);
   bellPop.hidden = true;
+  closeBotPop(); closeUserPop();
   markNav(route);
   const view = $('#view');
   if (PAGE.name && PAGE.name !== route.name) freshFilters(); // another page: its filters start empty

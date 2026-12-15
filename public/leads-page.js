@@ -454,14 +454,14 @@ function ldInspectBlock(l) {
 const ldJDate = (t) => { const j = L.jalali(t); return faDigits(`${j.y}/${String(j.m).padStart(2, '0')}/${String(j.d).padStart(2, '0')}`); };
 
 function ldPayDialog(l, def) {
-  const amount = moneyInput({ value: def || '', placeholder: 'تومان' });
+  const amount = moneyField({ value: def || '', placeholder: 'مثلاً ۲۵' });
   const kind = h('select', null, Object.entries(PAY_KIND).map(([k, t]) => h('option', { value: k }, t)));
   const method = h('select', null, Object.entries(PAY_METHOD).map(([k, t]) => h('option', { value: k }, t)));
   const gw = h('input', { placeholder: 'نام درگاه (اختیاری)' });
   const ref = h('input', { dir: 'ltr', placeholder: 'شمارهٔ پیگیری / چهار رقم آخر کارت' });
   const date = h('input', { placeholder: 'تاریخ، مثلاً ۱۴۰۵/۰۹/۱۶', value: ldJDate(Date.now()) });
   const f = (t, el) => h('label', { class: 'field' }, h('span', null, t), el);
-  openDialog('ثبت پرداخت', h('div', { style: 'display:flex;flex-direction:column;gap:10px' }, f('نوع', kind), f('مبلغ (تومان)', amount), f('روش', method), f('درگاه', gw), f('شمارهٔ پیگیری', ref), f('تاریخ', date),
+  openDialog('ثبت پرداخت', h('div', { style: 'display:flex;flex-direction:column;gap:10px' }, f('نوع', kind), f('مبلغ', amount), f('روش', method), f('درگاه', gw), f('شمارهٔ پیگیری', ref), f('تاریخ', date),
     h('p', { class: 'muted' }, 'تا مدیر تأیید نکند، کار شروع نمی‌شود.')), (close) => [
     h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
     h('button', { class: 'btn primary', type: 'button', onclick: async () => { if (await ldPayPost(l, '/pay', { kind: kind.value, amount: moneyDigits(amount.value), method: method.value, gateway: gw.value, ref: ref.value, date: date.value }, 'ثبت شد؛ منتظر تأیید')) close(); } }, 'ثبت')]);
@@ -479,7 +479,7 @@ function ldContractDialog(l) {
 
 function ldDoneDialog(l, items) {
   const code = h('select', null, items.map((it) => h('option', { value: it.code }, `${it.code} · ${it.title}`)));
-  const cost = moneyInput({ placeholder: 'هزینهٔ انجام‌شده (تومان)؛ خالی = نرخ ثابت نرخ‌نامه' });
+  const cost = moneyField({ placeholder: 'هزینهٔ انجام‌شده؛ خالی = نرخ ثابت نرخ‌نامه' });
   openDialog('خدمت انجام‌شده', h('div', { style: 'display:flex;flex-direction:column;gap:10px' }, h('label', { class: 'field' }, h('span', null, 'خدمت'), code), h('label', { class: 'field' }, h('span', null, 'هزینه'), cost)), (close) => [
     h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
     h('button', { class: 'btn primary', type: 'button', onclick: async () => {
@@ -564,9 +564,9 @@ function ldEditForm(l) {
     h('h3', { class: 'd-h' }, 'ماشینی که می‌خواهد'),
     h('div', { class: 'ld-eg' },
       f('مدل‌ها (با ویرگول)', inp('w.models', (w.models || []).map((m) => m.label).join('، ')), 'wide'),
-      f('بودجه از (میلیون)', moneyInput({ 'data-k': 'w.priceMin', value: mil(w.priceMin) })), f('بودجه تا (میلیون)', moneyInput({ 'data-k': 'w.priceMax', value: mil(w.priceMax) })),
+      f('بودجه از', moneyField({ 'data-k': 'w.priceMin', value: w.priceMin || '' })), f('بودجه تا', moneyField({ 'data-k': 'w.priceMax', value: w.priceMax || '' })),
       f('سال از', inp('w.yearMin', w.yearMin, { inputmode: 'numeric' })), f('سال تا', inp('w.yearMax', w.yearMax, { inputmode: 'numeric' })),
-      f('کارکرد تا (هزار کیلومتر)', moneyInput({ 'data-k': 'w.kmMax', value: w.kmMax ? Math.round(w.kmMax / 1000) : '' })),
+      f('کارکرد تا', unitField({ 'data-k': 'w.kmMax', suffix: 'هزار کیلومتر', value: w.kmMax ? Math.round(w.kmMax / 1000) : '' })),
       f('گیربکس', sel('w.gearbox', w.gearbox, [['', 'فرقی ندارد'], ['دنده‌ای', 'دنده‌ای'], ['اتوماتیک', 'اتوماتیک']])),
       f('رنگ', inp('w.colors', (w.colors || []).join('، '))), f('بدنه', inp('w.body', (w.body || []).join('، '), { placeholder: 'سدان، شاسی‌بلند…' })),
       f('ساخت', sel('w.origin', (w.origin || [])[0] || '', [['', 'فرقی ندارد'], ['iranian', 'ایرانی'], ['assembled', 'مونتاژ'], ['imported', 'وارداتی']])),
@@ -576,8 +576,8 @@ function ldEditForm(l) {
     h('div', { class: 'chips' }, chk('w.noChinese', w.noChinese, 'بدون چینی'), chk('w.installment', w.installment, 'قسطی')),
     l.type === 'seller' || l.type === 'trade' ? [h('h3', { class: 'd-h' }, 'ماشین خودش'),
       h('div', { class: 'ld-eg' }, f('مدل', inp('o.model', o.model)), f('سال', inp('o.year', o.year, { inputmode: 'numeric' })),
-        f('کارکرد (هزار)', moneyInput({ 'data-k': 'o.km', value: o.km ? Math.round(o.km / 1000) : '' })), f('وضعیت بدنه', inp('o.body', o.body)),
-        l.type === 'seller' ? f('قیمت درخواستی (تومان)', moneyInput({ 'data-k': 'o.price', value: o.price || '' })) : null,
+        f('کارکرد', unitField({ 'data-k': 'o.km', suffix: 'هزار کیلومتر', value: o.km ? Math.round(o.km / 1000) : '' })), f('وضعیت بدنه', inp('o.body', o.body)),
+        l.type === 'seller' ? f('قیمت درخواستی', moneyField({ 'data-k': 'o.price', value: o.price || '' })) : null,
         l.type === 'seller' ? f('وضعیت ماشین', sel('o.status', o.status || 'available', [['available', 'آمادهٔ فروش'], ['reserved', 'رزرو'], ['sold', 'فروخته شد'], ['withdrawn', 'پس گرفته شد']])) : null)] : null,
     f('متن درخواست اصلی', h('textarea', { 'data-k': 'request', rows: 3, value: l.request || '' }), 'wide'),
     h('div', { class: 'ld-edit-a' },
@@ -592,7 +592,7 @@ function ldEditForm(l) {
       } }, icon('trash', 'sm'), 'حذف'),
       h('span', { style: 'flex:1' }),
       h('button', { class: 'btn primary sm', type: 'button', onclick: () => ldSaveEdit(l, form) }, 'ذخیره')));
-  return form;
+  return dsSectionize(form, 'مشخصات تماس');
 }
 const ldList = (s) => String(s || '').split(/[،,]/).map((x) => x.trim()).filter(Boolean);
 const ldNum = (s) => { const n = P.parseNumber(s); return n == null ? null : n; };
@@ -609,7 +609,7 @@ async function ldSaveEdit(l, form) {
   set.urgent = !!v('urgent');
   set.smsOnly = !!v('smsOnly');
   if (!set.urgent) set.urgentWhy = '';
-  const mil = (k) => { const n = ldNum(moneyDigits(v(k))); return n == null ? null : n * 1e6; };
+  const mil = (k) => { const n = ldNum(moneyDigits(v(k))); return n == null ? null : n; }; // the field holds full toman, exact
   const want = {
     ...(l.want || {}),
     models: ldModels(v('w.models')), exclude: ldModels(v('w.exclude')),

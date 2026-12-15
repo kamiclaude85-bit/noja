@@ -13,6 +13,7 @@
  */
 'use strict';
 
+require('./csrf-fetch');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -52,7 +53,7 @@ async function main() {
     assert.ok(rc.routes >= 40);
     // exactly these are open without a session; a new one must be added here on purpose
     assert.deepEqual(rc.open.map((x) => x.replace(/ .*? /, ' ')).sort(), [
-      'bot #^/bot/ads$#', 'bot #^/bot/release$#', 'bot #^/bot/release/zip$#', 'bot #^/bot/story$#', 'bot #^/bot/sync$#', 'bot #^/leads/match-feed$#', 'bot #^/leads/matches$#',
+      'bot #^/bot/ads$#', 'bot #^/bot/release$#', 'bot #^/bot/release/zip$#', 'bot #^/bot/story$#', 'bot #^/bot/sync$#', 'bot #^/cases/match-feed$#', 'bot #^/cases/matches$#', 'bot #^/leads/match-feed$#', 'bot #^/leads/matches$#',
       'public #^/lead-intake$#', 'public #^/session$#', 'public #^/session/methods$#', 'public #^/session/sms(/verify)?$#', 'public #^/vardast-webhook$#'].sort());
 
     // ---------- setup, the owner ----------
@@ -78,6 +79,16 @@ async function main() {
     assert.equal(me.json.user.role, 'owner');
     assert.deepEqual(me.json.perms, ['*']);
     assert.equal(me.json.user.id, 'owner');
+    // ---- CSRF: a change without the session's token is refused; with it, it passes; GET and bot routes are exempt ----
+    assert.ok(/^[a-f0-9]{32}$/.test(me.json.csrf), 'the token comes with /api/me');
+    const noTok = await call(O, 'POST', '/api/me/password', { old: 'x', new: 'y' }, { headers: { 'x-csrf-token': '' } });
+    assert.equal(noTok.status, 403); assert.equal(noTok.json.csrf, true);
+    const badTok = await call(O, 'POST', '/api/me/password', { old: 'x', new: 'y' }, { headers: { 'x-csrf-token': 'f'.repeat(32) } });
+    assert.equal(badTok.status, 403); assert.equal(badTok.json.csrf, true);
+    const goodTok = await call(O, 'POST', '/api/me/password', { old: 'wrong-old-pass', new: 'a-new-long-pass-1' }, { headers: { 'x-csrf-token': me.json.csrf } });
+    assert.notEqual(goodTok.status, 403, 'with the token the request reaches its own check');
+    assert.equal((await call(O, 'GET', '/api/me')).status, 200, 'GET needs no token');
+    assert.equal((await call('', 'GET', '/api/leads/match-feed', undefined, { headers: { 'x-radyab-key': botKey } })).status, 200, 'bot routes use their own key');
     const roles = (await call(O, 'GET', '/api/roles')).json.roles;
     say('\n(2) the roles made: ' + roles.map((r) => `${r.name} (${r.perms.includes('*') ? 'همه' : r.perms.length})`).join('، '));
     assert.deepEqual(roles.map((r) => r.id).sort(), ['manager', 'market', 'operator', 'owner', 'partner', 'sales', 'viewer']);

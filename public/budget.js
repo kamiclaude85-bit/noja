@@ -191,11 +191,11 @@ function renderBudget(view, params) {
   search.addEventListener('keydown', (e) => { if (e.key === 'Enter' && search.value.trim()) { e.preventDefault(); takeTyped(); } });
 
   // ---- 2. budget, model year, mileage ----
-  const fromIn = moneyInput({ placeholder: 'مثلاً ۱۰۰۰', value: s.from });
-  const toIn = moneyInput({ placeholder: 'مثلاً ۲۰۰۰', value: s.to });
+  const fromIn = moneyField({ store: 'million', placeholder: 'مثلاً ۱۰۰۰', value: s.from });
+  const toIn = moneyField({ store: 'million', placeholder: 'مثلاً ۲۰۰۰', value: s.to });
   const yMinIn = h('input', { inputmode: 'numeric', placeholder: 'مثلاً ۹۵', value: s.yearMin });
   const yMaxIn = h('input', { inputmode: 'numeric', placeholder: 'مثلاً ۱۴۰۲', value: s.yearMax });
-  const km = moneyInput({ placeholder: 'مثلاً ۱۵۰٬۰۰۰', value: s.kmMax });
+  const km = unitField({ suffix: 'کیلومتر', placeholder: 'مثلاً ۱۵۰٬۰۰۰', value: s.kmMax });
 
   // ---- 3. more filters (folded) ----
   const gear = h('select', null, [['', 'فرقی نمی‌کند'], ['automatic', 'اتوماتیک'], ['manual', 'دنده‌ای']].map(([v, t]) => h('option', { value: v, selected: s.gearbox === v }, t)));
@@ -213,7 +213,7 @@ function renderBudget(view, params) {
 
   // ---- 4. how the bot works (folded) ----
   const speed = h('select', null, [['slow', 'آهسته — طبیعی‌ترین رفتار'], ['normal', 'معمولی'], ['fast', 'سریع']].map(([v, t]) => h('option', { value: v, selected: (s.speed || 'slow') === v }, t)));
-  const maxAds = moneyInput({ value: s.maxAds });
+  const maxAds = unitField({ suffix: 'آگهی', value: s.maxAds });
   const link = h('input', { dir: 'ltr', placeholder: 'https://divar.ir/s/tehran/car/…', value: s.link });
   const recheck = h('input', { type: 'checkbox' });
   const bot = h('details', { class: 'adv', open: BUDGET_OPEN.bot ?? !!s.link, ontoggle: (e) => { BUDGET_OPEN.bot = e.target.open; } },

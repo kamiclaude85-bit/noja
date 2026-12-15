@@ -61,7 +61,7 @@ function users_route(string $path, string $method): void {
     $u = perm_user();
     if ($path === '/me' && $method === 'GET') {
         $role = role_load($u['role']);
-        json_out(200, ['user' => user_public($u), 'perms' => $u['perms'], 'role' => $role ? ['id' => $role['id'], 'name' => $role['name']] : null, 'mustChange' => $u['mustChange'], 'broker' => broker_public(), 'now' => now_ms()]);
+        json_out(200, ['user' => user_public($u), 'perms' => $u['perms'], 'role' => $role ? ['id' => $role['id'], 'name' => $role['name']] : null, 'mustChange' => $u['mustChange'], 'broker' => broker_public(), 'now' => now_ms(), 'csrf' => (string) ($_SESSION['radyab_csrf'] ?? '')]);
     }
     if ($path === '/me/broker' && $method === 'POST') {
         $b = body_json(400000);

@@ -16,7 +16,7 @@
       seen.add(key);
       sent++;
       const path = String(file || '').replace(/[?#].*$/, '').split('/').pop();
-      fetch('/api/log-error', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: text, path, line: Number(line) || 0 }), keepalive: true }).catch(() => {});
+      fetch('/api/log-error', { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': (typeof csrfToken === 'string' ? csrfToken : '') }, body: JSON.stringify({ message: text, path, line: Number(line) || 0 }), keepalive: true }).catch(() => {});
     } catch (_) { /* silent */ }
   };
   window.addEventListener('error', (e) => report(e.message, e.filename, e.lineno));
