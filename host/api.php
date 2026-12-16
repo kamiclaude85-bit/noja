@@ -10,6 +10,7 @@ require __DIR__ . '/lib/boot.php';
 require __DIR__ . '/lib/crm.php';
 require __DIR__ . '/lib/notify.php';
 require __DIR__ . '/lib/store.php';
+require __DIR__ . '/lib/archivecache.php';
 require __DIR__ . '/lib/leads.php';
 require __DIR__ . '/lib/leadpay.php';
 require __DIR__ . '/lib/cases.php';
@@ -192,6 +193,15 @@ try {
         $scope = in_array($_GET['scope'] ?? '', ['live', 'old'], true) ? $_GET['scope'] : 'all';
         // a delta (only what changed) is for a panel that already holds the ads; 'old' is always whole
         $delta = ($since > 0 && $scope !== 'old') ? $since : 0;
+        // the archive comes from the page cache (lib/archivecache.php); the searches list and the version stay live
+        $lim = min(1000, max(0, (int) ($_GET['limit'] ?? 0)));
+        if ($scope === 'old' && $lim > 0) {
+            $after = (string) ($_GET['after'] ?? '');
+            $page = archive_page($after, $lim);
+            json_out(200, ['version' => $ver, 'ads' => $page['ads'], 'searches' => $after === '' ? export_searches_meta() : [], 'scope' => 'old', 'delta' => false, 'next' => $page['next']] + [
+                'stages' => CRM_STAGES, 'activeStages' => CRM_ACTIVE_STAGES, 'rejectReasons' => CRM_REJECT_REASONS, 'callResults' => CRM_CALL_RESULTS,
+            ]);
+        }
         json_out(200, export_ads($scope, $delta, true, min(1000, max(0, (int) ($_GET['limit'] ?? 0))), (string) ($_GET['after'] ?? '')) + [
             'stages' => CRM_STAGES, 'activeStages' => CRM_ACTIVE_STAGES, 'rejectReasons' => CRM_REJECT_REASONS, 'callResults' => CRM_CALL_RESULTS,
         ]);

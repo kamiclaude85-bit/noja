@@ -412,12 +412,12 @@ App.archiveLoaded = false;
  * version, the searches and the lists; the ads of every page are put together. The laptop server ignores
  * `limit` and answers everything in the first page (no `next`), which ends the loop.
  */
-App.fetchAdPages = async (query, onPage) => {
+App.fetchAdPages = async (query, onPage, pageSize = 300) => {
   let first = null;
   const ads = [];
   let after = '';
   for (let n = 0; n < 1000; n++) {
-    const r = await api(`/api/ads?${query}&limit=300${after ? `&after=${encodeURIComponent(after)}` : ''}`);
+    const r = await api(`/api/ads?${query}&limit=${pageSize}${after ? `&after=${encodeURIComponent(after)}` : ''}`);
     if (!first) { first = r; if (r.unchanged) return r; }
     for (const a of r.ads) ads.push(a);
     if (onPage) onPage(n + 1, ads.length);
@@ -444,8 +444,9 @@ App.ensureArchive = () => {
   st.loading = true; st.pages = 0; st.ads = 0; st.error = '';
   archiveJob = (async () => {
     try {
-      const r = await App.fetchAdPages('scope=old', (pages, ads) => { st.pages = pages; st.ads = ads; App.emit('archive-progress'); });
-      for (const a of r.ads) if (a.post) { P.fixMileage(a.post); App.rawAds.set(a.token, a); }
+      const r = await App.fetchAdPages('scope=old', (pages, ads) => { st.pages = pages; st.ads = ads; App.emit('archive-progress'); }, 1000);
+      // a live entry (it may have been followed up since the archive page was cut) wins over the archived one
+      for (const a of r.ads) if (a.post && !App.rawAds.has(a.token)) { P.fixMileage(a.post); App.rawAds.set(a.token, a); }
       App.archiveLoaded = true;
       App.deriveAds(r);
       App.emit('archive'); // the pages that analyse the archive redraw once, with it

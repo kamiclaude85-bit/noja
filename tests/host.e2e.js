@@ -125,6 +125,13 @@ async function main() {
     }
     assert.equal(live.ads.length + oldAds.ads.length, 30, 'live and old together are every ad');
     assert.equal(new Set([...live.ads, ...oldAds.ads].map((x) => x.token)).size, 30, 'no ad is in both');
+    // the archive cache: paged answers (first computed, then from the cache) hold exactly the archived ads, with the searches list on the first page only
+    const pageAll = async (lim) => { const out = []; let after = ''; let first = null; for (let i = 0; i < 50; i++) { const r = await api(`/api/ads?scope=old&limit=${lim}${after ? `&after=${encodeURIComponent(after)}` : ''}`); if (!first) first = r; out.push(...r.ads); if (!r.next) break; after = r.next; } return { out, first }; };
+    const pg1 = await pageAll(7); const pg2 = await pageAll(7); const pg3 = await pageAll(1000);
+    const want = oldAds.ads.map((x) => x.token).sort();
+    for (const pg of [pg1, pg2, pg3]) assert.deepEqual(pg.out.map((x) => x.token).sort(), want, 'cached pages hold exactly the archived ads');
+    assert.equal(pg2.first.scope, 'old'); assert.ok(Array.isArray(pg2.first.searches), 'the first page carries the searches list');
+    assert.equal(pg2.first.version, live.version, 'the version stays live');
     const none = await api(`/api/ads?scope=live&since=${ads.version}`);
     assert.equal(none.unchanged, true, 'nothing changed: no ads');
     const delta = await api(`/api/ads?scope=live&since=${Math.max(0, ads.version - 1)}`);
