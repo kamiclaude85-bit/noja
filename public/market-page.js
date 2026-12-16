@@ -93,6 +93,7 @@ function indexAndDaysCards() {
 }
 
 function renderMarket(view, params) {
+  if (App.archiveGate(view, 'تحلیل بازار')) return;
   const days = Number(params.get('days')) === 7 ? 7 : 30;
   const records = App.marketRecords || [];
   const r = NojaMarket.marketReport(records, { days, newHistory: App.bamaPrices && App.bamaPrices.history });

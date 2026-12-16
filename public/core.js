@@ -412,7 +412,7 @@ App.archiveLoaded = false;
  * version, the searches and the lists; the ads of every page are put together. The laptop server ignores
  * `limit` and answers everything in the first page (no `next`), which ends the loop.
  */
-App.fetchAdPages = async (query) => {
+App.fetchAdPages = async (query, onPage) => {
   let first = null;
   const ads = [];
   let after = '';
@@ -420,6 +420,7 @@ App.fetchAdPages = async (query) => {
     const r = await api(`/api/ads?${query}&limit=300${after ? `&after=${encodeURIComponent(after)}` : ''}`);
     if (!first) { first = r; if (r.unchanged) return r; }
     for (const a of r.ads) ads.push(a);
+    if (onPage) onPage(n + 1, ads.length);
     if (!r.next) break;
     after = r.next;
   }
@@ -433,24 +434,57 @@ App.refreshAds = async (force) => {
   adsBusy = App.loadAds(force).finally(() => { adsBusy = null; });
   return adsBusy;
 };
-App.ensureArchive = async () => {
-  if (App.archiveLoaded || (typeof canAds === 'function' && !canAds())) return false;
-  try {
-    const r = await App.fetchAdPages('scope=old');
-    for (const a of r.ads) if (a.post) { P.fixMileage(a.post); App.rawAds.set(a.token, a); }
-    App.archiveLoaded = true;
-    App.deriveAds(r);
-    App.emit('archive'); // the pages that analyse the archive redraw once, with it
-    return true;
-  } catch (_) {
-    return false;
-  }
+// the archive load: one at a time (opening the page again joins it), with progress, and a failure the pages can show
+App.archiveState = { loading: false, pages: 0, ads: 0, error: '' };
+let archiveJob = null;
+App.ensureArchive = () => {
+  if (App.archiveLoaded || (typeof canAds === 'function' && !canAds())) return Promise.resolve(false);
+  if (archiveJob) return archiveJob;
+  const st = App.archiveState;
+  st.loading = true; st.pages = 0; st.ads = 0; st.error = '';
+  archiveJob = (async () => {
+    try {
+      const r = await App.fetchAdPages('scope=old', (pages, ads) => { st.pages = pages; st.ads = ads; App.emit('archive-progress'); });
+      for (const a of r.ads) if (a.post) { P.fixMileage(a.post); App.rawAds.set(a.token, a); }
+      App.archiveLoaded = true;
+      App.deriveAds(r);
+      App.emit('archive'); // the pages that analyse the archive redraw once, with it
+      return true;
+    } catch (e) {
+      st.error = (e && e.message) || 'بارگیری آرشیو نشد';
+      App.emit('archive-error');
+      return false;
+    } finally { st.loading = false; archiveJob = null; }
+  })();
+  return archiveJob;
 };
+/**
+ * The online panel's market pages draw NO numbers until the archive is in (they would change when it arrives): a calm card with
+ * the progress instead, or the error and a retry. Returns true when the card was drawn. The laptop server (no scope) is never gated.
+ */
+App.archiveGate = (view, title) => {
+  if (App.archiveLoaded || !App.scoped || (typeof canAds === 'function' && !canAds())) return false;
+  const st = App.archiveState;
+  const text = () => (st.ads ? `${fa(st.ads)} آگهی تا اینجا بارگیری شد…` : 'در حال شروع…');
+  const body = st.error
+    ? [h('p', { class: 'form-error', role: 'alert' }, st.error), h('button', { class: 'btn primary', type: 'button', onclick: () => { App.ensureArchive(); if (PAGE.update) PAGE.update(); } }, 'تلاش دوباره')]
+    : [h('p', { class: 'muted' }, 'در حال بارگیری آرشیو برای تحلیل دقیق…'), h('p', { class: 'muted num', id: 'archiveProg' }, text()), h('div', { class: 'skeleton' })];
+  view.replaceChildren(h('div', { class: 'page' }, h('h2', null, title), h('section', { class: 'card archive-wait', role: 'status', style: 'padding:18px;display:grid;gap:10px' }, body)));
+  if (!st.error) App.ensureArchive();
+  return true;
+};
+App.onChange((what) => {
+  if (what !== 'archive-progress') return;
+  const el = document.getElementById('archiveProg');
+  if (el) el.textContent = App.archiveState.ads ? `${fa(App.archiveState.ads)} آگهی تا اینجا بارگیری شد…` : 'در حال شروع…';
+});
 App.loadAds = async (force) => {
   try {
     // a delta when we hold the ads; the whole live set at the start, on demand (force) and every 10 minutes
     const wantDelta = !force && App.version && App.rawAds.size && Date.now() - adsFullAt < 10 * 60 * 1000;
     const r = await App.fetchAdPages(`scope=live${wantDelta ? `&since=${App.version}` : ''}`);
+    // the online panel answers with a scope; the laptop server sends everything at once (no scope)
+    if (r.scope !== undefined || !r.unchanged) App.scoped = r.scope !== undefined;
     if (r.unchanged) return false;
     // the full reload every 10 minutes: when the version is the same nothing was written, so no redraw
     if (!force && !r.delta && App.version && r.version === App.version && App.rawAds.size) { adsFullAt = Date.now(); return false; }
@@ -459,8 +493,10 @@ App.loadAds = async (force) => {
     if (r.delta) {
       for (const a of r.ads) App.rawAds.set(a.token, a);
     } else {
-      App.rawAds = new Map(r.ads.map((a) => [a.token, a]));
-      App.archiveLoaded = r.scope !== 'live';
+      // the archive already loaded stays (live entries win); it is not thrown away every 10 minutes
+      const had = App.archiveLoaded;
+      App.rawAds = AdsMerge.keepArchive(had ? App.rawAds : null, r.ads);
+      App.archiveLoaded = r.scope !== 'live' || had;
       adsFullAt = Date.now();
     }
     App.deriveAds(r);

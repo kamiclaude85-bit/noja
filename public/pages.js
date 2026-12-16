@@ -667,6 +667,7 @@ function guideOf(p) {
 }
 
 function renderPrices(view, params) {
+  if (App.archiveGate(view, 'قیمت‌یاب')) return;
   if (!CATALOG.brands) { view.replaceChildren(h('div', { class: 'page' }, h('p', { class: 'muted' }, 'در حال بارگذاری…'))); loadCatalog().then(() => render()); return; }
   const entries = App.guide || [];
   // Models already read, biggest first

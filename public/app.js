@@ -516,6 +516,7 @@ for (const ev of ['pointerdown', 'keydown', 'wheel']) window.addEventListener(ev
 App.onChange((what) => {
   updateShell();
   if (!PAGE.update) return;
+  if (what === 'archive-progress') return; // the loading card updates itself
   // Ad lists keep their own filters and scroll: they follow new ads at once.
   if (what === 'ads' && (PAGE.name === 'ads' || PAGE.name === 'deals')) { if (!userIsTyping()) PAGE.update(); return; }
   if (overlay || userIsTyping()) return; // do not yank the page while the user works
@@ -523,7 +524,7 @@ App.onChange((what) => {
   // the ads (a colleague's note, a new ad): they would jump and lose what was chosen. The market
   // and the price finder redraw once when the archive they asked for arrives.
   if (what === 'ads' && ['search', 'prices', 'market'].includes(PAGE.name)) return;
-  if (what === 'archive' && !['prices', 'market'].includes(PAGE.name)) return;
+  if ((what === 'archive' || what === 'archive-error') && !['prices', 'market'].includes(PAGE.name)) return;
   // The bot's state (every 15 s) only matters to the pages that show the bot's work; the live
   // bar shows it everywhere else. Redrawing forms on it reset what was being chosen.
   if (what === 'state' && !['runs', 'dash'].includes(PAGE.name)) return;
