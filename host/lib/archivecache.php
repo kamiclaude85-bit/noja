@@ -13,6 +13,7 @@
  */
 const ARCHIVE_TTL = 900;      // seconds a generation counts as fresh
 const ARCHIVE_PAGE = 1000;    // ads per cached page
+const ARCHIVE_SHAPE = 'v2';   // changes when the shape of a cached page changes (old files are then never read)
 
 function archive_cache_dir(): string { return RADYAB_ROOT . '/data/archive-cache'; }
 
@@ -39,7 +40,23 @@ function archive_new_gen(): string {
 }
 
 function archive_page_file(string $gen, string $after, int $limit): string {
-    return archive_cache_dir() . '/' . $gen . '/' . md5($after . '|' . $limit) . '.json.gz';
+    return archive_cache_dir() . '/' . $gen . '/' . md5(ARCHIVE_SHAPE . '|' . $after . '|' . $limit) . '.json.gz';
+}
+
+/**
+ * The archive is read for its numbers (price, year, model, dates, description…), not for its pictures: the photo links were 30% of
+ * what travelled. The count stays (imagesN) and the post is marked thin, so the details drawer still fetches the whole post with every photo.
+ */
+function archive_slim(array $ads): array {
+    foreach ($ads as &$a) {
+        if (!is_array($a['post'] ?? null)) continue;
+        $imgs = is_array($a['post']['images'] ?? null) ? $a['post']['images'] : [];
+        $a['post']['imagesN'] = $a['post']['imagesN'] ?? count($imgs);
+        $a['post']['images'] = [];
+        $a['post']['thin'] = true;
+    }
+    unset($a);
+    return $ads;
 }
 
 function archive_store(string $gen, string $after, int $limit, array $page): void {
@@ -70,7 +87,7 @@ function archive_page(string $after, int $limit): array {
         }
     }
     $r = export_ads('old', 0, true, $limit, $after);
-    $page = ['ads' => $r['ads'], 'next' => $r['next'] ?? null];
+    $page = ['ads' => archive_slim($r['ads']), 'next' => $r['next'] ?? null];
     if (!$cur) { $gen = archive_new_gen(); archive_set_current($gen); $cur = ['id' => $gen, 'at' => time()]; }
     archive_store($cur['id'], $after, $limit, $page);
     return $page;
@@ -101,7 +118,7 @@ function archive_rebuild(): bool {
         $after = '';
         for ($n = 0; $n < 200; $n++) {
             $r = export_ads('old', 0, true, ARCHIVE_PAGE, $after);
-            archive_store($gen, $after, ARCHIVE_PAGE, ['ads' => $r['ads'], 'next' => $r['next'] ?? null]);
+            archive_store($gen, $after, ARCHIVE_PAGE, ['ads' => archive_slim($r['ads']), 'next' => $r['next'] ?? null]);
             if (empty($r['next'])) break;
             $after = (string) $r['next'];
         }

@@ -130,6 +130,7 @@ async function main() {
     const pg1 = await pageAll(7); const pg2 = await pageAll(7); const pg3 = await pageAll(1000);
     const want = oldAds.ads.map((x) => x.token).sort();
     for (const pg of [pg1, pg2, pg3]) assert.deepEqual(pg.out.map((x) => x.token).sort(), want, 'cached pages hold exactly the archived ads');
+    assert.ok(pg3.out.every((x) => x.post.thin === true && x.post.images.length === 0 && Number.isInteger(x.post.imagesN)), 'archive entries carry no photo links, only their count (the drawer loads the whole post)');
     assert.equal(pg2.first.scope, 'old'); assert.ok(Array.isArray(pg2.first.searches), 'the first page carries the searches list');
     assert.equal(pg2.first.version, live.version, 'the version stays live');
     const none = await api(`/api/ads?scope=live&since=${ads.version}`);
