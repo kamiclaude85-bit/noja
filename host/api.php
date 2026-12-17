@@ -365,6 +365,10 @@ try {
         json_out(200, ['ok' => true] + bot_release_save($version, $sha, $data));
     }
 
+    // ---------- the ready-made market page (see lib/archivecache.php) ----------
+    if ($path === '/market-snapshot' && $method === 'GET') json_out(200, market_snap_get());
+    if ($path === '/market-snapshot' && $method === 'POST') json_out(200, market_snap_put());
+
     // ---------- the daily story (sent by the bot, see /bot/story) ----------
     if ($path === '/story' && $method === 'GET') json_out(200, story_info());
     if (preg_match('#^/story/(\d{4}-\d{2}-\d{2})/([\w.-]+)$#', $path, $m) && $method === 'GET') {

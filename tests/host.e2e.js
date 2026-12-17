@@ -133,6 +133,12 @@ async function main() {
     assert.ok(pg3.out.every((x) => x.post.thin === true && x.post.images.length === 0 && Number.isInteger(x.post.imagesN)), 'archive entries carry no photo links, only their count (the drawer loads the whole post)');
     assert.equal(pg2.first.scope, 'old'); assert.ok(Array.isArray(pg2.first.searches), 'the first page carries the searches list');
     assert.equal(pg2.first.version, live.version, 'the version stays live');
+    // the ready-made market page: nothing at first; a bad shape is refused; a good one comes back unchanged with its age
+    const ms0 = await api('/api/market-snapshot'); assert.equal(ms0.snapshot, null, 'no ready-made page yet');
+    await assert.rejects(api('/api/market-snapshot', { method: 'POST', body: { reports: 1 } }), /400|نامعتبر/, 'a wrong shape is refused');
+    const sn = { reports: { 7: { overall: { dir: 'steady', n: 5 } }, 30: { overall: { dir: 'up', n: 9 } } }, models: [{ model: 'x', n: 3, label: 'ایکس' }], series: { x: [{ day: '2026-12-01', v: 100 }] }, days: [] };
+    assert.equal((await api('/api/market-snapshot', { method: 'POST', body: sn })).ok, true);
+    const ms1 = await api('/api/market-snapshot'); assert.deepEqual(ms1.snapshot, sn); assert.ok(ms1.at > 0 && ms1.now >= ms1.at, 'it carries its age');
     const none = await api(`/api/ads?scope=live&since=${ads.version}`);
     assert.equal(none.unchanged, true, 'nothing changed: no ads');
     const delta = await api(`/api/ads?scope=live&since=${Math.max(0, ads.version - 1)}`);

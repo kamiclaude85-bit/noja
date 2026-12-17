@@ -108,6 +108,7 @@ function route_rules(): array {
         [['GET'], '#^/runs/([A-Za-z0-9_-]+)$#', 'any', ROUTE_ANY_MARKET],
         [['POST'], '#^/runs/([A-Za-z0-9_-]+)/(continue|pause|resume|stop|cancel|focus)$#', 'perm', 'market.bot'],
         [['POST'], '#^/(caps|life|daily-check|login)$#', 'perm', 'market.bot'],
+        [['GET', 'POST'], '#^/market-snapshot$#', 'any', ['market.ads', 'market.prices', 'market.searches']],
         [['GET'], '#^/story$#', 'perm', 'market.ads'],
         [['GET'], '#^/story/(\d{4}-\d{2}-\d{2})/([\w.-]+)$#', 'perm', 'market.ads'],
         // settings, backups and the bot package

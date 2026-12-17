@@ -150,3 +150,33 @@ function export_searches_meta(): array {
     }
     return $list;
 }
+
+// ---------- the ready-made market page («تحلیل بازار») ----------
+// The browser that has the whole archive computes the page's numbers with the same code as always (market.js, deals.js) and
+// leaves them here; the next visitors draw them at once instead of downloading the archive. Nothing here is data of record:
+// deleting data/market-snapshot.json loses nothing (the next full visit writes it again).
+const MARKET_SNAP_MAX = 600000;
+
+function market_snap_file(): string { return RADYAB_ROOT . '/data/market-snapshot.json'; }
+
+function market_snap_get(): array {
+    $f = market_snap_file();
+    $raw = is_file($f) ? @file_get_contents($f) : false;
+    $j = $raw ? json_decode($raw, true) : null;
+    if (!is_array($j) || !isset($j['snap']['reports'])) return ['snapshot' => null];
+    return ['snapshot' => $j['snap'], 'at' => (int) ($j['at'] ?? 0), 'now' => now_ms()];
+}
+
+function market_snap_put(): array {
+    $raw = (string) file_get_contents('php://input', false, null, 0, MARKET_SNAP_MAX + 1);
+    if ($raw === '' || strlen($raw) > MARKET_SNAP_MAX) json_out(413, ['error' => 'حجم خلاصه درست نیست']);
+    $j = json_decode($raw, true);
+    // the shape the page needs; anything else is refused
+    if (!is_array($j) || !isset($j['reports']['7']['overall'], $j['reports']['30']['overall'], $j['models'], $j['series'], $j['days'])) json_out(400, ['error' => 'خلاصهٔ بازار نامعتبر']);
+    $dir = dirname(market_snap_file());
+    if (!is_dir($dir)) @mkdir($dir, 0775, true);
+    $tmp = market_snap_file() . '.tmp' . getmypid();
+    file_put_contents($tmp, json_encode(['at' => now_ms(), 'snap' => $j], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    @rename($tmp, market_snap_file());
+    return ['ok' => true];
+}

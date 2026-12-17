@@ -31,7 +31,10 @@ function upd_out(int $code, array $body): void {
 
 // ---- signed in, and allowed? (the same session as the panel; the permissions were put there at sign-in) ----
 session_name('radyab_s');
-session_set_cookie_params(['path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off']);
+session_set_cookie_params(['lifetime' => 60 * 60 * 24 * 90, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax', 'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off']);
+// the same session folder as the panel (boot.php), so both read the same files
+if (is_dir(__DIR__ . '/data/sessions') && is_writable(__DIR__ . '/data/sessions')) session_save_path(__DIR__ . '/data/sessions');
+ini_set('session.gc_maxlifetime', (string) (60 * 60 * 24 * 90));
 session_start();
 if (empty($_SESSION['radyab_user'])) upd_out(401, ['error' => 'وارد نشده‌اید']);
 $perms = $_SESSION['radyab_perms'] ?? null;

@@ -144,12 +144,27 @@ function rand_id(int $bytes = 6): string { return bin2hex(random_bytes($bytes));
 function session_start_safe(): void {
     if (session_status() === PHP_SESSION_ACTIVE) return;
     session_name('radyab_s');
+    // 90 days, sliding: every request re-sends the cookie with a fresh expiry. The session files live in our own folder so
+    // the host's shared garbage collector (default 24 minutes) cannot delete them early.
+    $life = 60 * 60 * 24 * 90;
     session_set_cookie_params([
-        'lifetime' => 60 * 60 * 24 * 14, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax',
+        'lifetime' => $life, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax',
         'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
     ]);
-    ini_set('session.gc_maxlifetime', (string) (60 * 60 * 24 * 14));
+    $dir = RADYAB_ROOT . '/data/sessions';
+    if (!is_dir($dir)) @mkdir($dir, 0700, true);
+    if (is_dir($dir) && is_writable($dir)) {
+        if (!is_file($dir . '/.htaccess')) @file_put_contents($dir . '/.htaccess', "Require all denied\nDeny from all\n");
+        session_save_path($dir);
+    }
+    ini_set('session.gc_maxlifetime', (string) $life);
     session_start();
+    if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
+        setcookie(session_name(), session_id(), [
+            'expires' => time() + $life, 'path' => '/', 'httponly' => true, 'samesite' => 'Lax',
+            'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+        ]);
+    }
 }
 
 function require_user(): void {

@@ -64,22 +64,38 @@ function modelIndexCard(modelKey) {
     days ? h('p', { class: 'muted', style: 'margin:10px 0 0' }, `میانهٔ روزهای روی بازار: `, h('b', { class: 'num' }, `${fa(days.median)} روز`), ` (از روی ${fa(days.n)} آگهی بایگانی‌شده)`) : null);
 }
 
-/** «تحلیل بازار»: the index of any model with enough ads, and the days on the market of each model. */
-function indexAndDaysCards() {
+/**
+ * Everything the market page draws, as plain data (computed with the same code as ever). It is also what the server keeps
+ * as the «ready-made» page, so the next visitor does not have to download the whole archive.
+ */
+function marketSnapshot() {
+  const records = App.marketRecords || [];
+  const newHistory = App.bamaPrices && App.bamaPrices.history;
+  const reports = {};
+  for (const d of [7, 30]) reports[d] = NojaMarket.marketReport(records, { days: d, newHistory });
   const idx = NojaDeals.priceIndex(App.marketPosts || [], { life: App.life });
   const names = modelNames();
-  const models = idx.models().slice(0, 40);
-  const days = NojaDeals.marketDays(App.marketRecords || [], { life: App.life });
+  const models = idx.models().slice(0, 40).map((m) => ({ model: m.model, n: m.n, label: names.get(m.model) || m.model }));
+  const series = {};
+  for (const m of models) series[m.model] = (idx.series(`m:${m.model}`) || []).map((x) => ({ day: x.day, v: x.v }));
+  const days = Array.from(NojaDeals.marketDays(records, { life: App.life }).entries()).sort((x, y) => y[1].n - x[1].n).slice(0, 20)
+    .map(([key, v]) => ({ key, label: names.get(key) || key, median: v.median, n: v.n }));
+  return { reports, models, series, days };
+}
+
+/** «تحلیل بازار»: the index of any model with enough ads, and the days on the market of each model. */
+function indexAndDaysCards(snap) {
+  const models = snap.models;
   const box = h('div');
   const draw = (key) => {
-    const s = idx.series(`m:${key}`);
+    const s = snap.series[key];
     box.replaceChildren(...(s && s.length > 1 ? [
       h('p', { class: 'big num' }, pctFa(s[s.length - 1].v / s[0].v - 1), h('small', { class: 'muted' }, ' در ۶۰ روز اخیر')),
       marketSpark(s.map((x) => ({ v: x.v / 100 })), 560, 120)] : [h('p', { class: 'muted' }, 'داده کم است.')]));
   };
-  const sel = h('select', { 'aria-label': 'مدل', onchange: (e) => draw(e.target.value) }, models.map((m) => h('option', { value: m.model }, `${names.get(m.model) || m.model} (${fa(m.n)})`)));
+  const sel = h('select', { 'aria-label': 'مدل', onchange: (e) => draw(e.target.value) }, models.map((m) => h('option', { value: m.model }, `${m.label} (${fa(m.n)})`)));
   if (models.length) draw(models[0].model);
-  const rows = Array.from(days.entries()).sort((a, b) => b[1].n - a[1].n).slice(0, 20);
+  const rows = snap.days;
   return [
     h('section', { class: 'card index-card' }, h('div', { class: 'card-h' }, h('h2', null, icon('trend', 'sm'), 'شاخص قیمت مدل‌ها'), models.length ? sel : null),
       models.length ? box : h('p', { class: 'muted' }, 'هنوز هیچ مدلی آگهی تازهٔ کافی برای شاخص ندارد.'),
@@ -87,16 +103,56 @@ function indexAndDaysCards() {
     h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, icon('clock', 'sm'), 'میانهٔ روزهای روی بازار')),
       rows.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'market-table' },
         h('thead', null, h('tr', null, ['مدل', 'میانهٔ روزها', 'آگهی بایگانی‌شده'].map((t) => h('th', null, t)))),
-        h('tbody', null, rows.map(([k, v]) => h('tr', null, h('td', null, h('a', { href: `#/prices?model=${encodeURIComponent(k)}` }, names.get(k) || k)), h('td', { class: 'num' }, fa(v.median)), h('td', { class: 'num' }, fa(v.n)))))))
+        h('tbody', null, rows.map((v) => h('tr', null, h('td', null, h('a', { href: `#/prices?model=${encodeURIComponent(v.key)}` }, v.label)), h('td', { class: 'num' }, fa(v.median)), h('td', { class: 'num' }, fa(v.n)))))))
         : h('p', { class: 'muted' }, 'هنوز آگهی بایگانی‌شدهٔ کافی نیست. آگهی‌ای که از سایت حذف شود یا چند روز دیده نشود به بایگانی می‌رود؛ از روی آن‌ها معلوم می‌شود هر مدل چند روز روی بازار می‌ماند.')),
   ];
 }
 
+// ---------- the ready-made page kept on the server ----------
+const MARKET_FRESH_MS = 60 * 60 * 1000; // an older one is drawn at once but the archive is fetched to renew it
+const MARKET_POST_GAP = 10 * 60 * 1000;
+const marketSaved = { state: 'idle', snap: null, ageAt: 0, ageMs: 0, lastPost: 0 };
+
+/** The whole archive is here: draw from it, and leave the numbers on the server for the next visitor. */
+function marketCanSave() { return App.scoped && App.archiveLoaded && (typeof canAds !== 'function' || canAds()); }
+function marketSave(snap) {
+  if (!marketCanSave() || Date.now() - marketSaved.lastPost < MARKET_POST_GAP) return;
+  marketSaved.lastPost = Date.now();
+  api('/api/market-snapshot', { method: 'POST', body: snap }).catch(() => { marketSaved.lastPost = 0; });
+}
+function marketLoadSaved() {
+  marketSaved.state = 'loading';
+  api('/api/market-snapshot').then((r) => {
+    marketSaved.snap = r && r.snapshot ? r.snapshot : null;
+    marketSaved.ageMs = r && r.at ? Math.max(0, (r.now || Date.now()) - r.at) : 0;
+    marketSaved.ageAt = Date.now();
+  }).catch(() => {}).finally(() => {
+    marketSaved.state = 'done';
+    if (PAGE.name === 'market' && PAGE.update) PAGE.update();
+  });
+}
+
 function renderMarket(view, params) {
-  if (App.archiveGate(view, 'تحلیل بازار')) return;
   const days = Number(params.get('days')) === 7 ? 7 : 30;
-  const records = App.marketRecords || [];
-  const r = NojaMarket.marketReport(records, { days, newHistory: App.bamaPrices && App.bamaPrices.history });
+  let snap;
+  let note = null;
+  const needArchive = App.scoped && !App.archiveLoaded && (typeof canAds !== 'function' || canAds());
+  if (!needArchive) {
+    snap = marketSnapshot();
+    marketSave(snap);
+  } else {
+    if (marketSaved.state === 'idle') marketLoadSaved();
+    if (marketSaved.state === 'loading') { view.replaceChildren(h('div', { class: 'page' }, h('h2', null, 'تحلیل بازار'), h('section', { class: 'card', role: 'status', style: 'padding:18px' }, h('div', { class: 'skeleton' })))); return; }
+    if (!marketSaved.snap) { if (App.archiveGate(view, 'تحلیل بازار')) return; snap = marketSnapshot(); } else {
+      snap = marketSaved.snap;
+      const age = marketSaved.ageMs + (Date.now() - marketSaved.ageAt);
+      const mins = Math.max(1, Math.round(age / 60000));
+      const ago = mins >= 120 ? `${fa(Math.round(mins / 60))} ساعت` : `${fa(mins)} دقیقه`;
+      note = h('small', { class: 'muted' }, `محاسبهٔ آماده از ${ago} پیش${age > MARKET_FRESH_MS ? ' — در حال به‌روز شدن از آرشیو…' : ''}`);
+      if (age > MARKET_FRESH_MS && !App.archiveState.error) App.ensureArchive();
+    }
+  }
+  const r = snap.reports[days];
   const o = r.overall;
   const d = MARKET_DIR[o.dir];
   const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'بازهٔ زمانی' },
@@ -150,5 +206,5 @@ function renderMarket(view, params) {
 
   view.replaceChildren(h('div', { class: 'page narrow-ish market-page' },
     pageHead('تحلیل بازار', 'جهت قیمت‌ها از روی آگهی‌هایی که ربات خوانده؛ هیچ آگهی‌ای دوباره باز نمی‌شود.', seg),
-    hero, summary, signs, ...indexAndDaysCards(), table));
+    hero, summary, signs, ...indexAndDaysCards(snap), table, note));
 }
