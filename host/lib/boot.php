@@ -36,7 +36,7 @@ function radyab_config(): void {
     if ($loaded) return;
     if (!radyab_configured()) { json_out(503, ['error' => 'ردیاب هنوز راه‌اندازی نشده است.', 'setup' => true]); }
     require RADYAB_ROOT . '/config.php';
-    foreach (['data', 'data/backups', 'data/update_backups'] as $g) radyab_guard_dir(RADYAB_ROOT . '/' . $g);
+    foreach (['data', 'data/backups', 'data/update_backups', 'data/sessions', 'data/archive-cache'] as $g) radyab_guard_dir(RADYAB_ROOT . '/' . $g);
     $loaded = true;
 }
 
@@ -173,6 +173,8 @@ function require_user(): void {
     // the user is read from the database at every request: a disabled user or a changed role counts at once
     $u = perm_user();
     if (!$u) { $_SESSION = []; session_destroy(); json_out(401, ['error' => 'وارد نشده‌اید']); }
+    // «خروج از همهٔ دستگاه‌ها» or a changed password: a session of an older version of this user is over
+    if (!perm_session_current($u, $_SESSION)) { $_SESSION = []; session_destroy(); json_out(401, ['error' => 'وارد نشده‌اید']); }
     // update.php (which loads none of this) reads the permissions from the session: kept in step here
     session_login($u, $u['perms']);
     perm_touch($u);

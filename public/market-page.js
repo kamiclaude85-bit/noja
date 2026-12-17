@@ -80,7 +80,7 @@ function marketSnapshot() {
   for (const m of models) series[m.model] = (idx.series(`m:${m.model}`) || []).map((x) => ({ day: x.day, v: x.v }));
   const days = Array.from(NojaDeals.marketDays(records, { life: App.life }).entries()).sort((x, y) => y[1].n - x[1].n).slice(0, 20)
     .map(([key, v]) => ({ key, label: names.get(key) || key, median: v.median, n: v.n }));
-  return { reports, models, series, days };
+  return { reports, models, series, days, generatedAt: Date.now(), archiveN: App.archiveN || 0 };
 }
 
 /** «تحلیل بازار»: the index of any model with enough ads, and the days on the market of each model. */
@@ -114,11 +114,14 @@ const MARKET_POST_GAP = 10 * 60 * 1000;
 const marketSaved = { state: 'idle', snap: null, ageAt: 0, ageMs: 0, lastPost: 0 };
 
 /** The whole archive is here: draw from it, and leave the numbers on the server for the next visitor. */
-function marketCanSave() { return App.scoped && App.archiveLoaded && (typeof canAds !== 'function' || canAds()); }
+function marketCanSave() {
+  const owner = App.perms && App.perms.includes('*');
+  return App.scoped && App.archiveLoaded && (owner || (App.me && App.me.role === 'manager')) && (typeof canAds !== 'function' || canAds());
+}
 function marketSave(snap) {
   if (!marketCanSave() || Date.now() - marketSaved.lastPost < MARKET_POST_GAP) return;
   marketSaved.lastPost = Date.now();
-  api('/api/market-snapshot', { method: 'POST', body: snap }).catch(() => { marketSaved.lastPost = 0; });
+  api('/api/market-snapshot', { method: 'POST', body: snap }).catch(() => { /* refused: keep our own numbers; no retry before the gap has passed */ });
 }
 function marketLoadSaved() {
   marketSaved.state = 'loading';

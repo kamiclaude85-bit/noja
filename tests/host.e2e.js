@@ -136,7 +136,7 @@ async function main() {
     // the ready-made market page: nothing at first; a bad shape is refused; a good one comes back unchanged with its age
     const ms0 = await api('/api/market-snapshot'); assert.equal(ms0.snapshot, null, 'no ready-made page yet');
     await assert.rejects(api('/api/market-snapshot', { method: 'POST', body: { reports: 1 } }), /400|نامعتبر/, 'a wrong shape is refused');
-    const sn = { reports: { 7: { overall: { dir: 'steady', n: 5 } }, 30: { overall: { dir: 'up', n: 9 } } }, models: [{ model: 'x', n: 3, label: 'ایکس' }], series: { x: [{ day: '2026-12-01', v: 100 }] }, days: [] };
+    const sn = { reports: { 7: { overall: { dir: 'steady', n: 5 } }, 30: { overall: { dir: 'up', n: 9 } } }, models: [{ model: 'x', n: 3, label: 'ایکس' }], series: { x: [{ day: '2026-12-01', v: 100 }] }, days: [], generatedAt: Date.now(), archiveN: want.length };
     assert.equal((await api('/api/market-snapshot', { method: 'POST', body: sn })).ok, true);
     const ms1 = await api('/api/market-snapshot'); assert.deepEqual(ms1.snapshot, sn); assert.ok(ms1.at > 0 && ms1.now >= ms1.at, 'it carries its age');
     const none = await api(`/api/ads?scope=live&since=${ads.version}`);

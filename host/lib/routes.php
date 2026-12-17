@@ -38,6 +38,7 @@ function route_rules(): array {
         // the signed-in person
         [['GET'], '#^/me$#', 'user', null],
         [['POST'], '#^/me/password$#', 'user', null],
+        [['POST'], '#^/me/logout-all$#', 'user', null],
         [['POST'], '#^/me/broker$#', 'perm', 'settings.manage'],
         [['POST'], '#^/log-error$#', 'user', null],
         [['GET'], '#^/state$#', 'user', null],
@@ -124,6 +125,7 @@ function route_rules(): array {
         [['GET', 'POST'], '#^/users$#', 'perm', 'users.manage'],
         [['POST'], '#^/users/([A-Za-z0-9_-]+)$#', 'perm', 'users.manage'],
         [['POST'], '#^/users/([A-Za-z0-9_-]+)/reset$#', 'perm', 'users.manage'],
+        [['POST'], '#^/users/([A-Za-z0-9_-]+)/logout-all$#', 'perm', 'users.manage'],
         [['POST'], '#^/users/([A-Za-z0-9_-]+)/delete$#', 'perm', 'users.manage'],
         [['GET', 'POST'], '#^/roles$#', 'perm', 'users.manage'],
         [['POST', 'DELETE'], '#^/roles/([A-Za-z0-9_-]+)$#', 'perm', 'users.manage'],

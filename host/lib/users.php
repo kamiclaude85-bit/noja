@@ -89,8 +89,19 @@ function users_route(string $path, string $method): void {
         if (($why = perm_password_error($new, $u['username'])) !== null) json_out(400, ['error' => $why]);
         if (password_verify($new, $u['hash'])) json_out(400, ['error' => 'رمز تازه باید با رمز قبلی فرق داشته باشد.']);
         db()->prepare('UPDATE radyab_users SET hash = ?, must_change = 0 WHERE id = ?')->execute([password_hash($new, PASSWORD_DEFAULT), $u['id']]);
-        session_set(['radyab_must_change' => 0]);
-        act_log('password_change', $u['name'], '');
+        $sv = perm_bump_sessions($u['id']); // every other device is signed out; this one stays
+        session_set(['radyab_must_change' => 0, 'radyab_sv' => $sv]);
+        act_log('password_change', $u['name'], 'همهٔ نشست‌های دیگر بسته شد');
+        json_out(200, ['ok' => true]);
+    }
+
+    if ($path === '/me/logout-all' && $method === 'POST') {
+        $sv = perm_bump_sessions($u['id']);
+        session_start_safe();
+        session_regenerate_id(true); // re-issued: this device keeps a fresh session of the new version
+        $_SESSION['radyab_sv'] = $sv;
+        session_write_close();
+        act_log('logout_all', $u['name'], 'خودش');
         json_out(200, ['ok' => true]);
     }
 
@@ -154,12 +165,23 @@ function users_route(string $path, string $method): void {
         act_log(isset($b['active']) && (bool) $b['active'] !== $t['active'] ? ($b['active'] ? 'user_enable' : 'user_disable') : 'user_edit', $t['username'], implode('، ', $what));
         json_out(200, ['user' => user_public(user_by_id($t['id']))]);
     }
+    if (preg_match('#^/users/([A-Za-z0-9_-]+)/logout-all$#', $path, $m) && $method === 'POST') {
+        if (!perm_is_owner($u)) json_out(403, ['error' => 'فقط مالک می‌تواند کاربر دیگری را از همهٔ دستگاه‌ها بیرون کند.']);
+        $t = user_by_id($m[1]);
+        if (!$t) json_out(404, ['error' => 'کاربر پیدا نشد.']);
+        perm_bump_sessions($t['id']);
+        perm_bump();
+        if ($t['id'] === $u['id']) { session_start_safe(); session_regenerate_id(true); $_SESSION['radyab_sv'] = user_by_id($u['id'])['sessVer']; session_write_close(); }
+        act_log('logout_all', $t['username'], 'توسط مالک');
+        json_out(200, ['ok' => true]);
+    }
     if (preg_match('#^/users/([A-Za-z0-9_-]+)/reset$#', $path, $m) && $method === 'POST') {
         $t = user_by_id($m[1]);
         if (!$t) json_out(404, ['error' => 'کاربر پیدا نشد.']);
         users_guard_target($t);
         $temp = perm_temp_password();
         db()->prepare('UPDATE radyab_users SET hash = ?, must_change = 1 WHERE id = ?')->execute([password_hash($temp, PASSWORD_DEFAULT), $t['id']]);
+        perm_bump_sessions($t['id']);
         perm_bump();
         act_log('user_reset', $t['username'], 'رمز موقت تازه');
         json_out(200, ['user' => user_public(user_by_id($t['id'])), 'tempPassword' => $temp]);

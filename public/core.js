@@ -448,6 +448,7 @@ App.ensureArchive = () => {
       // a live entry (it may have been followed up since the archive page was cut) wins over the archived one
       for (const a of r.ads) if (a.post && !App.rawAds.has(a.token)) { P.fixMileage(a.post); App.rawAds.set(a.token, a); }
       App.archiveLoaded = true;
+      App.archiveN = r.ads.length;
       App.deriveAds(r);
       App.emit('archive'); // the pages that analyse the archive redraw once, with it
       return true;

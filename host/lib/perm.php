@@ -102,6 +102,8 @@ function perm_tables(): void {
     $engine = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
     $pdo = db();
     $pdo->exec("CREATE TABLE IF NOT EXISTS radyab_users (id VARCHAR(40) PRIMARY KEY, username VARCHAR(60) NOT NULL, name VARCHAR(80) NOT NULL DEFAULT '', phone VARCHAR(16) NOT NULL DEFAULT '', hash VARCHAR(255) NOT NULL, role VARCHAR(40) NOT NULL, active INT NOT NULL DEFAULT 1, must_change INT NOT NULL DEFAULT 0, created BIGINT NOT NULL DEFAULT 0, last_login BIGINT NOT NULL DEFAULT 0, last_seen BIGINT NOT NULL DEFAULT 0)$engine");
+    // the session version: raising it signs the user out of every device
+    try { $pdo->exec('ALTER TABLE radyab_users ADD COLUMN sess_ver INT NOT NULL DEFAULT 0'); } catch (Throwable $e) { /* there */ }
     try { $pdo->exec('CREATE UNIQUE INDEX ' . ($sqlite ? 'IF NOT EXISTS ' : '') . 'radyab_users_name ON radyab_users (username)'); } catch (Throwable $e) { /* there */ }
     $pdo->exec("CREATE TABLE IF NOT EXISTS radyab_roles (id VARCHAR(40) PRIMARY KEY, name VARCHAR(80) NOT NULL, perms $text NOT NULL, is_system INT NOT NULL DEFAULT 0, created BIGINT NOT NULL DEFAULT 0)$engine");
     $pdo->exec("CREATE TABLE IF NOT EXISTS radyab_login_fail (k VARCHAR(100) PRIMARY KEY, n INT NOT NULL DEFAULT 0, since BIGINT NOT NULL DEFAULT 0, until BIGINT NOT NULL DEFAULT 0)$engine");
@@ -208,7 +210,7 @@ function roles_all(): array {
 function user_row(?array $r): ?array {
     if (!$r) return null;
     return ['id' => $r['id'], 'username' => $r['username'], 'name' => $r['name'] !== '' ? $r['name'] : $r['username'], 'phone' => $r['phone'], 'role' => $r['role'],
-        'active' => (int) $r['active'] === 1, 'mustChange' => (int) $r['must_change'] === 1, 'created' => (int) $r['created'], 'lastLogin' => (int) $r['last_login'], 'lastSeen' => (int) $r['last_seen'], 'hash' => $r['hash']];
+        'active' => (int) $r['active'] === 1, 'mustChange' => (int) $r['must_change'] === 1, 'created' => (int) $r['created'], 'lastLogin' => (int) $r['last_login'], 'lastSeen' => (int) $r['last_seen'], 'hash' => $r['hash'], 'sessVer' => (int) ($r['sess_ver'] ?? 0)];
 }
 function user_by_id(string $id): ?array {
     perm_tables();
@@ -257,6 +259,20 @@ function session_login(array $u, ?array $perms = null): void {
     $_SESSION['radyab_perms'] = $perms ?? user_perms($u);
     $_SESSION['radyab_must_change'] = $u['mustChange'] ? 1 : 0;
     $_SESSION['radyab_epoch'] = perm_epoch_get();
+    $_SESSION['radyab_sv'] = (int) ($u['sessVer'] ?? 0);
+}
+
+/** Does this session carry the user's current session version? (a session made before the version existed counts as 0) */
+function perm_session_current(array $u, array $session): bool {
+    return (int) ($session['radyab_sv'] ?? 0) === (int) ($u['sessVer'] ?? 0);
+}
+
+/** Signs the user out of every device: their sessions no longer match. Returns the new version. */
+function perm_bump_sessions(string $userId): int {
+    perm_tables();
+    db()->prepare('UPDATE radyab_users SET sess_ver = sess_ver + 1 WHERE id = ?')->execute([$userId]);
+    $u = user_by_id($userId);
+    return $u ? $u['sessVer'] : 0;
 }
 
 /** The user of this request (from the session, refreshed from the database), or null. Never starts a second session. */

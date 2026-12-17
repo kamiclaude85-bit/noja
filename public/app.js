@@ -136,6 +136,7 @@ function updateShell() {
     $('#todayCount').textContent = '';
     $('#logoutBtn').hidden = false;
     $('#pwBtn').hidden = !App.me;
+    $('#logoutAllBtn').hidden = !App.me;
     const chip = $('#botChip');
     chip.hidden = false;
     const st = botState();
@@ -162,6 +163,10 @@ function hidePcOnly() {
 }
 $('#account').addEventListener('click', () => { if (!App.host && !App.state.loggedIn) api('/api/login', { method: 'POST' }).catch(() => {}); });
 $('#pwBtn').addEventListener('click', () => passwordDialog());
+$('#logoutAllBtn').addEventListener('click', async () => {
+  if (!window.confirm('از همهٔ دستگاه‌ها (به‌جز همین یکی) خارج شوید؟')) return;
+  try { await api('/api/me/logout-all', { method: 'POST', body: {} }); toast('از همهٔ دستگاه‌ها خارج شدید.'); } catch (e) { toast(e.message, 'err'); }
+});
 $('#logoutBtn').addEventListener('click', async () => {
   await api('/api/session', { method: 'DELETE' }).catch(() => {});
   showLogin();

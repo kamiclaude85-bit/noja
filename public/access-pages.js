@@ -4,7 +4,7 @@
  */
 
 const ACT_LABEL = {
-  login: 'ورود', logout: 'خروج', login_fail: 'ورود ناموفق', password_change: 'تغییر رمز', password_fail: 'رمز فعلی اشتباه',
+  login: 'ورود', logout: 'خروج', logout_all: 'خروج از همهٔ دستگاه‌ها', login_fail: 'ورود ناموفق', password_change: 'تغییر رمز', password_fail: 'رمز فعلی اشتباه',
   case_handoff: 'تحویل لید به پرونده', case_edit: 'ویرایش پرونده', case_delete: 'حذف پرونده', lead_add: 'ثبت لید', lead_edit: 'ویرایش لید', lead_note: 'یادداشت لید', lead_assign: 'واگذاری لید', lead_transfer: 'انتقال لیدها', lead_delete: 'حذف لید', lead_import: 'ورود لید از اکسل', lead_export: 'خروجی لیدها',
   user_add: 'کاربر تازه', user_edit: 'ویرایش کاربر', user_disable: 'غیرفعال‌سازی کاربر', user_enable: 'فعال‌سازی کاربر', user_reset: 'رمز موقت تازه', user_delete: 'حذف کاربر',
   role_add: 'نقش تازه', role_edit: 'ویرایش نقش', role_delete: 'حذف نقش',
@@ -171,6 +171,10 @@ async function renderUsers(view) {
       h('div', { class: 'item-actions' },
         h('button', { class: 'btn sm', type: 'button', onclick: () => userDialog(u) }, 'ویرایش'),
         can('leads.assign') ? h('button', { class: 'btn sm', type: 'button', onclick: () => transferDialog(u, data.users, async () => { await load(); draw(); }) }, 'انتقال لیدها') : null,
+        App.perms && App.perms.includes('*') ? h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+          if (!window.confirm(`«${u.name}» از همهٔ دستگاه‌ها بیرون برود؟`)) return;
+          try { await api(`/api/users/${encodeURIComponent(u.id)}/logout-all`, { method: 'POST', body: {} }); toast('از همهٔ دستگاه‌ها بیرون رفت.'); await load(); draw(); } catch (e) { toast(e.message, 'err'); }
+        } }, 'خروج از همهٔ دستگاه‌ها') : null,
         h('button', { class: 'btn sm', type: 'button', onclick: async () => {
           if (!window.confirm(`رمز «${u.name}» عوض شود؟ رمز قبلی کار نمی‌کند.`)) return;
           try { const r = await api(`/api/users/${encodeURIComponent(u.id)}/reset`, { method: 'POST', body: {} }); showTempPassword(r.user, r.tempPassword); await load(); draw(); } catch (e) { toast(e.message, 'err'); }

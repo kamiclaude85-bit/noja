@@ -93,6 +93,32 @@ function archive_page(string $after, int $limit): array {
     return $page;
 }
 
+/** The number of archived ads of a generation, kept beside it when the generation is built (the market page checks a saved summary against it). */
+function archive_total_set(string $gen, int $n): void {
+    @file_put_contents(archive_cache_dir() . '/total.json', json_encode(['gen' => $gen, 'n' => $n]));
+}
+
+/**
+ * How many ads the archive holds, or null when it cannot be known cheaply: the number written by the last rebuild, else the
+ * pages of the live generation counted by following them (every page must be cached: the client that fills it loads them all).
+ */
+function archive_total(): ?int {
+    $cur = archive_current();
+    if (!$cur) return null;
+    $t = @file_get_contents(archive_cache_dir() . '/total.json');
+    $j = $t !== false ? json_decode($t, true) : null;
+    if (is_array($j) && ($j['gen'] ?? '') === $cur['id'] && isset($j['n'])) return (int) $j['n'];
+    $n = 0; $after = '';
+    for ($i = 0; $i < 200; $i++) {
+        $p = archive_load($cur['id'], $after, ARCHIVE_PAGE);
+        if (!$p) return null;
+        $n += count($p['ads']);
+        if (empty($p['next'])) { archive_total_set($cur['id'], $n); return $n; }
+        $after = (string) $p['next'];
+    }
+    return null;
+}
+
 /** After the answer has gone out: rebuild every page into a new generation, then swap. One at a time. */
 function archive_schedule_rebuild(): void {
     static $scheduled = false;
@@ -116,13 +142,16 @@ function archive_rebuild(): bool {
         if ($cur && time() - $cur['at'] <= ARCHIVE_TTL) return false; // somebody finished one just now
         $gen = archive_new_gen();
         $after = '';
+        $total = 0;
         for ($n = 0; $n < 200; $n++) {
             $r = export_ads('old', 0, true, ARCHIVE_PAGE, $after);
+            $total += count($r['ads']);
             archive_store($gen, $after, ARCHIVE_PAGE, ['ads' => archive_slim($r['ads']), 'next' => $r['next'] ?? null]);
             if (empty($r['next'])) break;
             $after = (string) $r['next'];
         }
         archive_set_current($gen);
+        archive_total_set($gen, $total);
         foreach (glob($d . '/g*', GLOB_ONLYDIR) ?: [] as $dir) {
             if (basename($dir) === $gen || ($cur && basename($dir) === $cur['id'] && time() - $cur['at'] < 3600)) continue;
             foreach (glob($dir . '/*') ?: [] as $f) @unlink($f);
@@ -159,20 +188,50 @@ const MARKET_SNAP_MAX = 600000;
 
 function market_snap_file(): string { return RADYAB_ROOT . '/data/market-snapshot.json'; }
 
-function market_snap_get(): array {
+function market_snap_read(): ?array {
     $f = market_snap_file();
     $raw = is_file($f) ? @file_get_contents($f) : false;
     $j = $raw ? json_decode($raw, true) : null;
+    return is_array($j) ? $j : null;
+}
+
+function market_snap_get(): array {
+    $j = market_snap_read();
     if (!is_array($j) || !isset($j['snap']['reports'])) return ['snapshot' => null];
     return ['snapshot' => $j['snap'], 'at' => (int) ($j['at'] ?? 0), 'now' => now_ms()];
 }
 
+/**
+ * Is this summary fit to keep? Returns null, or [http code, message]. $total is the server's own archive size (null: not known),
+ * $prevAt the generatedAt of the summary already kept. Pure, so it is tested alone.
+ */
+function market_snap_check($j, int $rawLen, ?int $total, int $nowMs, int $prevAt): ?array {
+    if ($rawLen <= 0 || $rawLen > MARKET_SNAP_MAX) return [413, 'حجم خلاصه درست نیست'];
+    $ok = is_array($j) && isset($j['reports']['7']['overall'], $j['reports']['30']['overall']) && is_array($j['reports']['7']['overall']) && is_array($j['reports']['30']['overall'])
+        && isset($j['models'], $j['series'], $j['days']) && is_array($j['models']) && is_array($j['series']) && is_array($j['days'])
+        && count($j['models']) <= 100 && count($j['days']) <= 100;
+    if (!$ok) return [400, 'خلاصهٔ بازار نامعتبر'];
+    $g = $j['generatedAt'] ?? null;
+    if (!is_int($g) && !is_float($g)) return [400, 'زمان ساخت خلاصه نیست'];
+    $g = (int) $g;
+    if ($g > $nowMs + 60000) return [400, 'زمان ساخت خلاصه در آینده است'];
+    if ($g < $nowMs - 3600000) return [400, 'خلاصه کهنه است (بیش از ۱ ساعت)'];
+    if ($g < $prevAt) return [409, 'خلاصهٔ تازه‌تری از این ذخیره شده است'];
+    $n = $j['archiveN'] ?? null;
+    if (!is_int($n) && !is_float($n)) return [400, 'تعداد آگهی خلاصه نیست'];
+    if ($total !== null && $total > 0 && (int) $n < 0.9 * $total) return [422, 'خلاصه روی آرشیو ناقص ساخته شده (کمتر از ۹۰٪ آرشیو سرور)'];
+    return null;
+}
+
 function market_snap_put(): array {
+    // only the owner and the managers leave a summary (reading it is for everybody who may see the market)
+    $u = perm_user();
+    if (!$u || !(perm_is_owner($u) || $u['role'] === 'manager')) json_out(403, ['error' => 'فقط مالک و مدیر می‌توانند خلاصهٔ بازار را ذخیره کنند.']);
     $raw = (string) file_get_contents('php://input', false, null, 0, MARKET_SNAP_MAX + 1);
-    if ($raw === '' || strlen($raw) > MARKET_SNAP_MAX) json_out(413, ['error' => 'حجم خلاصه درست نیست']);
     $j = json_decode($raw, true);
-    // the shape the page needs; anything else is refused
-    if (!is_array($j) || !isset($j['reports']['7']['overall'], $j['reports']['30']['overall'], $j['models'], $j['series'], $j['days'])) json_out(400, ['error' => 'خلاصهٔ بازار نامعتبر']);
+    $prev = market_snap_read();
+    $bad = market_snap_check($j, strlen($raw), archive_total(), now_ms(), (int) ($prev['snap']['generatedAt'] ?? 0));
+    if ($bad) json_out($bad[0], ['error' => $bad[1]]);
     $dir = dirname(market_snap_file());
     if (!is_dir($dir)) @mkdir($dir, 0775, true);
     $tmp = market_snap_file() . '.tmp' . getmypid();
