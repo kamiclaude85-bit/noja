@@ -468,3 +468,21 @@ textarea { font: inherit; color: inherit; }
 .price-row .rf, .price-row .rf.rf-sm, .price-row .rf.rf-grow, .price-row .rf.rf-money { flex: none; width: auto; }
 .price-row > .check, .price-row > .btn { align-self: center; justify-self: start; }
 @media (max-width: 640px) { .crm-row.price-row { display: flex; } }
+/* stage 4: the price-list and funds rows stay on ONE line on a wide screen; the hint under a money field never moves its neighbours */
+@media (min-width: 1100px) {
+  .crm-row.price-row { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: var(--sp-2); }
+  .price-row .rf { min-width: 0; flex: 1 1 0; }
+  .price-row .rf.rf-sm { flex: 0 0 72px; }
+  .price-row .rf.rf-grow { flex: 2 1 120px; }
+  .price-row .rf.rf-money { flex: 1.2 1 120px; }
+  .price-row select { min-width: 0; }
+  .price-row > .check, .price-row > .btn { flex: none; height: 40px; align-self: flex-start; display: inline-flex; align-items: center; }
+}
+.cs-held { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-2); }
+.cw-more > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; }
+.cw-more > summary::-webkit-details-marker { display: none; }
+.cw-more-b { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
+/* stage 4: on a phone the toasts sit at the TOP so they never cover the save bar, the bottom tab bar or a dialog's buttons */
+@media (max-width: 900px) { #toasts { top: calc(env(safe-area-inset-top, 0px) + 8px); bottom: auto; inset-inline: 12px; z-index: 200; } }
+.cw-next b { flex: 1 1 auto; }
+@media (max-width: 640px) { .cw-next { flex-direction: column; align-items: stretch; gap: var(--sp-2); } .cw-next .btn { min-height: 44px; } }

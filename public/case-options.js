@@ -61,7 +61,7 @@ function csOptions(cur, ro, ctl) {
         f('کیلومتر تا', unitField({ suffix: 'کیلومتر', value: w.kmMax || '', disabled: ro || null }, num('kmMax'))),
         f('حداکثر قطعهٔ رنگ‌شده', h('input', { dir: 'ltr', inputmode: 'numeric', value: w.maxPaintedPanels == null ? 1 : w.maxPaintedPanels, disabled: ro || null, oninput: (e) => push({ maxPaintedPanels: Number(e.target.value.replace(/\D/g, '')) || 0 }) })),
         f('شهر (خالی: تهران و اطراف)', h('input', { value: w.visitCity || '', disabled: ro || null, oninput: (e) => push({ visitCity: e.target.value }) }))),
-      h('small', { class: 'sv' }, 'تغییر خودکار ذخیره می‌شود.'));
+      ctl.explicit ? null : h('small', { class: 'sv' }, 'تغییر خودکار ذخیره می‌شود.'));
   };
 
   // ----- one ad -----
@@ -143,6 +143,7 @@ function csOptions(cur, ro, ctl) {
     void tab; void body;
     lists.replaceChildren(h('a', { class: 'btn primary', href: `#/cases/${cur().id}` }, 'دیدن گزینه‌ها در صفحهٔ پرونده'));
   };
+  if (ctl.wantOnly) return wantForm(); // the case page edits the wants with its own «ذخیره»
   root.append(wantForm(), lists);
   ctl.onSaved = draw;
   draw();

@@ -214,7 +214,17 @@ function ldQItem(l, on) {
     h('span', { class: 'ld-qtx' }, h('b', null, ldName(l)),
       [ldCarOf(l), ldBudgetOf(l)].filter(Boolean).length ? h('span', { class: 'ld-qcar' }, [ldCarOf(l), ldBudgetOf(l)].filter(Boolean).join(' · ')) : null,
       h('span', { class: 'ld-qwhy' }, pl ? ldWhy(pl) : L.stageLabel(l))),
-    h('span', { class: 'ld-qage' }, l.smsOnly ? h('span', { class: 'ld-pill sms' }, 'فقط پیامک') : null, Number(l.createdAt) ? h('small', { class: 'muted' }, L.ago(Number(l.createdAt), ldNow())) : null));
+    h('span', { class: 'ld-qage' }, l.smsOnly ? h('span', { class: 'ld-pill sms' }, 'فقط پیامک') : null, Number(l.createdAt) ? h('small', { class: 'muted' }, L.agoFine(Number(l.createdAt), ldNow())) : null));
+}
+/** The rows of the queue; the promised-on-earlier-days group gets its own heading «عقب‌افتاده (n)» right after the new leads. */
+function ldQRows(due, T) {
+  const out = []; let seen = false;
+  const behind = due.filter((l) => L.queueGroup(LD.plans.get(l.id), T) === 'behind').length;
+  for (const l of due) {
+    if (!seen && L.queueGroup(LD.plans.get(l.id), T) === 'behind') { seen = true; out.push(h('h3', { class: 'ld-qh behind' }, `عقب‌افتاده (${fa(behind)})`)); }
+    out.push(ldQItem(l, l.id === LD.cur));
+  }
+  return out;
 }
 function ldToday(due, wait) {
   if (!LD.cur || !due.find((l) => l.id === LD.cur)) LD.cur = due[0] ? due[0].id : null;
@@ -224,10 +234,10 @@ function ldToday(due, wait) {
   const tomorrow = LD.data.leads.filter((l) => { const pl = LD.plans.get(l.id); return pl && pl.day === T + 1; }).length;
   const cur = LD.cur ? ldLead(LD.cur) : null;
   return h('div', null,
-    h('div', { class: 'ld-sub' }, h('span', null, `${fa(due.length)} تماس مانده${LD.done ? ` · ${fa(LD.done)} انجام شد` : ''}`),
+    h('div', { class: 'ld-sub' }, h('span', null, `${fa(due.length)} تماس مانده${LD.done ? ` · ${fa(LD.done)} انجام شد` : ''}`), (() => { const n = due.filter((l) => L.queueGroup(LD.plans.get(l.id), T) === 'behind').length; return n ? h('span', { class: 'ld-pill warn' }, `عقب‌افتاده ${fa(n)}`) : null; })(),
       h('div', { class: 'ld-prog' }, h('i', { style: `width:${pct}%` })), h('span', { class: 'num' }, `${fa(pct)}٪`)),
     h('div', { class: 'ld-today' },
-      h('div', { class: 'ld-q card' }, due.length ? due.map((l) => ldQItem(l, l.id === LD.cur)) : h('div', { class: 'muted ld-empty-q' }, 'صف امروز خالی است'),
+      h('div', { class: 'ld-q card' }, due.length ? ldQRows(due, T) : h('div', { class: 'muted ld-empty-q' }, 'صف امروز خالی است'),
         wait.length ? [h('h3', { class: 'ld-qh' }, 'بعداً امروز'), wait.map((l) => ldQItem(l, false))] : null),
       h('div', { class: 'card ld-cardwrap' }, cur ? ldCard(cur) : h('div', { class: 'ld-done' }, icon('check'), h('b', null, 'تماس‌های امروز تمام شد'), h('span', { class: 'muted' }, `فردا ${fa(tomorrow)} تماس در صف است`)))));
 }

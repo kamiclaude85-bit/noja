@@ -288,6 +288,7 @@ function case_flag_lead(array &$lead, string $caseId, int $now): void {
 function case_auto_handoff(string $leadId): ?array {
     cases_table();
     leads_table();
+    case_ledger_table(); // DDL must not run inside the transaction below
     $now = now_ms();
     for ($try = 0; $try < 5; $try++) {
         $lead = lead_load($leadId);
@@ -313,8 +314,11 @@ function case_auto_handoff(string $leadId): ?array {
                     'phone' => $key !== '' ? $key : (string) ($lead['phone'] ?? ''), 'source' => (string) ($lead['source'] ?? ''),
                     'stage' => isset(CASE_STAGES[$st]) && $st !== 'settled' ? $st : 'active', 'want' => case_want_clean($lead['want'] ?? []), 'auto' => true,
                     'notes' => [], 'createdAt' => $now, 'createdBy' => $u ? (string) $u['name'] : ''];
+                $autoLedger = !empty(pay_settings()['autoLedger']);
+                if ($autoLedger) { $case['ledgerOn'] = true; $case['ledgerOnAt'] = $now; $case['notes'][] = ['id' => 'n' . $now . rand_id(2), 't' => $now, 'text' => 'دفتر مالی پرونده خودکار روشن شد.', 'by' => '']; }
                 $pdo->prepare('INSERT INTO radyab_cases (id, lead_id, rec, version, created, deleted) VALUES (?, ?, ?, 1, ?, 0)')->execute([$case['id'], $leadId, jenc($case), $now]);
                 $case['version'] = 1;
+                if ($autoLedger) case_ledger_import_confirmed((string) $case['id'], $lead);
                 $created = true;
             }
             if (empty($lead['inCase']) || ($lead['caseId'] ?? '') !== $case['id']) {

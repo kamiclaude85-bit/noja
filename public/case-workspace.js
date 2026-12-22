@@ -172,14 +172,17 @@ function cwActions(it) {
     return row;
   }
   if (CW.ro) return row;
-  if (!cwTrackStep(s, 'proposed')) row.append(btn('نشان دادم به مشتری', go({ step: 'proposed' }, 'ثبت شد'), 'primary'));
-  else if (!cwTrackStep(s, 'approved')) row.append(btn('مشتری تأیید کرد', go({ step: 'approved' }, 'ثبت شد'), 'primary'));
-  row.append(...[
-    ...cwVisitBtns(it, btn, lead, preset, go),
-    cwTrackStep(s, 'inspection_done') ? null : btn('کارشناسی', () => { const l = lead(); if (l) ldInspectDialog(l, preset(cwInspectHook(t))); }),
-    btn('رد', () => { it.rejecting = !it.rejecting; cwDraw(); }, 'ghost')].filter(Boolean));
+  // ONE primary button (the next step, same function as «مسیر و مالی»), «رد» always visible, the rest under «بیشتر»
+  const sa = typeof cmStepAction === 'function' ? cmStepAction(it) : null;
+  if (sa) row.append(btn(sa.label, sa.run, 'primary'));
+  row.append(btn('رد', () => { it.rejecting = !it.rejecting; cwDraw(); }, 'ghost'));
+  const more = [
+    ...cwVisitBtns(it, btn, lead, preset, go).filter((b) => !(sa && sa.key === 'visited' && /^(بازدید شد|نتیجهٔ بازدید)$/.test(b.textContent))),
+    cwTrackStep(s, 'inspection_done') || (sa && sa.key === 'inspection_done') ? null : btn('کارشناسی', () => { const l = lead(); if (l) ldInspectDialog(l, preset(cwInspectHook(t))); })];
   const last = cwSteps.slice().reverse().find((k) => cwTrackStep(s, k));
-  if (last) row.append(btn('برگرداندن مرحله', go({ step: last, undo: true }, 'برگشت'), 'ghost'));
+  if (last) more.push(btn('برگرداندن مرحله', go({ step: last, undo: true }, 'برگشت'), 'ghost'));
+  const mm = more.filter(Boolean);
+  if (mm.length) row.append(h('details', { class: 'cw-more' }, h('summary', { class: 'btn sm ghost' }, 'بیشتر'), h('div', { class: 'cw-more-b' }, mm)));
   return row;
 }
 
@@ -237,6 +240,7 @@ function cwDraw() {
   const total = CW.items.filter((it) => cwMatches(it, 'all')).length;
   const t = $('#cwTabOpts small'); if (t) t.textContent = fa(total);
   cwDrawCmp();
+  cwNextFill();
 }
 
 /** A paid inspection (Karnameh) was done: part of the deposit is already spent. */
@@ -307,7 +311,36 @@ function cwHead(c) {
       chip('کارکرد تا', w.kmMax ? `${formatPrice(w.kmMax)} کیلومتر` : ''),
       chip('رنگ‌شده', w.maxPaintedPanels != null ? `حداکثر ${fa(w.maxPaintedPanels)} قطعه` : '')),
     h('ol', { class: 'cw-steps', 'aria-label': 'مرحلهٔ پرونده' }, order.slice(0, 5).map((k, i) => h('li', { class: i < cur ? 'done' : i === cur ? 'cur' : null }, stages[k] || k))),
-    news ? h('div', { class: 'cw-next' }, h('b', null, 'کار بعدی:'), h('span', null, `${fa(news)} گزینهٔ تازه برای بررسی`)) : null);
+    h('div', { class: 'cw-next', id: 'cwNext', role: 'status' }));
+}
+
+/** The ONE next action of the case, first match wins: money to confirm → visit due or without a result → next step of the most advanced ad → new ads → waiting. */
+function cwNextTask() {
+  const c = CW.c; const items = CW.items.filter((it) => !it.gone && !(it.s && it.s.state === 'rejected'));
+  const rows = (CM && CM.money && CM.money.entries) || [];
+  const ld = typeof ldLead === 'function' ? ldLead(c.leadId) : null;
+  const pendingPay = rows.filter((q) => q.status === 'pending').length + (!(CM && CM.money && CM.money.ledgerOn) && ld ? (ld.payments || []).filter((p) => p.status === 'pending').length : 0);
+  if (pendingPay && can('leads.pay_confirm')) return { text: `${fa(pendingPay)} پرداخت یا ردیف مالی منتظر تأیید است`, label: 'بررسی و تأیید', run: () => (CM && CM.money && CM.money.ledgerOn ? cwTab('track') : (location.hash = `#/leads?id=${encodeURIComponent(c.leadId)}`)) };
+  if (!CW.ro) {
+    const eod = new Date(); eod.setHours(23, 59, 59, 999);
+    for (const it of items) {
+      const vs = typeof cwVisit === 'function' ? cwVisit(it) : null;
+      if (vs && vs.kind === 'booked' && !cwTrackStep(it.s, 'visited') && vs.v.at <= eod.getTime()) {
+        return { text: `بازدید «${it.p.title || 'آگهی'}» ${vs.v.at < Date.now() - 3600000 ? 'گذشته و نتیجه ندارد' : 'امروز است'}`, label: 'ثبت نتیجهٔ بازدید', run: () => vsResultDialog(vs.v, { onDone: (res) => cwApi(it.token, { step: 'visited' }).then(() => (res === 'rejected' ? cwApi(it.token, { state: 'rejected', reason: 'سایر' }) : null)).then(() => vsLoad()).then(cwDraw).catch((ex) => toast(ex.message, 'err')) }) };
+      }
+    }
+    const adv = items.filter((it) => it.s && it.s.stageIdx).sort((a, b) => b.s.stageIdx - a.s.stageIdx);
+    for (const it of adv) { const sa = cmStepAction(it); if (sa) return { text: `«${it.p.title || 'آگهی'}»: قدم بعدی`, label: sa.label, run: sa.run }; }
+  }
+  const news = items.filter((it) => cwKeyOf(it) === 'new').length;
+  if (news) return { text: `${fa(news)} گزینهٔ تازه برای بررسی`, label: 'دیدن گزینه‌ها', run: () => { CW.filter = 'new'; cwTab('opts'); } };
+  return { text: 'منتظر آگهی تازه؛ ربات هر ۳ ساعت می‌گردد', label: null, run: null };
+}
+function cwNextFill() {
+  const box = $('#cwNext');
+  if (!box || !CW.c || CW.c.deletedAt) return;
+  const t = cwNextTask();
+  box.replaceChildren(...[h('b', null, 'کار بعدی: ', h('span', { class: 'cw-next-t' }, t.text)), t.label ? h('button', { class: 'btn sm primary', type: 'button', onclick: t.run }, t.label) : null].filter(Boolean));
 }
 
 function cwNotes(c) {
@@ -323,10 +356,26 @@ function cwNotes(c) {
 function cwInfo(c) {
   const m = c.money || {};
   const f = (k, v) => h('span', null, h('small', null, k), h('b', { class: 'num' }, v || '—'));
+  // the wants: edited here, saved only by the button (no autosave)
+  let pending = null;
+  const msg = h('span', { class: 'muted', role: 'status' });
+  const save = h('button', { class: 'btn primary sm', type: 'button', disabled: true, onclick: async () => {
+    if (!pending) return;
+    save.disabled = true;
+    try {
+      const r = await api(`/api/cases/${c.id}`, { method: 'POST', body: { version: CW.c.version, set: { want: pending.want } } });
+      CW.c = r.case; const i = CS.data.cases.findIndex((x) => x.id === c.id); if (i >= 0) CS.data.cases[i] = r.case;
+      pending = null; msg.textContent = 'ذخیره شد'; toast('ذخیره شد');
+      await cwLoadItems(); cwDraw();
+    } catch (ex) { save.disabled = false; msg.textContent = ''; toast(ex.message, 'err'); if (ex.status === 409 && ex.body && ex.body.case) { CW.c = ex.body.case; cwTab('info'); } }
+  } }, 'ذخیره');
+  const ctl = { wantOnly: true, explicit: true, later: (set) => { pending = { ...(pending || {}), ...set }; save.disabled = false; msg.textContent = 'ذخیره نشده'; } };
+  const form = typeof csOptions === 'function' ? csOptions(() => ({ ...CW.c, want: { ...(CW.c.want || {}), ...((pending && pending.want) || {}) } }), CW.ro, ctl) : null;
+  if (CW.ro) save.hidden = true;
   return h('div', { class: 'cw-panel' }, h('h3', null, 'اطلاعات'),
     h('div', { class: 'want' }, f('نام', csName(c)), f('تماس', c.phone), f('منبع', c.source), f('مرحله', (CS.data.stages || {})[c.stage]), f('دریافتی', csMoney(m.received))),
-    h('div', { class: 'cw-act' }, h('button', { class: 'btn sm', type: 'button', onclick: () => csDrawer(c.id) }, 'ویرایش سریع و خواستهٔ مشتری'),
-      h('a', { class: 'btn ghost sm', href: `#/leads?id=${encodeURIComponent(c.leadId)}` }, 'لید این پرونده')));
+    h('h3', null, 'خواستهٔ مشتری'), form,
+    h('div', { class: 'cw-act' }, save, msg, h('a', { class: 'btn ghost sm', href: `#/leads?id=${encodeURIComponent(c.leadId)}` }, 'لید این پرونده')));
 }
 
 function cwTab(k) {
@@ -399,6 +448,7 @@ async function renderCaseWorkspace(view, id) {
   if (gen !== CW.gen) return;
   if (typeof LD !== 'undefined' && !LD.loaded && typeof ldLoad === 'function') ldLoad().catch(() => {});
   if (typeof vsLoad === 'function') await vsLoad(); // the booked visits of the lead (pill and buttons)
+  try { await cmLoad(); } catch (_) { CM.money = null; } // the pending rows decide the first line of «کار بعدی»
   await cwLoadItems();
   if (gen !== CW.gen) return;
   CW.counts[id] = { total: CW.items.filter((it) => cwMatches(it, 'all')).length, fresh: CW.items.filter((it) => cwKeyOf(it) === 'new' && !it.gone).length };

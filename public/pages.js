@@ -2054,18 +2054,23 @@ async function drawPricing(box) {
     h('label', { class: 'check' }, h('input', { type: 'radio', name: 'gwdef', checked: g.isDefault || null, onchange: () => { gws.forEach((x) => { x.isDefault = x === g; }); } }), 'پیش‌فرض'),
     h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'حذف', onclick: () => { gws.splice(i, 1); drawGw(); } }, icon('x', 'sm')))));
   drawGw();
+  let autoLedger = !!st.autoLedger;
+  const ownerOnly = can('cases.refund');
   const COMPANY = [['legalName', 'نام حقوقی'], ['regNo', 'شمارهٔ ثبت / شناسهٔ ملی'], ['representative', 'نمایندهٔ شرکت'], ['address', 'نشانی'], ['phone', 'تلفن'], ['website', 'وب‌سایت'], ['bank', 'حساب بانکی (شماره کارت / شبا و نام صاحب حساب)']];
   box.replaceChildren(
     h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'نرخ‌نامه')),
       h('p', { class: 'muted' }, 'هر لید خریدار یک یا چند خدمت دارد (پیش‌فرض P1). پیش‌پرداخت لید از جمع پیش‌پرداخت خدماتش حساب می‌شود.'),
       itemsBox, h('div', { class: 'card-actions' }, h('button', { class: 'btn sm', type: 'button', onclick: () => { items.push({ code: '', title: '', kind: 'fixed', value: null, prepay: 0 }); drawItems(); } }, icon('plus', 'sm'), 'خدمت تازه'))),
+    ownerOnly ? h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'دفتر مالی پرونده‌ها')),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: autoLedger || null, onchange: (e) => { autoLedger = e.target.checked; } }), ' دفتر مالی خودکار برای پرونده‌های تازه'),
+      h('p', { class: 'muted' }, 'پیش‌فرض خاموش است. وقتی روشن باشد، پروندهٔ تازه با دفتر مالی ساخته می‌شود و پیش‌پرداخت‌های تأییدشدهٔ لید (با تأییدکننده و تاریخ) یک‌بار وارد دفتر می‌شود. پرونده‌های موجود تغییر نمی‌کنند.')) : document.createDocumentFragment(),
     h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'اطلاعات شرکت')), h('p', { class: 'muted' }, 'در فاز بعد روی قرارداد چاپ می‌شود.'),
       COMPANY.map(([k, t]) => h('label', { class: 'field' }, h('span', null, t), h('input', { value: co[k] || '', oninput: (e) => { co[k] = e.target.value; } })))),
     h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'لینک‌های پرداخت')),
       h('p', { class: 'muted' }, 'نشانی ثابت درگاه؛ هیچ اتصالی به درگاه نیست و رسید را مدیر دستی تأیید می‌کند. لینک پیش‌فرض در پیامک «لینک پیش‌پرداخت» می‌رود.'),
       gwBox, h('div', { class: 'card-actions' }, h('button', { class: 'btn sm', type: 'button', onclick: () => { gws.push({ name: '', url: '', isDefault: false }); drawGw(); } }, icon('plus', 'sm'), 'درگاه'))),
     h('div', { class: 'card-actions' }, h('button', { class: 'btn primary', type: 'button', onclick: async () => {
-      try { await api('/api/leads/pay-settings', { method: 'POST', body: { items, company: co, gateways: gws } }); toast('ذخیره شد.'); } catch (e) { toast(e.message, 'err'); }
+      try { await api('/api/leads/pay-settings', { method: 'POST', body: { items, company: co, gateways: gws, ...(ownerOnly && autoLedger !== !!st.autoLedger ? { autoLedger } : {}) } }); st.autoLedger = autoLedger; toast('ذخیره شد.'); } catch (e) { toast(e.message, 'err'); }
     } }, 'ذخیره')));
 }
 

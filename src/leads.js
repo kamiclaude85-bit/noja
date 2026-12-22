@@ -75,6 +75,8 @@
     if (k < 7) return WD[wdIdx(dayStart(o) + 12 * HOUR)];
     return jd(dayStart(o) + 12 * HOUR);
   }
+  /** «۱۰ دقیقه پیش» · «۳ ساعت پیش» · then days. */
+  const agoFine = (t, now) => { const m = Math.max(0, Math.floor((now - t) / 60000)); if (m < 1) return 'لحظاتی پیش'; if (m < 60) return `${fa(m)} دقیقه پیش`; const hh = Math.floor(m / 60); if (hh < 24) return `${fa(hh)} ساعت پیش`; return `${fa(Math.floor(hh / 24))} روز پیش`; };
   const ago = (t, now) => { const k = dayOf(now) - dayOf(t); return k <= 0 ? 'امروز' : k === 1 ? 'دیروز' : `${fa(k)} روز پیش`; };
   const clock = (t) => { const d = new Date(t); return fa(`${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`); };
 
@@ -281,6 +283,15 @@
   /** Newest lead first: by created time, then id; a lead without a created time goes last. */
   const byNewest = (a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0) || String(b.id || '').localeCompare(String(a.id || ''));
 
+  const QGROUP_RANK = { urgent: 0, today: 1, fresh: 2, behind: 3, na: 4, stage: 5, recall: 6 };
+  /** The queue group of a plan: urgent | today (promised for today) | fresh | behind (promised on an earlier day) | na | stage | recall. */
+  function queueGroup(pl, T) {
+    if (!pl) return 'stage';
+    if (pl.kind === 'urgent') return 'urgent';
+    if (PROMISED.includes(pl.kind)) return pl.spread || pl.day < T ? 'behind' : 'today';
+    return QGROUP_RANK[pl.kind] != null ? pl.kind : (pl.kind === 'new' ? 'fresh' : 'stage');
+  }
+
   /** Today's queue: { due, wait } — urgent first, then timed calls and new leads, then unanswered, then the rest. */
   function queue(leads, plans, now = Date.now()) {
     const T = dayOf(now);
@@ -291,12 +302,20 @@
       if (!pl || pl.day > T) continue;
       (pl.wait ? wait : due).push(l);
     }
-    // cash buyers first, then trades, then the rest; the order inside each group stays
+    // the groups: urgent → calls promised for TODAY → new leads → promised on earlier days («عقب‌افتاده») → unanswered → the rest.
+    // cash buyers, then trades, then the rest decide the order INSIDE a group only, never across groups
     const grp = (l) => (l.want && l.want.cash ? 0 : l.type === 'trade' ? 1 : 2);
+    const g = (l) => QGROUP_RANK[queueGroup(plans.get(l.id), T)];
+    const at = (l) => { const p = plans.get(l.id); return p.was != null ? p.was : p.at; };
     due.sort((a, b) => {
-      const x = plans.get(a.id);
-      const y = plans.get(b.id);
-      return (grp(a) - grp(b)) || (RANK[x.kind] - RANK[y.kind]) || (PROMISED.includes(x.kind) ? (x.at - y.at) : 0) || byNewest(a, b); // inside a group: newest first; promised calls by their time
+      const ga = g(a);
+      const gb = g(b);
+      if (ga !== gb) return ga - gb;
+      const same = grp(a) - grp(b);
+      if (same) return same;
+      if (ga === 1) return at(a) - at(b) || byNewest(a, b); // promised for today: by their time
+      if (ga === 3) return at(a) - at(b) || byNewest(a, b); // behind: the oldest first
+      return byNewest(a, b); // everything else: newest first
     });
     wait.sort((a, b) => (a.callRetryAt || 0) - (b.callRetryAt || 0));
     return { due, wait };
@@ -499,7 +518,7 @@
     const lostBy = new Map();
     for (const l of leads) {
       if (l.type === 'partner' || l.stage !== LOST || (Number(l.createdAt) || 0) < since) continue;
-      const k = l.lostReason || 'ثبت نشده';
+      const k = LOST_REASONS.includes(l.lostReason) ? l.lostReason : 'ثبت نشده'; // the case's «منصرف شد» and an empty reason are both «ثبت نشده»
       lostBy.set(k, (lostBy.get(k) || 0) + 1);
     }
     const byLostReason = Array.from(lostBy, ([key, n]) => ({ key, n })).sort((a, b) => b.n - a.n);
@@ -524,7 +543,7 @@
   const api = {
     WORK_DEFAULT, ALERT_HOURS, workMs, health, report, demand, BUDGET_BANDS,
     TYPES, LOST_REASONS, BUY_STAGES, SELL_STAGES, LOST, HANDED, DEAL_DONE, SALE_PLUS, CLOSED, CAD, RETRY_HOURS, SMS_AT, MONTHLY, PER_DAY, INTERVAL, RANK, WD, MN, CHIPS, HCHIPS, NA_RE,
-    DAY, HOUR, dayOf, dayStart, atHour, jalali, jd, relDay, ago, clock, fa, en,
+    DAY, HOUR, dayOf, dayStart, atHour, jalali, jd, relDay, ago, agoFine, queueGroup, clock, fa, en,
     parseDays, parseHour, atOf, nextOf, nextAfterNa, naStreak, callsOf, isNa,
     stagesOf, stageLabel, normStage, stageOf, legacyUnpaid, inspectionPatch, DECISION_MS, isPaid, refundable, PAID_STAGES, isOpen, isQueued, isClosed, isPartner, plan, buildPlans, queue, byNewest, act, applyPatch, phoneKey, noteId,
   };

@@ -68,6 +68,7 @@ function route_rules(): array {
         [['GET'], '#^/cases/(C[a-f0-9]{14})$#', 'perm', 'cases.view'],
         [['POST'], '#^/cases/(C[a-f0-9]{14})$#', 'perm', 'cases.edit'],
         [['POST'], '#^/cases/(C[a-f0-9]{14})/delete$#', 'perm', 'cases.delete'],
+        [['POST'], '#^/cases/(C[a-f0-9]{14})/finish$#', 'perm', 'cases.edit'],
         [['POST'], '#^/cases/test$#', 'perm', 'cases.edit'],
         [['POST'], '#^/cases/(C[a-f0-9]{14})/test$#', 'perm', 'cases.edit'],
         [['GET'], '#^/cases/pending-leads$#', 'perm', 'cases.view'],

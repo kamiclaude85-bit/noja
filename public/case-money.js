@@ -22,12 +22,31 @@ async function cmPost(path, body) {
   CM.money = { ...CM.money, ...r };
   return r;
 }
-const cmRedraw = () => { if (CW.tab === 'track') cwTab('track'); };
+const cmRedraw = () => { if (CW.tab === 'track') cwTab('track'); if (typeof CW.onMoney === 'function') CW.onMoney(); if (typeof cwNextFill === 'function') cwNextFill(); };
 
 /** which step comes next for an ad (the first one it does not have, in the order the work goes) */
 function cmNext(tr) {
   const order = ['proposed', 'approved', 'visited', 'inspection_booked', 'inspection_done', 'deposit_paid', 'bought'];
   return order.find((k) => !tr[k]) || null;
+}
+
+/** THE next step of one ad: the same label and the same action on the options tab and on «مسیر و مالی». null when nothing is left or it cannot be done. */
+const CM_LABELS = { proposed: 'ثبت «به مشتری نشان داده شد»', approved: 'ثبت تأیید مشتری', visited: 'ثبت «بازدید شد»', inspection_booked: 'ثبت رزرو کارشناسی', inspection_done: 'ثبت نتیجهٔ کارشناسی', deposit_paid: 'ثبت «بیعانهٔ خرید پرداخت شد»', bought: 'ثبت «خریده شد»' };
+function cmStepAction(it) {
+  const s = it.s || {}; const tr = s.track || {};
+  if (CW.ro || it.gone || s.state === 'rejected') return null;
+  const next = cmNext(tr);
+  if (!next) return null;
+  const boughtElse = CW.items.some((o) => o.token !== it.token && o.s && o.s.track && o.s.track.bought && o.s.state !== 'rejected');
+  const vs = next === 'visited' && typeof cwVisit === 'function' ? cwVisit(it) : null;
+  const booked = vs && vs.kind === 'booked';
+  const run = () => {
+    if (next === 'inspection_done') { const l = typeof ldLead === 'function' ? ldLead(CW.c.leadId) : null; if (l) ldInspectDialog(l, { carTitle: it.p.title || '', carUrl: it.p.url || '', adToken: it.token, ...cwInspectHook(it.token) }); else toast('لید این پرونده بارگذاری نشد.', 'err'); return; }
+    if (next === 'bought') { if (boughtElse) { toast('این پرونده قبلاً یک آگهی «خریده‌شده» دارد؛ هر پرونده فقط یکی.', 'err'); return; } cmPriceDialog(it); return; }
+    if (booked) { vsResultDialog(vs.v, { onDone: (res) => cwApi(it.token, { step: 'visited' }).then(() => (res === 'rejected' ? cwApi(it.token, { state: 'rejected', reason: 'سایر' }) : null)).then(() => vsLoad()).then(cwDraw).catch((ex) => toast(ex.message, 'err')) }); return; }
+    cmStep(it, next);
+  };
+  return { key: next, label: booked ? 'ثبت نتیجهٔ بازدید' : CM_LABELS[next], run };
 }
 
 function cmPriceDialog(it) {
@@ -56,13 +75,8 @@ function cmCand(it) {
   const track = h('div', { class: 'cwm-track' }, CM_STEPS.map(([k, t], i) => h('div', { class: `cwm-st${tr[k] ? ' done' : i === cur ? ' now' : ''}` }, t)));
   const act = h('div', { class: 'cw-act' });
   if (!CW.ro && !it.gone && s.state !== 'rejected' && next) {
-    const label = { proposed: 'ثبت «به مشتری نشان داده شد»', approved: 'ثبت تأیید مشتری', visited: 'ثبت «بازدید شد»', inspection_booked: 'ثبت رزرو کارشناسی', inspection_done: 'ثبت نتیجهٔ کارشناسی', deposit_paid: 'ثبت «بیعانهٔ خرید پرداخت شد»', bought: 'ثبت «خریده شد»' }[next];
-    const go = () => {
-      if (next === 'inspection_done') { const l = typeof ldLead === 'function' ? ldLead(CW.c.leadId) : null; if (l) ldInspectDialog(l, { carTitle: it.p.title || '', carUrl: it.p.url || '', adToken: it.token, ...cwInspectHook(it.token) }); else toast('لید این پرونده بارگذاری نشد.', 'err'); return; }
-      if (next === 'bought') { if (boughtElse) { toast('این پرونده قبلاً یک آگهی «خریده‌شده» دارد؛ هر پرونده فقط یکی.', 'err'); return; } cmPriceDialog(it); return; }
-      cmStep(it, next);
-    };
-    act.append(h('button', { class: 'btn sm primary', type: 'button', onclick: go }, label));
+    const sa = cmStepAction(it);
+    if (sa) act.append(h('button', { class: 'btn sm primary', type: 'button', onclick: sa.run }, sa.label));
   }
   if (!CW.ro && tr.deposit_paid && CM.money && CM.money.ledgerOn) act.append(h('button', { class: 'btn sm', type: 'button', onclick: () => cmEntryDialog({ cand: it.token, kind: 'purchase_deposit_in' }) }, 'ثبت بیعانهٔ خرید در دفتر'));
   const last = CM_STEPS.slice().reverse().find(([k]) => tr[k]);
@@ -75,15 +89,16 @@ function cmCand(it) {
 
 function cmKpis(m) {
   const s = m.summary;
+  // the same three words everywhere: «امانی» (held for the customer), «درآمد» (ours), «منتظر تأیید»; a zero row is not shown
   const k = (t, v, hl) => h('div', { class: `cwm-k${hl ? ' hl' : ''}` }, h('small', null, t), h('b', { class: 'num', title: v }, v));
-  return h('div', { class: 'cwm-kpi' }, k('ورودی تأییدشده', cmT(s.in)), k('خروجی', cmT(s.out)), k('امانی (در حساب ما)', cmT(s.held), true), k('در انتظار تأیید', `${fa(s.pending)} ردیف`), k('درآمد شناخته‌شده', cmT(s.income)));
+  return h('div', { class: 'cwm-kpi' }, s.in ? k('ورودی تأییدشده', cmT(s.in)) : null, s.out ? k('خروجی', cmT(s.out)) : null, k('امانی', cmT(s.held), true), s.pending ? k('منتظر تأیید', `${fa(s.pending)} ردیف`) : null, s.income ? k('درآمد', cmT(s.income)) : null);
 }
 
 function cmEntry(m, e) {
   const label = (m.kinds || {})[e.kind] || e.kind;
   const out = CM_OUT.includes(e.kind); const neutral = e.kind === 'service_deposit_kept';
   const cand = e.cand ? (CW.items.find((x) => x.token === e.cand) || {}).p : null;
-  const st = e.status === 'pending' ? h('span', { class: 'pill p-inf' }, 'در انتظار تأیید') : e.status === 'rejected' ? h('span', { class: 'pill p-er' }, 'ردشده') : h('span', { class: 'pill p-ok' }, 'تأییدشده');
+  const st = e.status === 'pending' ? h('span', { class: 'pill p-inf' }, 'منتظر تأیید') : e.status === 'rejected' ? h('span', { class: 'pill p-er' }, 'ردشده') : h('span', { class: 'pill p-ok' }, 'تأییدشده');
   const btns = e.status === 'pending' && can('leads.pay_confirm') ? h('div', { class: 'cw-act' },
     h('button', { class: 'btn sm primary', type: 'button', onclick: () => cmDecide(e, 'confirm') }, 'تأیید'),
     h('button', { class: 'btn sm', type: 'button', onclick: () => cmConfirmDialog(e) }, 'ویرایش و تأیید'),
@@ -160,6 +175,11 @@ function cmKeptDialog() {
     } }, 'ثبت تصمیم')]);
 }
 
+/** «پایان پرونده»: the host says exactly what is still missing; when nothing is, the case moves to settled. */
+async function cmFinish() {
+  try { const r = await api(`/api/cases/${CW.id}/finish`, { method: 'POST', body: {} }); if (CW.c) CW.c.stage = r.case.stage; toast('پرونده تمام شد؛ در «پرونده مشتریان» می‌ماند'); cmRedraw(); } catch (ex) { toast(ex.message, 'err'); }
+}
+
 /** «شروع دفتر مالی» (owner): the lead's confirmed prepayments are only OFFERED; each one is imported only if its box is ticked. */
 async function cmStartDialog() {
   let pv;
@@ -168,12 +188,13 @@ async function cmStartDialog() {
   const err = h('p', { class: 'form-error', role: 'alert' });
   const list = boxes.length ? h('div', { class: 'cwm-offer' }, boxes.map(({ o, box }) => h('label', { class: 'check' }, box, ` ${cmT(o.amount)} · ${o.date || ''} · ${{ card: 'کارت', cash: 'نقد', gateway: 'درگاه' }[o.method] || ''}${o.ref ? ` · ${o.ref}` : ''}`)))
     : h('p', { class: 'muted' }, 'پرداخت تأییدشدهٔ پیش‌پرداختی روی لید نیست.');
-  openDialog('شروع دفتر مالی پرونده', dsDialogBody([dsSection('پرداخت‌های لید', [h('p', { class: 'muted' }, 'از این لحظه مالی این پرونده فقط در دفتر خودش نگه داشته می‌شود و پرداخت‌های لید در گزارش‌ها دوباره شمرده نمی‌شوند. هر پرداخت را که علامت بزنید، به‌صورت «در انتظار تأیید» وارد دفتر می‌شود؛ بدون علامت چیزی وارد نمی‌شود.'), dsWide(list)])], err), (close) => [
+  const on = !!pv.ledgerOn;
+  openDialog(on ? 'واردکردن پرداخت‌های لید' : 'شروع دفتر مالی پرونده', dsDialogBody([dsSection('پرداخت‌های لید', [h('p', { class: 'muted' }, 'از این لحظه مالی این پرونده فقط در دفتر خودش نگه داشته می‌شود و پرداخت‌های لید در گزارش‌ها دوباره شمرده نمی‌شوند. هر پرداخت را که علامت بزنید، به‌صورت «در انتظار تأیید» وارد دفتر می‌شود؛ بدون علامت چیزی وارد نمی‌شود.'), dsWide(list)])], err), (close) => [
     h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
     h('button', { class: 'btn primary', type: 'button', onclick: async (e) => {
       e.currentTarget.disabled = true;
-      try { await cmPost('ledger-start', { sources: boxes.filter((x) => x.box.checked).map((x) => x.o.source) }); close(); toast('دفتر مالی روشن شد'); cmRedraw(); } catch (ex) { err.textContent = ex.message; e.currentTarget.disabled = false; }
-    } }, 'شروع دفتر')]);
+      try { await cmPost('ledger-start', { sources: boxes.filter((x) => x.box.checked).map((x) => x.o.source) }); close(); toast(on ? 'وارد شد؛ ردیف‌ها منتظر تأیید هستند' : 'دفتر مالی روشن شد'); cmRedraw(); } catch (ex) { err.textContent = ex.message; e.currentTarget.disabled = false; }
+    } }, on ? 'وارد کن' : 'شروع دفتر')]);
 }
 
 async function cmPane() {
@@ -192,10 +213,15 @@ async function cmPane() {
   } else {
     const canRec = !CW.ro && can('cases.edit');
     const rows = m.entries || [];
+    let offerN = 0;
+    if (can('cases.refund')) { try { offerN = ((await cmPost('ledger-start', { preview: true })).offer || []).length; } catch (_) { offerN = 0; } }
+    const settled = CW.c && CW.c.stage === 'settled';
     money = h('div', { class: 'cw-panel' }, h('h3', null, 'دفتر پول پرونده'), cmKpis(m),
       rows.length ? h('ul', { class: 'cwm-tl' }, rows.slice().reverse().map((e) => cmEntry(m, e))) : h('p', { class: 'muted' }, 'هنوز ردیفی ثبت نشده است.'),
       h('div', { class: 'cw-act' },
         canRec ? h('button', { class: 'btn primary sm', type: 'button', onclick: () => cmEntryDialog() }, 'ثبت ردیف') : null,
+        offerN ? h('button', { class: 'btn sm accent', type: 'button', onclick: cmStartDialog }, `واردکردن پرداخت‌های لید (${offerN})`) : null,
+        canRec && !settled ? h('button', { class: 'btn sm', type: 'button', onclick: cmFinish }, 'پایان پرونده') : null,
         can('cases.refund') && m.summary.heldService > 0 ? h('button', { class: 'btn sm', type: 'button', onclick: cmRefundDialog }, 'بازپرداخت') : null,
         can('cases.refund') && m.summary.heldService > 0 ? h('button', { class: 'btn sm', type: 'button', onclick: cmKeptDialog }, 'بدون بازپرداخت (درآمد)') : null),
       h('p', { class: 'muted' }, 'درآمد فقط: کارمزد، بیعانهٔ خدمتِ «بدون بازپرداخت» با تصمیم مالک، حاشیهٔ کارنامه و ردیف دستی. بیعانهٔ خرید هرگز درآمد نیست.'));

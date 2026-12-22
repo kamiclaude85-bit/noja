@@ -170,3 +170,28 @@ test('the PC keeps no lead: no /api/leads, no leads.json, old copies removed fro
     }
   } finally { server.close(); }
 });
+
+test('stage 4 queue: urgent, promised today, new, «عقب‌افتاده» (oldest first), unanswered; cash/trade only order inside a group', () => {
+  const mk = (extra) => lead({ notes: [{ id: 'x', t: at(-9, 9), kind: 'call', text: 'صحبت شد' }], ...extra });
+  const urgent = mk({ name: 'فوری', urgent: true, urgentWhy: 'x', nextCall: L.dayStart(T + 3) });
+  const today = mk({ name: 'امروز', nextCall: L.dayStart(T) });
+  const fresh = lead({ name: 'تازه', createdAt: NOW - 2 * HOUR });
+  const freshCash = lead({ name: 'تازه نقدی', createdAt: NOW - 9 * HOUR, want: { cash: true } });
+  const behindOld = mk({ name: 'عقب قدیمی', nextCall: L.dayStart(T - 4) });
+  const behindNew = mk({ name: 'عقب جدید', nextCall: L.dayStart(T - 2) });
+  const na = step(lead({ name: 'ج.ن' }), 'na', at(-1, 10)).l;
+  const all = [na, behindNew, freshCash, fresh, behindOld, today, urgent];
+  const { due } = L.queue(all, L.buildPlans(all, NOW), NOW);
+  assert.deepEqual(due.map((l) => l.name), ['فوری', 'امروز', 'تازه نقدی', 'تازه', 'عقب قدیمی', 'عقب جدید', 'ج.ن']);
+  const plans = L.buildPlans(all, NOW);
+  assert.equal(L.queueGroup(plans.get(behindOld.id), T), 'behind');
+  assert.equal(L.queueGroup(plans.get(today.id), T), 'today');
+  assert.equal(L.agoFine(NOW - 10 * 60000, NOW), '۱۰ دقیقه پیش');
+  assert.equal(L.agoFine(NOW - 3 * HOUR, NOW), '۳ ساعت پیش');
+  assert.equal(L.agoFine(NOW - 50 * HOUR, NOW), '۲ روز پیش');
+  // the lost report: a case's «منصرف شد» and an empty reason are both «ثبت نشده»
+  const ls = [lead({ stage: 'lost', lostReason: 'منصرف شد' }), lead({ stage: 'lost' }), lead({ stage: 'lost', lostReason: 'بودجه جور نیست' })];
+  const rep = L.report(ls, 0);
+  const by = Object.fromEntries(rep.byLostReason.map((x) => [x.key, x.n]));
+  assert.deepEqual(by, { 'ثبت نشده': 2, 'بودجه جور نیست': 1 });
+});

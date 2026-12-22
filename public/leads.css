@@ -404,3 +404,4 @@ a.fn-tile:hover { border-color: var(--brand-accent); }
   .ld2 .ld-stp.slim button, .ld2 .stage-tabs button { min-height: 44px; }
 }
 @media (max-width: 900px) { .ld-card.ld2 .btn, .ld-card.ld2 .btn.sm { min-height: 44px; } }
+.ld2 .ld-ph, .ld2 .ld-ig { text-align: right; }

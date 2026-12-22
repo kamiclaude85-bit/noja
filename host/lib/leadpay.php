@@ -68,7 +68,7 @@ function pay_settings(): array
     $company = [];
     foreach (['legalName' => '', 'regNo' => '', 'representative' => '', 'address' => '', 'phone' => '021-82801058', 'website' => 'car-gozin.com', 'bank' => ''] as $k => $d) $company[$k] = (string) ($c[$k] ?? $d);
     $gw = isset($s['gateways']) && is_array($s['gateways']) ? $s['gateways'] : [['name' => 'ایزی‌پی', 'url' => '', 'isDefault' => false], ['name' => 'زرین‌پال', 'url' => '', 'isDefault' => false]];
-    return ['items' => array_values($items), 'company' => $company, 'gateways' => array_values($gw)];
+    return ['items' => array_values($items), 'company' => $company, 'gateways' => array_values($gw), 'autoLedger' => !empty($s['autoLedger'])];
 }
 
 function pay_settings_save(array $b): array
@@ -100,6 +100,10 @@ function pay_settings_save(array $b): array
             $gw[] = ['name' => mb_substr(trim((string) ($g['name'] ?? '')), 0, 40), 'url' => $url, 'isDefault' => $def];
         }
         $cur['gateways'] = $gw;
+    }
+    if (array_key_exists('autoLedger', $b)) {
+        if (!perm_is_owner()) throw new CrmError('این گزینه فقط با مالک است.');
+        $cur['autoLedger'] = !empty($b['autoLedger']);
     }
     kv_set('pay_settings', $cur);
     return pay_settings();
@@ -225,6 +229,7 @@ function lead_pay_decide(string $id, string $pid, string $action): array
     act_log('lead_pay', (string) (($saved['name'] ?? '') ?: 'لید'), ($action === 'confirm' ? 'تأیید ' : 'رد ') . $kind . ' ' . fa_num($amount) . ' تومان');
     if ($first) lead_msg_note($saved, 'prepay_confirmed', ['amount' => fa_num($amount)], false);
     if ($first) case_auto_after_pay($id); // the lead becomes an active case by itself
+    if ($action === 'confirm' && $kind === 'refund') case_after_refund($id); // a cancelled case whose deposit is back: the lead closes as lost
     return lead_load($id) ?: $saved;
 }
 

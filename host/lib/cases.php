@@ -79,6 +79,11 @@ function case_for_api(array $rec): array {
     $ld = lead_load((string) ($rec['leadId'] ?? ''));
     $rec['money'] = case_money($ld);
     if (!empty($rec['ledgerOn'])) { $rec['money']['source'] = 'ledger'; $rec['ledger'] = case_ledger_summary(case_ledger_rows((string) $rec['id'])); } else { $rec['money']['source'] = 'lead'; }
+    if (!empty($rec['deletedAt'])) {
+        $rec['heldDeposit'] = case_held_deposit($rec);
+        $rec['refundPending'] = false;
+        foreach ((is_array($ld['payments'] ?? null) ? $ld['payments'] : []) as $p) if (is_array($p) && ($p['kind'] ?? '') === 'refund' && ($p['status'] ?? '') === 'pending') $rec['refundPending'] = true;
+    }
     $rec['lead'] = $ld ? ['stage' => (string) ($ld['stage'] ?? ''), 'inCase' => !empty($ld['inCase']), 'fin' => !empty($ld['inCaseFin']), 'handedAt' => (int) ($ld['handedAt'] ?? 0)] : null;
     return $rec;
 }
@@ -246,13 +251,52 @@ function case_held_deposit(array $rec): int {
 
 /** A ledger case with money not settled yet: pending rows, or confirmed lead prepayments never offered to the ledger. '' when clear. */
 function case_unsettled(array $rec): string {
+    // a pending payment or refund on the lead would turn into income (or a refund) of a lost lead later: settle it first, ledger or not
+    $l0 = lead_load((string) ($rec['leadId'] ?? ''));
+    foreach ((is_array($l0['payments'] ?? null) ? $l0['payments'] : []) as $p) if (is_array($p) && ($p['status'] ?? '') === 'pending') return 'روی لید یک پرداخت یا بازپرداخت منتظر تأیید هست؛ اول تأییدش کن یا ردش کن، بعد پرونده را لغو کن.';
     if (empty($rec['ledgerOn'])) return '';
     $rows = case_ledger_rows((string) $rec['id']);
     foreach ($rows as $q) if (($q['status'] ?? '') === 'pending') return 'در دفتر مالی ردیف منتظر تأیید هست؛ اول تأییدش کن یا ردش کن، بعد پرونده را لغو کن.';
     $lead = lead_load((string) ($rec['leadId'] ?? ''));
     $have = array_values(array_filter(array_column($rows, 'source')));
-    if ($lead && case_ledger_offer(is_array($lead['payments'] ?? null) ? $lead['payments'] : [], $have)['offer']) return 'پیش‌پرداخت لید هنوز وارد دفتر پرونده نشده؛ اول «شروع دفتر» را با واردکردنش کامل کن، بعد لغو کن.';
+    if ($lead && case_ledger_offer(is_array($lead['payments'] ?? null) ? $lead['payments'] : [], $have)['offer']) return 'پیش‌پرداخت لید هنوز وارد دفتر پرونده نشده؛ در تب «مسیر و مالی» دکمهٔ «واردکردن پرداخت‌های لید» را بزن، بعد لغو کن.';
     return '';
+}
+
+/** After a refund of a cancelled case's deposit is final and nothing is held any more, the lead is closed as lost with the case's reason (once). */
+function case_after_refund(string $leadId): void {
+    try {
+        $c = case_by_lead($leadId);
+        if (!$c || empty($c['deletedAt'])) return;
+        if (case_held_deposit($c) > 0) return;
+        case_close_lead_lost($c, (string) ($c['deleteReason'] ?? 'سایر'), (string) ($c['deleteNote'] ?? ''));
+    } catch (Throwable $e) { err_record('php', $e->getMessage(), basename($e->getFile()), $e->getLine(), ''); }
+}
+
+/**
+ * «پایان پرونده»: only a ledger case with one bought ad, no pending row and nothing held. Says exactly what is missing; otherwise the case is settled.
+ */
+function case_finish(string $id): array {
+    $rec = case_load($id);
+    if (!$rec || !empty($rec['deletedAt'])) throw new CrmError('پرونده پیدا نشد.');
+    if (($rec['stage'] ?? '') === 'settled') return case_for_api($rec);
+    if (empty($rec['ledgerOn'])) throw new CrmError('این پرونده دفتر مالی ندارد؛ از راه لید بسته می‌شود.');
+    case_ads_table();
+    $bought = 0;
+    foreach (case_ads_of($id) as $a) if (($a['state'] ?? '') !== 'rejected' && !empty(((array) ($a['track'] ?? []))['bought'])) $bought++;
+    $miss = [];
+    if ($bought !== 1) $miss[] = 'یک آگهی باید «خریده شد» ثبت شود';
+    $rows = case_ledger_rows($id);
+    foreach ($rows as $q) if (($q['status'] ?? '') === 'pending') { $miss[] = 'ردیف منتظر تأیید در دفتر هست'; break; }
+    $held = case_held_deposit($rec);
+    if ($held > 0) $miss[] = 'بیعانهٔ ' . number_format($held) . ' تومان هنوز نزد ماست (بازپرداخت یا «بدون بازپرداخت»)';
+    if ($miss) throw new CrmError('هنوز نمی‌شود پایان داد: ' . implode('؛ ', $miss) . '.');
+    $rec['stage'] = 'settled';
+    $rec['notes'][] = ['id' => 'n' . now_ms() . rand_id(2), 't' => now_ms(), 'text' => 'پایان پرونده ثبت شد.', 'by' => lead_actor_name()];
+    $saved = case_update($rec, (int) $rec['version']);
+    if (!$saved) throw new CrmError('این پرونده هم‌زمان تغییر کرد؛ دوباره امتحان کن.');
+    act_log('case_finish', (string) ($saved['name'] ?: 'پرونده'), 'پایان پرونده');
+    return case_for_api($saved);
 }
 
 /** After a cancel the lead is closed as lost with the same reason (no sms, no alert). A lead already closed as lost stays as it is. */
@@ -318,6 +362,7 @@ function cases_route(string $path, string $method): void {
         if ($method === 'POST') json_out(200, ['case' => case_patch($m[1], body_json(100000))]);
     }
     if (preg_match('#^/cases/(C[a-f0-9]{14})/delete$#', $path, $m) && $method === 'POST') json_out(200, ['case' => case_delete($m[1], body_json(5000))]);
+    if (preg_match('#^/cases/(C[a-f0-9]{14})/finish$#', $path, $m) && $method === 'POST') json_out(200, ['case' => case_finish($m[1])]);
     if ($path === '/cases/test' && $method === 'POST') json_out(200, ['case' => case_test_create(body_json(5000))]);
     if (preg_match('#^/cases/(C[a-f0-9]{14})/test$#', $path, $m) && $method === 'POST') json_out(200, ['case' => case_test_set($m[1], !empty(body_json(2000)['isTest']))]);
     json_out(404, ['error' => 'not found']);

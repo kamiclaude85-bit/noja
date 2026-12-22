@@ -75,9 +75,23 @@ function case_ledger_offer(array $payments, array $haveSources): array {
         if (($p['kind'] ?? '') !== 'prepay') { $skipped++; continue; }
         $src = 'lead:' . (string) ($p['id'] ?? '');
         if ($src === 'lead:' || isset($have[$src])) continue;
-        $offer[] = ['source' => $src, 'amount' => (int) ($p['amount'] ?? 0), 'date' => (string) ($p['date'] ?? ''), 'method' => (string) ($p['method'] ?? 'card'), 'ref' => (string) ($p['ref'] ?? '')];
+        $offer[] = ['source' => $src, 'amount' => (int) ($p['amount'] ?? 0), 'date' => (string) ($p['date'] ?? ''), 'method' => (string) ($p['method'] ?? 'card'), 'ref' => (string) ($p['ref'] ?? ''),
+            'by' => (string) ($p['confirmedBy'] ?? ''), 'at' => (int) ($p['confirmedAt'] ?? 0)];
     }
     return ['offer' => $offer, 'skipped' => $skipped];
+}
+
+/** Imports the lead's confirmed prepays as CONFIRMED rows (source lead:<id>, who confirmed and when kept), once each. Returns how many. */
+function case_ledger_import_confirmed(string $caseId, ?array $lead): int {
+    $have = array_values(array_filter(array_column(case_ledger_rows($caseId), 'source')));
+    $o = case_ledger_offer($lead && is_array($lead['payments'] ?? null) ? $lead['payments'] : [], $have);
+    $n = 0;
+    foreach ($o['offer'] as $x) {
+        case_ledger_insert($caseId, ['kind' => 'service_deposit_in', 'amount' => $x['amount'], 'date' => $x['date'], 'method' => $x['method'], 'ref' => $x['ref'], 'note' => 'از پرداخت‌های لید',
+            'by' => $x['by'], 'status' => 'confirmed', 'confirmedBy' => $x['by'], 'confirmedAt' => $x['at'] ?: now_ms(), 'source' => $x['source']]);
+        $n++;
+    }
+    return $n;
 }
 
 // ---------- storage ----------
@@ -284,6 +298,7 @@ function case_refund(string $caseId, array $b): array {
     $row = case_ledger_insert($caseId, ['kind' => 'refund_out', 'amount' => $amount, 'date' => jalali_date($now), 'method' => in_array($b['method'] ?? '', ['card', 'cash', 'gateway'], true) ? (string) $b['method'] : 'card', 'note' => $reason,
         'by' => lead_actor_name(), 'status' => 'confirmed', 'confirmedBy' => lead_actor_name(), 'confirmedAt' => $now]);
     act_log('case_ledger', (string) ($c['name'] ?: 'پرونده'), 'بازپرداخت ' . fa_num($amount) . ' تومان — ' . $reason);
+    if (!empty($c['deletedAt'])) case_after_refund((string) ($c['leadId'] ?? ''));
     return case_money_view($caseId) + ['entry' => $row];
 }
 
