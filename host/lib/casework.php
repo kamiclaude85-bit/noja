@@ -216,7 +216,7 @@ function case_matches_save(array $b): array {
         $c = $open[$id];
         $name = (string) ($c['name'] ?: 'مشتری');
         $title = fa_num(count($fresh)) . ' آگهی تازه برای ' . $name;
-        $url = '#/cases';
+        $url = '#/cases/' . $id;
         $lead = lead_load((string) ($c['leadId'] ?? ''));
         $users = [];
         $owner = user_by_id(PERM_OWNER_USER);

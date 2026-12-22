@@ -170,6 +170,7 @@ async function renderUsers(view) {
         h('small', null, `${u.username} · ${roleName(u.role)} · ${u.online ? 'آنلاین' : u.lastSeen ? `آخرین فعالیت ${whenShort(u.lastSeen)}` : 'هنوز وارد نشده'}${u.mustChange ? ' · رمز موقت' : ''}`)),
       h('div', { class: 'item-actions' },
         h('button', { class: 'btn sm', type: 'button', onclick: () => userDialog(u) }, 'ویرایش'),
+        h('details', { class: 'more-menu' }, h('summary', { class: 'btn sm' }, 'بیشتر'), h('div', { class: 'more-list' },
         can('leads.assign') ? h('button', { class: 'btn sm', type: 'button', onclick: () => transferDialog(u, data.users, async () => { await load(); draw(); }) }, 'انتقال لیدها') : null,
         App.perms && App.perms.includes('*') ? h('button', { class: 'btn sm', type: 'button', onclick: async () => {
           if (!window.confirm(`«${u.name}» از همهٔ دستگاه‌ها بیرون برود؟`)) return;
@@ -179,7 +180,7 @@ async function renderUsers(view) {
           if (!window.confirm(`رمز «${u.name}» عوض شود؟ رمز قبلی کار نمی‌کند.`)) return;
           try { const r = await api(`/api/users/${encodeURIComponent(u.id)}/reset`, { method: 'POST', body: {} }); showTempPassword(r.user, r.tempPassword); await load(); draw(); } catch (e) { toast(e.message, 'err'); }
         } }, 'رمز موقت تازه'),
-        h('button', { class: 'btn sm danger', type: 'button', onclick: () => deleteUserDialog(u, data.users, async () => { await load(); draw(); }) }, 'حذف'))))));
+        h('button', { class: 'btn sm danger', type: 'button', onclick: () => deleteUserDialog(u, data.users, async () => { await load(); draw(); }) }, 'حذف'))))))));
   const rolesTab = () => h('section', { class: 'card' },
     h('div', { class: 'card-h' }, h('h2', null, 'نقش‌ها'), h('div', { class: 'card-actions' }, h('button', { class: 'btn primary sm', type: 'button', onclick: () => roleDialog(null) }, icon('plus', 'sm'), 'نقش تازه'))),
     h('ul', { class: 'items' }, data.roles.map((r) => h('li', { class: 'item' },

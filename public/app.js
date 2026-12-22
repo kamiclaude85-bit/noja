@@ -352,13 +352,16 @@ const bellPop = $('#bellPop');
 function drawBellPop() {
   const al = alerts();
   const ic = { call: 'phone', visit: 'calendar', sold: 'alert', drop: 'trend' };
-  const mine = App.host && typeof alertsBellItems === 'function' ? alertsBellItems() : [];
-  bellPop.replaceChildren(h('h3', null, 'یادآوری‌ها'),
-    ...(mine.length ? [h('a', { class: 'link', href: '#', style: 'margin:0 12px', onclick: (ev) => { ev.preventDefault(); alertsRead('all'); bellPop.hidden = true; } }, 'همه را خوانده‌شده کن'), ...mine] : []),
+  const mineRows = App.host && typeof alertsBellItems === 'function' ? alertsBellItems(drawBellPop) : [];
+  bellPop.replaceChildren(h('h3', null, 'اعلان‌ها'),
+    ...(App.host ? [h('div', { class: 'bell-tools' },
+      h('button', { class: 'btn sm', type: 'button', onclick: async () => { await alertsRead('all'); drawBellPop(); } }, 'همه خوانده شد'),
+      h('button', { class: 'btn sm', type: 'button', onclick: async () => { await alertsDelete('read'); drawBellPop(); } }, 'پاک کردن خوانده‌ها'))] : []),
+    ...mineRows,
     ...(al.length ? al.slice(0, 20).map((x) => h('a', { class: `alert-item k-${x.kind}`, href: `#/ads?open=${x.token}` },
       icon(ic[x.kind]), h('div', null, h('b', null, x.text), h('small', null, x.sub))))
-      : (mine.length ? [] : [h('p', { class: 'muted', style: 'margin:8px 12px' }, 'یادآوری‌ای نیست.')])));
-  if (App.host) bellPop.append(h('a', { class: 'link bell-all', href: '#/settings?tab=alerts' }, 'اعلان‌های من'));
+      : (mineRows.length ? [] : [h('p', { class: 'muted', style: 'margin:8px 12px' }, 'اعلانی نیست.')])));
+  if (App.host) bellPop.append(h('a', { class: 'link bell-all', href: '#/alerts' }, 'همهٔ اعلان‌ها'), h('a', { class: 'link bell-all', href: '#/settings?tab=alerts' }, 'تنظیم اعلان‌های من'));
 }
 bellBtn.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -407,6 +410,7 @@ function parseRoute() {
   const params = new URLSearchParams(query || '');
   const m = path.match(/^\/run\/([A-Za-z0-9_-]+)/);
   if (m) return { name: 'run', id: m[1], params };
+  if (path === '/alerts') return { name: 'alerts', params }; // all my alerts
   const mc = path.match(/^\/cases\/(C[a-f0-9]{14})$/); // the case page
   if (mc) { params.set('ws', mc[1]); return { name: 'cases', params }; }
   const name = { '/': 'dash', '': 'dash', '/ads': 'ads', '/search': 'search', '/runs': 'runs', '/backup': 'backup', '/settings': 'settings', '/story': 'story', '/errors': 'errors', '/users': 'users', '/visits': 'visits', '/contracts': 'contracts', '/contacts': 'contacts', '/sms-log': 'smsLog', '/my-account': 'myAccount', '/receivables': 'receivables', '/ledger': 'ledger', '/experts-acc': 'expertsAcc', '/finance-report': 'financeReport', '/activity': 'activity', '/market': 'market', '/deals': 'deals', '/prices': 'prices', '/budget': 'search', '/leads': 'leads', '/cases': 'cases' }[path] || 'dash';
@@ -470,6 +474,7 @@ function render() {
       setTitle('تنظیمات'); renderSettings(view, route.params); break;
     case 'story': setTitle('استوری روزانه'); renderStory(view); break;
     case 'errors': setTitle('لاگ خطا'); renderErrors(view); break;
+    case 'alerts': setTitle('اعلان‌ها'); renderAlertsPage(view); break;
     case 'users': setTitle('کاربران و نقش‌ها'); renderUsers(view); break;
     case 'receivables': setTitle('معاملات و طلب‌ها'); renderReceivables(view); break;
     case 'ledger': setTitle('دفتر هزینه و برداشت'); renderLedger(view, route.params); break;

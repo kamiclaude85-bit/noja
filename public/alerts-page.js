@@ -8,7 +8,7 @@
 'use strict';
 
 const Alerts = { items: [], unread: 0, timer: null, deferred: null };
-const ALERT_ICON = { ad_match: 'list', special: 'flame', price_drop: 'trend', sold: 'alert', test: 'bell' };
+const ALERT_ICON = { ad_match: 'list', special: 'flame', price_drop: 'trend', sold: 'alert', test: 'bell', uncalled: 'phone', digest: 'list', system: 'alert', new_lead: 'user', case_ad: 'list', case_new: 'user' };
 
 const alertsStandalone = () => (globalThis.matchMedia && matchMedia('(display-mode: standalone)').matches) || globalThis.navigator.standalone === true;
 const alertsIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent || '');
@@ -32,12 +32,79 @@ async function alertsRead(ids) {
   } catch (_) { /* later */ }
 }
 
-/** What the bell shows from the server: the unread first. */
-function alertsBellItems() {
-  return Alerts.items.slice(0, 12).map((x) => h('a', {
-    class: `alert-item k-${x.kind}${x.read ? '' : ' unread'}`, href: x.url || '#/',
-    onclick: () => { if (!x.read) alertsRead([x.id]); },
-  }, icon(ALERT_ICON[x.kind] || 'bell'), h('div', null, h('b', null, x.title), h('small', null, `${x.body} · ${agoFa(x.at)}`))));
+/** Mark one alert (or several) read or unread. */
+async function alertsSetRead(ids, read) {
+  try {
+    const r = await api('/api/alerts/read', { method: 'POST', body: { ids, read } });
+    Alerts.unread = r.unread || 0;
+    for (const x of Alerts.items) if (ids.includes(x.id)) x.read = read;
+    if (typeof updateShell === 'function') updateShell();
+  } catch (e) { toast(e.message, 'err'); }
+}
+
+/** Delete = hide: ids, or 'read' for every read one. The same alert never comes back (its once-only key stays). */
+async function alertsDelete(ids) {
+  try {
+    const r = await api('/api/alerts/delete', { method: 'POST', body: ids === 'read' ? { read: true } : { ids } });
+    Alerts.unread = r.unread || 0;
+    Alerts.items = ids === 'read' ? Alerts.items.filter((x) => !x.read) : Alerts.items.filter((x) => !ids.includes(x.id));
+    if (typeof updateShell === 'function') updateShell();
+    return r.hidden || 0;
+  } catch (e) { toast(e.message, 'err'); return 0; }
+}
+
+/** One row of the bell or of the page: the link, the read/unread switch and the delete button (the buttons are not inside the link). */
+function alertRow(x, after) {
+  const redraw = () => { if (after) after(); };
+  return h('div', { class: `alert-row${x.read ? '' : ' unread'}` },
+    h('a', { class: `alert-item k-${x.kind}${x.read ? '' : ' unread'}`, href: x.url || '#/', onclick: () => { if (!x.read) { x.read = true; alertsSetRead([x.id], true); } } },
+      icon(ALERT_ICON[x.kind] || 'bell'), h('div', null, h('b', null, x.title), x.body ? h('small', null, x.body) : null, h('small', { class: 'alert-when' }, agoFa(x.at)))),
+    h('div', { class: 'alert-act' },
+      h('button', { class: 'btn ghost icon-only sm', type: 'button', title: x.read ? 'خوانده‌نشده کن' : 'خوانده شد', 'aria-label': x.read ? 'خوانده‌نشده کن' : 'خوانده شد',
+        onclick: async () => { x.read = !x.read; await alertsSetRead([x.id], x.read); redraw(); } }, icon(x.read ? 'eye' : 'check', 'sm')),
+      h('button', { class: 'btn ghost icon-only sm', type: 'button', title: 'پاک کن', 'aria-label': 'پاک کن', onclick: async () => { await alertsDelete([x.id]); redraw(); } }, icon('trash', 'sm'))));
+}
+
+/** What the bell shows from the server (the newest first). */
+function alertsBellItems(after) {
+  return Alerts.items.slice(0, 12).map((x) => alertRow(x, after));
+}
+
+// ---------- «همهٔ اعلان‌ها»: #/alerts ----------
+const AL = { kind: '', unread: false, offset: 0, size: 20, data: null };
+
+async function renderAlertsPage(view) {
+  const box = h('div', { class: 'alerts-page' });
+  view.replaceChildren(pageHead('اعلان‌ها', 'همهٔ اعلان‌های خودتان؛ پاک‌کردن فقط از فهرست شما برمی‌دارد و اعلان تکراری نمی‌آید.'), box);
+  const load = async () => {
+    const q = new URLSearchParams({ limit: String(AL.size), offset: String(AL.offset) });
+    if (AL.kind) q.set('kind', AL.kind);
+    if (AL.unread) q.set('unread', '1');
+    try { AL.data = await api(`/api/alerts?${q}`); } catch (e) { box.replaceChildren(h('div', { class: 'empty' }, icon('alert'), h('b', null, e.message))); return; }
+    Alerts.unread = AL.data.unread || 0;
+    if (typeof updateShell === 'function') updateShell();
+    draw();
+  };
+  const draw = () => {
+    const d = AL.data;
+    const kinds = Object.entries(d.kinds || {});
+    const sel = h('select', { 'aria-label': 'نوع اعلان', onchange: (e) => { AL.kind = e.target.value; AL.offset = 0; load(); } },
+      h('option', { value: '' }, 'همهٔ نوع‌ها'), kinds.map(([k, t]) => h('option', { value: k, selected: AL.kind === k || null }, t)));
+    const un = h('input', { type: 'checkbox', checked: AL.unread || null, onchange: (e) => { AL.unread = e.target.checked; AL.offset = 0; load(); } });
+    const pages = Math.max(1, Math.ceil((d.total || 0) / AL.size));
+    const page = Math.floor(AL.offset / AL.size) + 1;
+    box.replaceChildren(
+      h('section', { class: 'card' },
+        h('div', { class: 'alerts-tools' }, sel, h('label', { class: 'alerts-un' }, un, 'فقط خوانده‌نشده'),
+          h('button', { class: 'btn sm', type: 'button', onclick: async () => { await alertsRead('all'); load(); } }, 'همه خوانده شد'),
+          h('button', { class: 'btn sm', type: 'button', onclick: async () => { await alertsDelete('read'); load(); } }, 'پاک کردن خوانده‌ها')),
+        (d.items || []).length ? h('div', { class: 'alerts-list' }, d.items.map((x) => alertRow(x, load))) : h('div', { class: 'empty' }, icon('bell'), h('b', null, 'اعلانی نیست.')),
+        h('div', { class: 'alerts-pager' },
+          h('button', { class: 'btn sm', type: 'button', disabled: page <= 1 || null, onclick: () => { AL.offset = Math.max(0, AL.offset - AL.size); load(); } }, 'قبلی'),
+          h('span', { class: 'num' }, `${fa(page)} از ${fa(pages)}`),
+          h('button', { class: 'btn sm', type: 'button', disabled: page >= pages || null, onclick: () => { AL.offset += AL.size; load(); } }, 'بعدی'))));
+  };
+  load();
 }
 
 // ---------- the installable app ----------

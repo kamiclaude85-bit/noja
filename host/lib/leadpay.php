@@ -272,8 +272,8 @@ function lead_deadline_tick(int $now): void
             $cur['deadlineSent'] = $mark + (is_array($cur['deadlineSent'] ?? null) ? $cur['deadlineSent'] : []);
             if (lead_update($cur, (int) $cur['version'])) break;
         }
-        notify_send('lead-dl-' . $l['id'] . '-' . $due, '⏳ ' . LP_DEADLINES[$due] . ': لید «' . (($l['name'] ?? '') ?: ($l['phone'] ?? '')) . '»'
-            . (!empty($l['assignedToName']) ? ' (کارشناس: ' . $l['assignedToName'] . ')' : ''), true);
+        if (function_exists('alerts_to_owner')) alerts_to_owner('system', 'lead-dl-' . $l['id'] . '-' . $due, '⏳ ' . LP_DEADLINES[$due], 'لید «' . (($l['name'] ?? '') ?: ($l['phone'] ?? '')) . '»'
+            . (!empty($l['assignedToName']) ? ' (کارشناس: ' . $l['assignedToName'] . ')' : ''), '#/leads?id=' . $l['id']);
     }
 }
 

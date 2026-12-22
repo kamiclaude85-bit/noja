@@ -88,7 +88,7 @@ const RADYAB_BOT_KEY = 'rk_test';
   ok(o.bodies[5].duplicate === true, 'the same event id again is a duplicate');
   ok(o.bodies[9].ignored === true, 'an unknown event type is ignored');
   eq(o.extra, [{ code: 200, calls: 1 }, { code: 200, calls: 0 }, { code: 200, calls: 0 }], 'new lead → one alert at once; the duplicate phone (a note) → none; a sender that throws → still 200');
-  ok(o.callInfo[0] === 'new_lead' && o.callInfo[1] === 'لید جدید از اینستاگرام' && o.callInfo[2].includes('نیما') && o.callInfo[3].startsWith("#/leads?id="), 'alert: kind, title, name in the body, click opens that lead');
+  ok(o.callInfo[0] === 'new_lead' && o.callInfo[1].startsWith('لید جدید: ') && o.callInfo[1].includes('نیما') && !o.callInfo[2].includes('اینستاگرام:') && o.callInfo[3].startsWith("#/leads?id="), 'alert: kind, title, name in the body, click opens that lead');
   eq(o.leadsAfter, 5, 'the lead of the throwing case was still made (3 + 2)');
   eq(o.drop.noId, [200, true], 'no event id: the lead is still made');
   eq(o.drop.badJson, [400, true], 'bad JSON: 400 and a log line');

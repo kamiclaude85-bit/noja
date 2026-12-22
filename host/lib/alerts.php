@@ -20,8 +20,10 @@ declare(strict_types=1);
 
 if (!defined('RADYAB')) { http_response_code(403); exit('Forbidden'); }
 
-const ALERT_EVENTS = ['ad_match' => 'آگهی تازهٔ جورشده', 'special' => 'پیشنهاد ویژه', 'price_drop' => 'کاهش قیمت', 'sold' => 'آگهی فروخته شد', 'new_lead' => 'لید جدید', 'case_ad' => 'آگهی تازه برای پرونده', 'case_new' => 'پروندهٔ تازه'];
+const ALERT_EVENTS = ['ad_match' => 'آگهی تازهٔ جورشده', 'special' => 'پیشنهاد ویژه', 'price_drop' => 'کاهش قیمت', 'sold' => 'آگهی فروخته شد', 'new_lead' => 'لید جدید', 'case_ad' => 'آگهی تازه برای پرونده', 'case_new' => 'پروندهٔ تازه', 'uncalled' => 'لید بی‌تماس', 'digest' => 'خلاصهٔ روزانه', 'system' => 'هشدار سیستم'];
 const ALERT_DEFAULTS = ['dryRun' => true, 'quiet' => ['enabled' => true, 'from' => 22, 'to' => 8], 'pushCap' => 20, 'smsCap' => 3, 'specialPct' => 10, 'relay' => ['url' => '', 'key' => '']];
+/** These replace a message that was always sent (the owner's phone channel): the dry run does not hold them back, and they never push or text. */
+const ALERT_LIVE_KINDS = ['uncalled', 'digest', 'system'];
 const ALERT_KEEP_MS = 60 * 86400000;
 const ALERT_HELD_MAX_MS = 20 * 3600000;
 
@@ -86,9 +88,10 @@ function alerts_prefs(string $userId): array {
     $all = kv_get('alert_prefs', []);
     $p = is_array($all[$userId] ?? null) ? $all[$userId] : [];
     $d = alerts_prefs_default();
-    // «اعلان‌های تیم»: every event of every expert too; on by default for an owner/manager, never for the others
+    // «اعلان‌های تیم»: every event of every expert too; OFF by default, only an owner/manager may switch it on (the key «teamOptIn»;
+    // an old stored «team» was only the default of that time and is ignored)
     $elig = alerts_team_eligible(user_by_id($userId));
-    $d['team'] = $elig && (!array_key_exists('team', $p) || (bool) $p['team']);
+    $d['team'] = $elig && !empty($p['teamOptIn']);
     $d['teamAllowed'] = $elig;
     foreach (['bell', 'push', 'sms'] as $k) if (array_key_exists($k, $p)) $d[$k] = (bool) $p[$k];
     foreach (array_keys(ALERT_EVENTS) as $k) if (isset($p['events']) && is_array($p['events']) && array_key_exists($k, $p['events'])) $d['events'][$k] = (bool) $p['events'][$k];
@@ -102,7 +105,8 @@ function alerts_prefs_save(string $userId, $patch): array {
     $p = is_array($patch) ? $patch : [];
     foreach (['bell', 'push', 'sms'] as $k) if (array_key_exists($k, $p)) $cur[$k] = (bool) $p[$k];
     if (array_key_exists('team', $p) && !empty($cur['teamAllowed'])) $cur['team'] = (bool) $p['team'];
-    unset($cur['teamAllowed']);
+    $cur['teamOptIn'] = !empty($cur['team']);
+    unset($cur['teamAllowed'], $cur['team']);
     if (is_array($p['events'] ?? null)) foreach (array_keys(ALERT_EVENTS) as $k) if (array_key_exists($k, $p['events'])) $cur['events'][$k] = (bool) $p['events'][$k];
     $all[$userId] = $cur;
     kv_set('alert_prefs', $all);
@@ -112,20 +116,47 @@ function alerts_prefs_save(string $userId, $patch): array {
 // ---------- the record (the bell) ----------
 function alerts_day_start(?int $ms = null): int { return (int) strtotime('today', intdiv($ms ?? now_ms(), 1000)) * 1000; }
 
-function alerts_list(string $userId, int $limit = 30): array {
+/** The user's own rows only (a hidden one is never listed). $o: kind, unread (bool), offset. 'total' = rows matching the filter. */
+function alerts_list(string $userId, int $limit = 30, array $o = []): array {
     alerts_tables();
-    $st = db()->prepare("SELECT id, kind, title, body, url, created, read_at FROM radyab_alerts WHERE user_id = ? AND status = 'new' ORDER BY created DESC LIMIT " . max(1, min(100, $limit)));
-    $st->execute([$userId]);
+    $where = "user_id = ? AND status = 'new'";
+    $args = [$userId];
+    if (!empty($o['kind']) && isset(ALERT_EVENTS[(string) $o['kind']])) { $where .= ' AND kind = ?'; $args[] = (string) $o['kind']; }
+    if (!empty($o['unread'])) $where .= ' AND read_at = 0';
+    $cnt = db()->prepare("SELECT COUNT(*) FROM radyab_alerts WHERE $where");
+    $cnt->execute($args);
+    $total = (int) $cnt->fetchColumn();
+    $st = db()->prepare("SELECT id, kind, title, body, url, created, read_at FROM radyab_alerts WHERE $where ORDER BY created DESC LIMIT " . max(1, min(100, $limit)) . ' OFFSET ' . max(0, (int) ($o['offset'] ?? 0)));
+    $st->execute($args);
     $items = array_map(function ($r) { return ['id' => $r['id'], 'kind' => $r['kind'], 'title' => $r['title'], 'body' => $r['body'], 'url' => $r['url'], 'at' => (int) $r['created'], 'read' => (int) $r['read_at'] > 0]; }, $st->fetchAll());
     $u = db()->prepare("SELECT COUNT(*) FROM radyab_alerts WHERE user_id = ? AND status = 'new' AND read_at = 0");
     $u->execute([$userId]);
-    return ['items' => $items, 'unread' => (int) $u->fetchColumn()];
+    return ['items' => $items, 'unread' => (int) $u->fetchColumn(), 'total' => $total];
 }
 
-function alerts_mark_read(string $userId, $ids): void {
+function alerts_mark_read(string $userId, $ids, bool $read = true): void {
     alerts_tables();
-    if ($ids === 'all') { db()->prepare('UPDATE radyab_alerts SET read_at = ? WHERE user_id = ? AND read_at = 0')->execute([now_ms(), $userId]); return; }
-    foreach (array_slice(array_filter((array) $ids, 'is_string'), 0, 100) as $id) db()->prepare('UPDATE radyab_alerts SET read_at = ? WHERE user_id = ? AND id = ? AND read_at = 0')->execute([now_ms(), $userId, $id]);
+    if ($ids === 'all') { if ($read) db()->prepare("UPDATE radyab_alerts SET read_at = ? WHERE user_id = ? AND status = 'new' AND read_at = 0")->execute([now_ms(), $userId]); return; }
+    foreach (array_slice(array_filter((array) $ids, 'is_string'), 0, 100) as $id) {
+        if ($read) db()->prepare("UPDATE radyab_alerts SET read_at = ? WHERE user_id = ? AND id = ? AND status = 'new' AND read_at = 0")->execute([now_ms(), $userId, $id]);
+        else db()->prepare("UPDATE radyab_alerts SET read_at = 0 WHERE user_id = ? AND id = ? AND status = 'new'")->execute([$userId, $id]);
+    }
+}
+
+/**
+ * «Delete» from the bell = hide (status 'hidden'), so the once-only key (UNIQUE user + dedupe) still stops the same alert coming back.
+ * $ids: a list of ids, or 'read' (every read one). Only the signed-in user's own rows. Returns how many were hidden.
+ */
+function alerts_hide(string $userId, $ids): int {
+    alerts_tables();
+    if ($ids === 'read') { $st = db()->prepare("UPDATE radyab_alerts SET status = 'hidden' WHERE user_id = ? AND status = 'new' AND read_at > 0"); $st->execute([$userId]); return $st->rowCount(); }
+    $n = 0;
+    foreach (array_slice(array_filter((array) $ids, 'is_string'), 0, 100) as $id) {
+        $st = db()->prepare("UPDATE radyab_alerts SET status = 'hidden' WHERE user_id = ? AND id = ? AND status = 'new'");
+        $st->execute([$userId, $id]);
+        $n += $st->rowCount();
+    }
+    return $n;
 }
 
 /** Written down (never sent) while the dry run is on: the last 200 lines. */
@@ -168,7 +199,7 @@ function alerts_do_sms(array $row, array $user): string {
 
 /** Which channels this row wants (per the user's choices); the quiet hours and the caps are applied by the caller. */
 function alerts_channels(string $kind, array $prefs, array $user): array {
-    return ['push' => $prefs['push'] && push_subs_of((string) $user['id']) !== [], 'sms' => $kind === 'special' && $prefs['sms'] && (string) $user['phone'] !== '' && ct_sms_ready()];
+    return ['push' => $prefs['push'] && !in_array($kind, ['digest', 'system'], true) && push_subs_of((string) $user['id']) !== [], 'sms' => $kind === 'special' && $prefs['sms'] && (string) $user['phone'] !== '' && ct_sms_ready()];
 }
 
 /**
@@ -183,7 +214,7 @@ function alerts_emit(array $user, string $kind, string $dedupe, string $title, s
     $prefs = alerts_prefs($uid);
     if (!$force && empty($prefs['events'][$kind])) return null;
     $ch = alerts_channels($kind, $prefs, $user);
-    $dry = $s['dryRun'] && !$force;
+    $dry = $s['dryRun'] && !$force && !in_array($kind, ALERT_LIVE_KINDS, true);
     $row = ['id' => rand_id(8), 'user_id' => $uid, 'kind' => $kind, 'dedupe' => mb_substr($dedupe, 0, 120), 'title' => mb_substr($title, 0, 200), 'body' => $body, 'url' => mb_substr($url, 0, 200),
         'created' => now_ms(), 'read_at' => 0, 'status' => $dry ? 'dry' : 'new', 'push_state' => '', 'sms_state' => ''];
     $quiet = alerts_is_quiet($s);
@@ -235,6 +266,49 @@ function alerts_release_held(array $s): int {
         }
     }
     return $n;
+}
+
+/** Every active owner. */
+function alerts_owners(): array {
+    $out = [];
+    foreach (users_all() as $u) if ($u['active'] && perm_is_owner($u)) $out[] = $u;
+    return $out;
+}
+
+/** Owners and managers (the ones who follow the team). */
+function alerts_leaders(): array {
+    $out = [];
+    foreach (users_all() as $u) if ($u['active'] && alerts_team_eligible($u)) $out[] = $u;
+    return $out;
+}
+
+/** A bell-only message to the owner(s): never a push, never an SMS. Once for the same key. Returns how many rows were made. */
+function alerts_to_owner(string $kind, string $dedupe, string $title, string $body, string $url = ''): int {
+    $n = 0;
+    foreach (alerts_owners() as $u) { try { if (alerts_emit($u, $kind, $dedupe, $title, $body, $url)) $n++; } catch (Throwable $e) { /* best-effort */ } }
+    return $n;
+}
+
+/**
+ * The ONE daily digest of late (uncalled) leads for the owner and the managers: the first late lead of the day makes the row, the
+ * next ones of the same day rewrite its text (and make it unread again). No push, no SMS.
+ */
+function alerts_digest_uncalled(string $leadLine, ?int $now = null): void {
+    alerts_tables();
+    $now = $now ?? now_ms();
+    $day = date('Y-m-d', intdiv($now, 1000));
+    $st = kv_get('alert_digest', []);
+    if (!is_array($st) || ($st['day'] ?? '') !== $day) $st = ['day' => $day, 'lines' => []];
+    if (!in_array($leadLine, $st['lines'], true)) $st['lines'][] = $leadLine;
+    kv_set('alert_digest', $st);
+    $title = 'خلاصهٔ امروز: ' . fa_num(count($st['lines'])) . ' لید بیش از ' . fa_num(LEAD_ALERT_HOURS) . ' ساعت کاری بی‌تماس';
+    $body = implode('، ', array_slice($st['lines'], 0, 12)) . (count($st['lines']) > 12 ? '…' : '');
+    foreach (alerts_leaders() as $u) {
+        $key = 'digest:uncalled:' . $day;
+        if (!alerts_emit($u, 'digest', $key, $title, $body, '#/leads')) {
+            db()->prepare("UPDATE radyab_alerts SET title = ?, body = ?, read_at = 0 WHERE user_id = ? AND dedupe = ? AND status = 'new'")->execute([mb_substr($title, 0, 200), $body, (string) $u['id'], $key]);
+        }
+    }
 }
 
 // ---------- finding the events ----------
@@ -364,8 +438,9 @@ function alerts_route(string $path, string $method): void {
     if (!$me) json_out(401, ['error' => 'ورود لازم است.']);
     $uid = (string) $me['id'];
     $b = $method === 'POST' ? body_json(20000) : [];
-    if ($path === '/alerts' && $method === 'GET') json_out(200, alerts_list($uid, (int) ($_GET['limit'] ?? 30)));
-    if ($path === '/alerts/read' && $method === 'POST') { alerts_mark_read($uid, !empty($b['all']) ? 'all' : ($b['ids'] ?? [])); json_out(200, ['ok' => true, 'unread' => alerts_list($uid, 1)['unread']]); }
+    if ($path === '/alerts' && $method === 'GET') json_out(200, alerts_list($uid, (int) ($_GET['limit'] ?? 30), ['kind' => (string) ($_GET['kind'] ?? ''), 'unread' => !empty($_GET['unread']), 'offset' => (int) ($_GET['offset'] ?? 0)]) + ['kinds' => ALERT_EVENTS]);
+    if ($path === '/alerts/read' && $method === 'POST') { alerts_mark_read($uid, !empty($b['all']) ? 'all' : ($b['ids'] ?? []), !array_key_exists('read', $b) || !empty($b['read'])); json_out(200, ['ok' => true, 'unread' => alerts_list($uid, 1)['unread']]); }
+    if ($path === '/alerts/delete' && $method === 'POST') { $n = alerts_hide($uid, !empty($b['read']) ? 'read' : ($b['ids'] ?? [])); json_out(200, ['ok' => true, 'hidden' => $n, 'unread' => alerts_list($uid, 1)['unread']]); }
     if ($path === '/alerts/prefs') {
         if ($method === 'POST') alerts_prefs_save($uid, $b);
         $subs = array_map(function ($r) { return ['id' => $r['id'], 'ua' => $r['ua'], 'at' => (int) $r['created'], 'lastOk' => (int) $r['last_ok']]; }, push_subs_of($uid));

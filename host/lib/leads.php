@@ -695,8 +695,8 @@ function leads_import(array $b): array {
     $out['uncalled'] = $uncalled;
     if ($out['created'] + $out['merged'] > 0) {
         $file = mb_substr(trim((string) ($b['file'] ?? '')), 0, 80);
-        notify_send('leads-import-' . $now, '📥 ' . fa_num($out['created']) . ' لید' . ($file !== '' ? ' از «' . $file . '»' : '') . ' وارد شد'
-            . ($out['merged'] ? '، ' . fa_num($out['merged']) . ' پیام دوباره' : '') . '؛ ' . fa_num($uncalled) . ' تا هنوز بی‌تماس.');
+        if (function_exists('alerts_to_owner')) alerts_to_owner('system', 'leads-import-' . $now, '📥 ' . fa_num($out['created']) . ' لید' . ($file !== '' ? ' از «' . $file . '»' : '') . ' وارد شد',
+            ($out['merged'] ? fa_num($out['merged']) . ' پیام دوباره؛ ' : '') . fa_num($uncalled) . ' تا هنوز بی‌تماس.', '#/leads');
     }
     return $out;
 }
@@ -1021,8 +1021,15 @@ function leads_alert_tick(bool $force = false): int {
         $called = false;
         foreach ($l['notes'] ?? [] as $x) if (($x['kind'] ?? '') === 'call') { $called = true; break; }
         if ($called || lead_work_ms($c, $now, $w) < LEAD_ALERT_HOURS * 3600000) continue;
-        notify_send('lead4h-' . $l['id'], '⏰ لید «' . (($l['name'] ?? '') ?: ($l['phone'] ?? '')) . '» از «' . ($l['source'] ?? '') . '» ' . fa_num(LEAD_ALERT_HOURS) . ' ساعت کاری است بی‌تماس مانده.'
-            . (!empty($l['phone']) ? "\nشماره: " . fa_digits((string) $l['phone']) : ''));
+        if (function_exists('alerts_emit')) {
+            try {
+                $who = (string) ($l['name'] ?? '') !== '' ? (string) $l['name'] : (string) ($l['phone'] ?? 'لید');
+                $to = (string) ($l['assignedTo'] ?? '') !== '' ? user_by_id((string) $l['assignedTo']) : null;
+                if (!$to || !$to['active']) $to = user_by_id(PERM_OWNER_USER);
+                if ($to) alerts_emit($to, 'uncalled', 'uncalled:' . $l['id'], '⏰ بی‌تماس: ' . $who, fa_num(LEAD_ALERT_HOURS) . ' ساعت کاری گذشته و هنوز تماسی ثبت نشده' . (!empty($l['phone']) ? ' · ' . fa_digits((string) $l['phone']) : ''), '#/leads?id=' . $l['id']);
+                alerts_digest_uncalled($who . (!empty($l['assignedToName']) ? ' (' . $l['assignedToName'] . ')' : ''), $now);
+            } catch (Throwable $e) { err_record('php', $e->getMessage(), basename($e->getFile()), $e->getLine(), ''); }
+        }
         // marked even when no phone channel is set up: turning one on later sends no old alerts
         for ($i = 0; $i < 3; $i++) {
             $cur = lead_load($l['id']);

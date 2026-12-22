@@ -32,7 +32,7 @@ function autoSearchesFor(leads) {
     const band = M.priceBand(w);
     const models = (w.models || []).filter((m) => m && m.label);
     for (const m of models.length ? models : [null]) {
-      const x = { label: m ? m.label.replace(/s*(.*)$/, '') : '', yearMin: w.yearMin || null, yearMax: w.yearMax || null, lo: Math.round(band.lo), hi: Math.round(band.hi) };
+      const x = { label: m ? m.label.replace(/\s*\(.*\)$/, '') : '', yearMin: w.yearMin || null, yearMax: w.yearMax || null, lo: Math.round(band.lo), hi: Math.round(band.hi) };
       const k = [x.label, x.yearMin, x.yearMax, x.lo, x.hi].join('|');
       if (seen.has(k)) continue; // leads that share a model (and years, band) share one search
       seen.add(k);
@@ -40,6 +40,23 @@ function autoSearchesFor(leads) {
     }
   }
   return out;
+}
+
+const CAR_MODELS = require('./car-models');
+const faToEn = (s) => String(s).replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+const nameKey = (s) => faToEn(s).replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim().toLowerCase();
+const CAR_KEYS = CAR_MODELS.map((m) => [nameKey(m), m]);
+
+/**
+ * A bare model («206») as the catalog names it with its brand («پژو 206»): Bama and Hamrah find a model by brand + model.
+ * A name that already is a catalog name is kept; an unknown or an unclear one is returned as it came.
+ */
+function fullModelName(label) {
+  const k = nameKey(label || '');
+  if (!k) return label;
+  if (CAR_KEYS.some(([key]) => key === k)) return label;
+  const hit = CAR_KEYS.filter(([key]) => key.endsWith(` ${k}`)).sort((a, b) => a[0].length - b[0].length);
+  return hit.length && (hit.length === 1 || hit[0][0].length < hit[1][0].length) ? hit[0][1] : label;
 }
 
 /** The criteria of one search on one site, or null when that site cannot take it (Bama and Hamrah need a model). */
@@ -50,7 +67,7 @@ function autoCriteria(x, site) {
     return { ...base, source: 'divar', query: x.label, searchUrl: searchUrl || undefined };
   }
   if (!x.label) return null;
-  return { ...base, source: site, query: x.label };
+  return { ...base, source: site, query: fullModelName(x.label) };
 }
 
 /** Queue the searches (ahead of the daily auto ones), at most 10 a day, none twice in 12 hours or while queued/running. */
@@ -133,4 +150,4 @@ function startLeadMatching({ cloud, store, log = () => {} }) {
   return { run, stop: () => { clearTimeout(first); clearInterval(timer); } };
 }
 
-module.exports = { autoCriteria, autoSearchesFor, queueAutoSearches, leadMatchTick, startLeadMatching, EVERY };
+module.exports = { fullModelName, autoCriteria, autoSearchesFor, queueAutoSearches, leadMatchTick, startLeadMatching, EVERY };

@@ -496,7 +496,20 @@ body.signed-out .shell, body.signed-out .bottom-nav { display: none; }
 .bell-count { position: absolute; top: 2px; inset-inline-end: 2px; min-width: 18px; height: 18px; border-radius: 99px; background: var(--bad); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; padding: 0 4px; }
 .alert-item { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r-sm); text-decoration: none; }
 .alert-item:hover { background: var(--surface-2); }
-.alert-item .icon { margin-top: 3px; color: var(--text-3); }
+.alert-item .icon { margin-top: 3px; color: var(--text-3); flex: none; }
+.alert-row { display: flex; align-items: flex-start; gap: 2px; border-radius: var(--r-sm); }
+.alert-row.unread { background: color-mix(in srgb, var(--accent, #2f6fed) 7%, transparent); }
+.alert-row .alert-item { flex: 1; min-width: 0; }
+.alert-item > div { min-width: 0; overflow-wrap: anywhere; }
+.alert-item small { display: block; }
+.alert-item .alert-when { margin-top: 2px; }
+.alert-act { display: flex; flex: none; gap: 0; padding-top: 4px; }
+.bell-tools { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 12px 6px; }
+.bell-all { display: block; margin: 6px 12px; }
+.alerts-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.alerts-un { display: inline-flex; gap: 6px; align-items: center; }
+.alerts-pager { display: flex; gap: 12px; align-items: center; justify-content: center; margin-top: 10px; }
+@media (max-width: 640px) { #bellPop { inset-inline-end: 8px; inset-inline-start: 8px; width: auto; max-width: calc(100vw - 16px); } #bellPop .alert-act .btn { min-width: 36px; } }
 .alert-item.k-call .icon, .alert-item.k-sold .icon { color: var(--bad); }
 .alert-item.k-drop .icon { color: var(--good); }
 .alert-item b { display: block; font-size: 14px; font-weight: 500; }
@@ -577,6 +590,12 @@ a.item-main:hover b { text-decoration: underline; }
 .item-main b { font-size: 14.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item-main small { color: var(--text-3); font-size: 12.5px; }
 .item-actions { display: flex; gap: 6px; align-items: center; flex: none; }
+.more-menu { position: relative; }
+.more-menu > summary { list-style: none; cursor: pointer; }
+.more-menu > summary::-webkit-details-marker { display: none; }
+.more-menu .more-list { position: absolute; inset-inline-end: 0; top: calc(100% + 4px); z-index: 30; display: flex; flex-direction: column; gap: 4px; min-width: 190px; padding: 6px; background: var(--surface, #fff); border: 1px solid var(--line, #d8d8d8); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.14); }
+.more-menu .more-list .btn { justify-content: flex-start; width: 100%; white-space: nowrap; }
+@media (max-width: 640px) { .item { flex-wrap: wrap; } .item .item-actions { flex-wrap: wrap; } }
 .bad { color: var(--bad); }
 
 /* funnel */

@@ -26,13 +26,16 @@ $out['group'] = array_values(array_filter($rows, fn ($r) => strpos($r['message']
 err_record('php', 'TypeError: lead علی رضایی 09123456789', '/x/lib/leads.php', 5, 'owner');
 $out['lead'] = array_values(array_filter(err_list()['errors'], fn ($r) => $r['path'] === 'leads.php'));
 
-// alert: 10 in an hour is one message; more in the same hour is still one; the next hour, another
+// alert: 10 in an hour is one message; more in the same hour is still one; an hour later still one (once a day, in the owner's bell); a day later, another
 db()->exec("DELETE FROM radyab_errors WHERE message LIKE 'alert-test%'");
 kv_set('err_alerts', []);
 for ($i = 0; $i < 25; $i++) err_record('bot', 'alert-test one', 'scanner.js', 1);
 $out['alerts1'] = count(kv_get('err_alerts', []));
 $fp = db()->query("SELECT fp FROM radyab_errors WHERE message = 'alert-test one'")->fetchColumn();
 db()->prepare('UPDATE radyab_errors SET alerted_at = ? WHERE fp = ?')->execute([now_ms() - 2 * 3600000, $fp]);
+err_record('bot', 'alert-test one', 'scanner.js', 1);
+$out['alertsSameDay'] = count(kv_get('err_alerts', []));
+db()->prepare('UPDATE radyab_errors SET alerted_at = ? WHERE fp = ?')->execute([now_ms() - 25 * 3600000, $fp]);
 err_record('bot', 'alert-test one', 'scanner.js', 1);
 $alerts = kv_get('err_alerts', []);
 $out['alerts2'] = count($alerts);

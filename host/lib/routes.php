@@ -151,7 +151,7 @@ function route_rules(): array {
         [['POST'], '#^/sms/campaigns/(S[a-f0-9]{10})/run$#', 'perm', 'sms.bulk'],
         // alerts of each expert: the bell, the choices, the phone (any signed-in user); the global settings need settings.manage
         [['GET'], '#^/alerts$#', 'user', null],
-        [['POST'], '#^/alerts/(read|subscribe|unsubscribe|test)$#', 'user', null],
+        [['POST'], '#^/alerts/(read|delete|subscribe|unsubscribe|test)$#', 'user', null],
         [['GET', 'POST'], '#^/alerts/prefs$#', 'user', null],
         [['GET', 'POST'], '#^/alerts/settings$#', 'perm', 'settings.manage'],
         [['GET'], '#^/errors$#', 'perm', 'errors.view'],

@@ -268,7 +268,8 @@ async function main() {
       assert.equal(out.group[0].message, 'Undefined variable at [شماره]');
       assert.equal(out.lead[0].message, 'TypeError (در بخش لیدها)');
       assert.equal(out.alerts1, 1, '25 in an hour: one message');
-      assert.equal(out.alerts2, 2, 'an hour later: one more');
+      assert.equal(out.alertsSameDay, 1, 'two hours later: still one (at most one a day per error)');
+      assert.equal(out.alerts2, 2, 'a day later: one more');
       assert.match(out.alertText, /۱۰ بار|۲۶ بار|بار در یک ساعت/, 'the message tells the count');
       assert.equal(out.oldLeft, 0, 'older than 90 days is gone');
       assert.ok(out.purged >= 1);

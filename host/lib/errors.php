@@ -15,7 +15,7 @@ declare(strict_types=1);
 if (!defined('RADYAB')) { http_response_code(403); exit('Forbidden'); }
 
 const ERR_KEEP_DAYS = 90;
-const ERR_ALERT_AT = 10;          // the same error this many times in an hour: one message (at most one an hour per error)
+const ERR_ALERT_AT = 10;          // the same error this many times in an hour: one message (at most one a day per error, in the owner's bell)
 const ERR_MSG_MAX = 300;
 const ERR_SOURCES = ['php', 'browser', 'bot'];
 // code that handles leads: its messages may carry a lead's words, so only their kind is kept
@@ -112,10 +112,10 @@ function err_record(string $source, string $message, string $path = '', int $lin
     }
 }
 
-/** The same error ERR_ALERT_AT times in an hour: one message, at most one an hour for that error, with the count. */
+/** The same error ERR_ALERT_AT times in an hour: one bell message to the owner, at most one a day for that error, with the count. */
 function err_alert(string $fp, string $msg, string $source, int $total, int $hourN, int $alertedAt, int $id): void {
     $now = now_ms();
-    if ($hourN < ERR_ALERT_AT || $now - $alertedAt < 3600000) return;
+    if ($hourN < ERR_ALERT_AT || $now - $alertedAt < 86400000) return;
     db()->prepare('UPDATE radyab_errors SET alerted_at = ? WHERE id = ?')->execute([$now, $id]);
     $text = "⚠️ خطای تکراری در ردیاب: «" . mb_substr($msg, 0, 120) . '» — ' . strtr((string) $hourN, ['0' => '۰', '1' => '۱', '2' => '۲', '3' => '۳', '4' => '۴', '5' => '۵', '6' => '۶', '7' => '۷', '8' => '۸', '9' => '۹'])
         . ' بار در یک ساعت (جمعاً ' . strtr((string) $total, ['0' => '۰', '1' => '۱', '2' => '۲', '3' => '۳', '4' => '۴', '5' => '۵', '6' => '۶', '7' => '۷', '8' => '۸', '9' => '۹']) . ').';
@@ -123,8 +123,9 @@ function err_alert(string $fp, string $msg, string $source, int $total, int $hou
     $log[] = ['fp' => $fp, 'at' => $now, 'n' => $hourN, 'total' => $total, 'source' => $source, 'text' => $text];
     kv_set('err_alerts', array_slice($log, -30));
     try {
-        if (!function_exists('notify_send')) require_once __DIR__ . '/notify.php';
-        notify_send('err:' . $fp . ':' . intdiv($now, 3600000), $text, false);
+        // the owner's bell (once a day for the same error; the key carries the day), never an SMS
+        if (!function_exists('alerts_to_owner')) require_once __DIR__ . '/alerts.php';
+        alerts_to_owner('system', 'err:' . $fp . ':' . date('Y-m-d', intdiv($now, 1000)), '⚠️ خطای تکراری در ردیاب', $text, '#/errors');
     } catch (Throwable $e) { /* silent */ }
 }
 

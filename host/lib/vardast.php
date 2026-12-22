@@ -137,7 +137,7 @@ function vardast_handle(string $raw, array $h, ?int $nowS = null): array {
         err_record('php', 'vardast: ' . $e->getMessage(), basename($e->getFile()), $e->getLine(), '');
         // a failed event must not stay «seen»: its id goes, so the retry (we answer 500) is processed and the lead is not lost
         try { db()->prepare('DELETE FROM radyab_vardast_events WHERE id = ?')->execute([$eid]); } catch (Throwable $e2) { /* the retry then reads «duplicate» */ }
-        vardast_note($type, $phone, 'خطا (دوباره امتحان می‌شود): ' . mb_substr(preg_replace('/d{6,}/', '#', $e->getMessage()), 0, 80));
+        vardast_note($type, $phone, 'خطا (دوباره امتحان می‌شود): ' . mb_substr(preg_replace('/\d{6,}/', '#', $e->getMessage()), 0, 80));
         return [500, ['ok' => false, 'error' => 'retry']];
     }
     db()->prepare('UPDATE radyab_vardast_events SET result = ? WHERE id = ?')->execute([mb_substr($result, 0, 24), $eid]);
@@ -178,9 +178,31 @@ function vardast_apply(string $type, string $eid, array $d): string {
 }
 
 /**
- * Instant «لید جدید» alert for a lead Vardast just made (never for the duplicate note). Goes to the assignee; with none,
- * to every active user who may view leads. The alerts system decides by the user's own alert settings and the dry-run flag
- * (dry-run = a log line only). Never throws. Under vardast_receive it runs after the answer has been sent.
+ * What the customer wrote, without our own wrapper: «لید از وردست · اینستاگرام: @x» and «comment:»-style field names are dropped.
+ * Returns the first useful line (the car wanted, or the message), at most $max letters.
+ */
+function vardast_request_line(string $text, int $max = 70): string {
+    $keep = [];
+    foreach (preg_split('/\R/u', $text) ?: [] as $ln) {
+        $ln = trim((string) $ln);
+        if ($ln === '' || preg_match('/^(لید از وردست|از وردست دوباره آمد|سفارش از وردست)/u', $ln)) continue;
+        $ln = trim((string) preg_replace('/^اینستاگرام\s*:\s*@?[\w.]+\s*/u', '', $ln));
+        $ln = trim((string) preg_replace('/^[\w.@-]{1,40}\s*:\s*/u', '', $ln)); // «comment: …», «message: …»: the field name goes
+        if ($ln !== '') $keep[] = $ln;
+    }
+    return mb_substr(trim((string) preg_replace('/\s+/u', ' ', implode(' ', $keep))), 0, $max);
+}
+
+/** The car a lead wants (its first wanted model), or ''. */
+function vardast_lead_car(array $lead, string $line): string {
+    foreach ((array) ($lead['want']['models'] ?? []) as $m) { $t = trim((string) (is_array($m) ? ($m['label'] ?? '') : $m)); if ($t !== '') return $t; }
+    return $line;
+}
+
+/**
+ * Instant «لید جدید» alert for a lead Vardast just made (never for the duplicate note). It goes ONLY to the assignee; with none,
+ * to the owner. The title carries who and what: the name, the phone and the car. The alerts system decides by the user's own alert
+ * settings and the dry-run flag (dry-run = a log line only). Never throws. Under vardast_receive it runs after the answer has been sent.
  * $GLOBALS['vardast_alert_sender'] replaces alerts_emit (tests).
  */
 function vardast_alert_new_lead(array $lead, string $text): void {
@@ -188,18 +210,16 @@ function vardast_alert_new_lead(array $lead, string $text): void {
         try {
             $send = $GLOBALS['vardast_alert_sender'] ?? 'alerts_emit';
             $s = alerts_settings();
-            $cache = [];
             $a = (string) ($lead['assignedTo'] ?? '');
-            // the assignee, or with none every user who may view leads; plus the owners/managers who follow the team (one entry each)
-            if ($a !== '') $to = alerts_recipients($lead, $cache);
-            else { $viewers = []; foreach (users_all() as $u) if ($u['active'] && perm_has(user_perms($u), 'leads.view')) $viewers[] = $u; $to = alerts_recipients($lead, $cache, $viewers); }
-            $line = mb_substr(trim(preg_replace('/s+/u', ' ', $text)), 0, 70);
-            $body = trim(trim((string) ($lead['name'] ?? '')) . ($line !== '' ? ' — ' . $line : ''), ' —');
-            foreach ($to as $r) {
-                $u = $r['user'];
-                try { $send($u, 'new_lead', 'new_lead:' . $lead['id'], alerts_team_prefix($lead, $r) . 'لید جدید از اینستاگرام', $body, '#/leads?id=' . $lead['id'], $s); }
-                catch (Throwable $e) { err_record('php', 'vardast alert: ' . $e->getMessage(), basename($e->getFile()), $e->getLine(), ''); }
-            }
+            $u = $a !== '' ? user_by_id($a) : null;
+            if (!$u || !$u['active']) $u = user_by_id(PERM_OWNER_USER);
+            if (!$u) return;
+            $line = vardast_request_line($text);
+            $who = trim(trim((string) ($lead['name'] ?? '')) . ' ' . (!empty($lead['phone']) ? fa_digits((string) $lead['phone']) : ''));
+            $car = vardast_lead_car($lead, $line);
+            $title = 'لید جدید' . ($who !== '' ? ': ' . $who : '') . ($car !== '' ? ' · ' . mb_substr($car, 0, 40) : '');
+            try { $send($u, 'new_lead', 'new_lead:' . $lead['id'], $title, $line, '#/leads?id=' . $lead['id'], $s); }
+            catch (Throwable $e) { err_record('php', 'vardast alert: ' . $e->getMessage(), basename($e->getFile()), $e->getLine(), ''); }
         } catch (Throwable $e) {
             try { err_record('php', 'vardast alert: ' . $e->getMessage(), basename($e->getFile()), $e->getLine(), ''); } catch (Throwable $e2) { /* never fail the webhook */ }
         }

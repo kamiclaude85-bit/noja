@@ -148,7 +148,7 @@ function visits_tick(int $now): void
         foreach (leads_all() as $l) {
             $dl = (int) ($l['decisionDeadline'] ?? 0);
             if ($dl <= 0 || $dl > $now || (int) ($l['decisionNoted'] ?? 0) >= $dl || in_array($l['stage'] ?? 'new', LEAD_CLOSED_STAGES, true)) continue;
-            notify_send('decision-' . $l['id'] . '-' . $dl, '⏰ مهلت ۴۸ ساعتهٔ تصمیم خریدار گذشت: «' . (($l['name'] ?? '') ?: ($l['phone'] ?? '')) . '»' . (!empty($l['assignedToName']) ? ' (کارشناس: ' . $l['assignedToName'] . ')' : ''), true);
+            if (function_exists('alerts_to_owner')) alerts_to_owner('system', 'decision-' . $l['id'] . '-' . $dl, '⏰ مهلت ۴۸ ساعتهٔ تصمیم خریدار گذشت', 'لید «' . (($l['name'] ?? '') ?: ($l['phone'] ?? '')) . '»' . (!empty($l['assignedToName']) ? ' (کارشناس: ' . $l['assignedToName'] . ')' : ''), '#/leads?id=' . $l['id']);
             lead_mutate((string) $l['id'], function (&$rec) use ($now) { $rec['decisionNoted'] = $now; return null; });
         }
     } catch (Throwable $e) { /* same */ }

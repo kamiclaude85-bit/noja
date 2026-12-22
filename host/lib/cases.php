@@ -235,6 +235,30 @@ function case_patch(string $id, array $b): array {
     return case_for_api($saved);
 }
 
+/** The confirmed deposit of this case that was not given back (the case ledger's held service deposit, or the lead's confirmed prepay minus refunds). */
+function case_held_deposit(array $rec): int {
+    if (!empty($rec['ledgerOn'])) {
+        $s = case_ledger_summary(case_ledger_rows((string) $rec['id']));
+        return max(0, (int) $s['heldService'] + (int) $s['heldPurchase']);
+    }
+    return (int) case_money(lead_load((string) ($rec['leadId'] ?? '')))['received'];
+}
+
+/** After a cancel the lead is closed as lost with the same reason (no sms, no alert). A lead already closed as lost stays as it is. */
+function case_close_lead_lost(array $case, string $reason, string $note): void {
+    try {
+        $lead = lead_load((string) ($case['leadId'] ?? ''));
+        if (!$lead || ($lead['stage'] ?? '') === 'lost') return;
+        $now = now_ms();
+        $lead['prevStage'] = $lead['stage'] ?? 'new';
+        $lead['stage'] = 'lost';
+        $lead['lostAt'] = $now;
+        $lead['lostReason'] = $reason;
+        lead_note_add($lead, 'پرونده لغو شد: ' . $reason . ($note !== '' ? ' — ' . $note : ''), $now);
+        lead_update($lead, (int) ($lead['version'] ?? 1));
+    } catch (Throwable $e) { err_record('php', $e->getMessage(), basename($e->getFile()), $e->getLine(), ''); }
+}
+
 /** Soft delete: the case leaves the list with a reason, a date and who did it; it shows under «حذف‌شده‌ها». */
 function case_delete(string $id, array $b): array {
     $rec = case_load($id);
@@ -244,6 +268,13 @@ function case_delete(string $id, array $b): array {
     if (!in_array($reason, CASE_DELETE_REASONS, true)) throw new CrmError('دلیل حذف را از فهرست انتخاب کن.');
     $note = mb_substr(trim((string) ($b['note'] ?? '')), 0, 300);
     if ($reason === 'سایر' && $note === '') throw new CrmError('برای «سایر» یک توضیح کوتاه بنویس.');
+    // a confirmed deposit nobody has refunded: cancelling needs an explicit choice (refund first, or cancel with the deposit still held)
+    $held = case_held_deposit($rec);
+    if ($held > 0) {
+        if (($b['deposit'] ?? '') !== 'held') throw new CrmError('بیعانهٔ ' . number_format($held) . ' تومان هنوز نزد ما نگه داشته شده؛ اول بازپرداخت را ثبت کن یا «لغو با نگه‌داشتن بیعانه» را انتخاب کن.');
+        $held_note = 'بیعانهٔ ' . number_format($held) . ' تومان بدون بازپرداخت نگه داشته شد.';
+        $note = trim($note . ' ' . $held_note);
+    }
     $rec['deletedAt'] = now_ms();
     $rec['deletedBy'] = lead_actor_name();
     $rec['deleteReason'] = $reason;
@@ -251,6 +282,7 @@ function case_delete(string $id, array $b): array {
     $saved = case_update($rec, (int) $rec['version']);
     if (!$saved) throw new CrmError('این پرونده هم‌زمان تغییر کرد؛ دوباره امتحان کن.');
     act_log('case_delete', (string) ($saved['name'] ?: 'پرونده'), $reason . ($note !== '' ? ' — ' . $note : ''));
+    case_close_lead_lost($saved, $reason, $note);
     return case_for_api($saved);
 }
 

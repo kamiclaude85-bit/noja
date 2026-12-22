@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const ROOT = path.join(__dirname, '..');
+const PERM_OWNER = 'owner';
 
 function findPhp() {
   for (const c of [process.env.PHP_BIN, 'php', 'C:\\xampp\\php\\php.exe'].filter(Boolean)) {
@@ -35,7 +36,9 @@ const RADYAB_BOT_KEY = 'rk_test';
   assert.ok(start === 0 || !/(Warning|Notice|Deprecated|Fatal error)/.test(raw.slice(0, start)), 'PHP warning: ' + raw.slice(0, start).slice(0, 400));
   const o = JSON.parse(raw.slice(start));
   const team = Object.fromEntries(o.defaults);
-  assert.deepEqual([team.mgr, team.s1, team.s2], [true, false, false], 'team on by default for a manager, off for sales');
+  assert.deepEqual([team.mgr, team.s1, team.s2], [false, false, false], 'team alerts are OFF by default for everybody');
+  assert.deepEqual(o.staleIgnored, [false, false], 'an old stored team=true is ignored');
+  assert.deepEqual(o.teamOffRcpts, ['s1'], 'team off: only the assignee hears an event');
   assert.equal(o.teamOn.length, 3, 'assignee + owner + manager');
   assert.ok(o.teamOn.includes('s1') && o.teamOn.includes('mgr*') && o.teamOn.some((x) => x !== 's1' && x !== 'mgr*' && x.endsWith('*')), 'the assignee plainly, the team members marked');
   assert.deepEqual(o.dedupe.filter((x) => x.startsWith('mgr')), ['mgr'], 'a manager who is also the assignee is one entry, not a team one');
@@ -44,13 +47,10 @@ const RADYAB_BOT_KEY = 'rk_test';
   assert.deepEqual(o.salesCannot[0], false, 'a sales user cannot turn the team on');
   assert.ok(!o.salesCannot[1].some((x) => x.startsWith('s2')));
   assert.deepEqual(o.allOff, ['s1'], 'every team pref off: only the assignee');
-  const byLead = o.sent.map(([u, title]) => [u, title.startsWith('[parsa] '), title.startsWith('[')]);
-  const toS1 = o.sent.filter(([u]) => u === 's1')[0];
-  assert.ok(toS1 && !toS1[1].startsWith('['), 'the assignee has no prefix');
-  assert.ok(o.sent.some(([u, t]) => u !== 's1' && t.startsWith('[parsa] ')), 'team members see the expert name');
-  assert.equal(o.sent.filter(([u, t]) => u === 'mgr' && t.startsWith('[مدیر]')).length, 0, 'no prefix on the own alert of the assignee manager');
-  assert.equal(new Set(o.sent.map(([u, t]) => u + '|' + t)).size, o.sent.length);
-  assert.equal(byLead.length, 5, 'L3: s1+owner+manager, L4: mgr+owner');
+  assert.deepEqual(o.sent.map(([u]) => u), ['s1', 'mgr', PERM_OWNER], 'a new lead goes only to its assignee (unassigned: the owner), even with the team on');
+  assert.ok(o.sent.every(([, t]) => t.startsWith('لید جدید: نیما ') && !t.startsWith('[')), 'the title carries the name');
+  assert.ok(o.sent.every(([, t]) => t.includes('۰۹۱۲۰۰۰۰۰۰۰')), 'and the phone');
+  assert.ok(o.sent.every(([, , b]) => b === 'پژو 206 می‌خواهم'), 'the body has no «اینستاگرام: @x comment:» wrapper');
   console.log('teamalerts test: all checks passed');
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });

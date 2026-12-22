@@ -243,10 +243,20 @@ function csDeleteDialog(c, onDone) {
   const note = h('input', { maxlength: 300, placeholder: 'توضیح کوتاه (برای «سایر» لازم است)' });
   const chips = h('div', { class: 'chips' }, CS.data.reasons.map((r) => h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': 'false',
     onclick: (e) => { reason = r; $$('button', chips).forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget))); } }, r)));
-  openDialog(`حذف پروندهٔ «${csName(c)}»`, h('div', null, h('p', { class: 'muted' }, 'پرونده پاک نمی‌شود؛ با دلیل و ردپا به «حذف‌شده‌ها» می‌رود.'), chips, note), (close) => [
+  // a confirmed deposit nobody gave back: the choice is explicit (refund first, or cancel with it still held)
+  const held = c.ledgerOn && c.ledger ? Math.max(0, (c.ledger.heldService || 0) + (c.ledger.heldPurchase || 0)) : Math.max(0, (c.money && c.money.received) || 0);
+  let keep = false;
+  const choose = (v) => { keep = v; for (const b of $$('.cs-dep button', box)) b.setAttribute('aria-pressed', String((b.dataset.k === 'keep') === v)); };
+  const box = h('div', null, h('p', { class: 'muted' }, 'پرونده پاک نمی‌شود؛ با دلیل و ردپا به «حذف‌شده‌ها» می‌رود. لید هم با همین دلیل «منصرف» بسته می‌شود.'), chips, note,
+    held > 0 ? h('div', { class: 'cs-dep' }, h('p', { class: 'form-error' }, 'بیعانهٔ ' + fa(Math.round(held / 10000) / 100) + ' میلیون تومان هنوز بازپرداخت نشده.'),
+      h('div', { class: 'chips' },
+        h('button', { class: 'chip-btn', type: 'button', 'data-k': 'refund', 'aria-pressed': 'false', onclick: () => { closeOverlay(); if (typeof cwRefund === 'function') cwRefund(c); else toast('از صفحهٔ پرونده «بازگرداندن بیعانه» را بزنید', 'err'); } }, 'اول بازپرداخت را ثبت می‌کنم'),
+        h('button', { class: 'chip-btn', type: 'button', 'data-k': 'keep', 'aria-pressed': 'false', onclick: () => choose(true) }, 'لغو با نگه‌داشتن بیعانه (در یادداشت ثبت می‌شود)'))) : null);
+  openDialog(`حذف پروندهٔ «${csName(c)}»`, box, (close) => [
     h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
     h('button', { class: 'btn danger', type: 'button', onclick: async () => {
       if (!reason) { toast('دلیل حذف را انتخاب کنید', 'err'); return; }
-      try { await api(`/api/cases/${c.id}/delete`, { method: 'POST', body: { reason, note: note.value } }); close(); closeOverlay(); toast('پرونده حذف شد (در «حذف‌شده‌ها» می‌ماند)'); await csLoad(); csDraw(); if (onDone) onDone(); } catch (e) { toast(e.message, 'err'); }
+      if (held > 0 && !keep) { toast('برای بیعانه یکی از دو راه را انتخاب کنید', 'err'); return; }
+      try { await api(`/api/cases/${c.id}/delete`, { method: 'POST', body: { reason, note: note.value, deposit: keep ? 'held' : '' } }); close(); closeOverlay(); toast('پرونده حذف شد (در «حذف‌شده‌ها» می‌ماند)'); await csLoad(); csDraw(); if (onDone) onDone(); } catch (e) { toast(e.message, 'err'); }
     } }, 'حذف')]);
 }
