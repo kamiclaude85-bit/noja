@@ -258,7 +258,7 @@ function cpEditor(view) {
   const drawSvc = () => {
     svcBox.replaceChildren(...svc.map((x, i) => h('div', { class: 'crm-row' },
       h('select', { onchange: (e) => { x.code = e.target.value; redraw(); } }, items.map((it) => h('option', { value: it.code, selected: it.code === x.code || null }, `${it.code} · ${it.title}`))),
-      h('input', { type: 'number', min: 1, max: 20, value: x.qty, style: 'width:64px', oninput: (e) => { x.qty = Math.max(1, Number(e.target.value) || 1); redraw(); } }),
+      h('input', { type: 'number', min: 1, max: 20, value: x.qty, class: 'w-xs', oninput: (e) => { x.qty = Math.max(1, Number(e.target.value) || 1); redraw(); } }),
       svc.length > 1 ? h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'حذف', onclick: () => { svc.splice(i, 1); drawSvc(); redraw(); } }, icon('x', 'sm')) : null)),
       items.length ? h('button', { class: 'btn ghost sm', type: 'button', onclick: () => { svc.push({ code: items[0].code, qty: 1 }); drawSvc(); redraw(); } }, icon('plus', 'sm'), 'خدمت') : null);
   };

@@ -75,7 +75,7 @@ const AL = { kind: '', unread: false, offset: 0, size: 20, data: null };
 
 async function renderAlertsPage(view) {
   const box = h('div', { class: 'alerts-page' });
-  view.replaceChildren(pageHead('اعلان‌ها', 'همهٔ اعلان‌های خودتان؛ پاک‌کردن فقط از فهرست شما برمی‌دارد و اعلان تکراری نمی‌آید.'), box);
+  view.replaceChildren(h('div', { class: 'page narrow-ish' }, pageHead('اعلان‌ها', 'همهٔ اعلان‌های خودتان؛ پاک‌کردن فقط از فهرست شما برمی‌دارد و اعلان تکراری نمی‌آید.'), box));
   const load = async () => {
     const q = new URLSearchParams({ limit: String(AL.size), offset: String(AL.offset) });
     if (AL.kind) q.set('kind', AL.kind);
@@ -214,8 +214,8 @@ async function alertsGlobalCard() {
     const num = (v, suffix) => unitField({ suffix, value: v == null ? '' : String(v) });
     const dig = (el) => Number(moneyDigits(el.value) || 0);
     const qFrom = num(s.quiet.from, 'ساعت'); const qTo = num(s.quiet.to, 'ساعت'); const cap = num(s.pushCap, 'اعلان'); const smsCap = num(s.smsCap, 'پیامک'); const pct = num(s.specialPct, 'درصد');
-    const relay = h('input', { type: 'url', value: s.relay.url, dir: 'ltr', placeholder: 'خالی = ارسال مستقیم', style: 'width:100%' });
-    const relayKey = h('input', { type: 'text', value: s.relay.key, dir: 'ltr', placeholder: 'کلید رله (اگر دارید)', style: 'width:100%' });
+    const relay = h('input', { type: 'url', value: s.relay.url, dir: 'ltr', placeholder: 'خالی = ارسال مستقیم', class: 'w-full' });
+    const relayKey = h('input', { type: 'text', value: s.relay.key, dir: 'ltr', placeholder: 'کلید رله (اگر دارید)', class: 'w-full' });
     const row = (label, ...c) => h('div', { class: 'fn-row' }, h('span', { class: 'fn-main' }, h('b', null, label)), h('span', { style: 'display:flex;gap:6px;align-items:center' }, c));
     card.replaceChildren(card.firstChild,
       h('div', { class: 'fn-list' },

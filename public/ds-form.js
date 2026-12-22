@@ -42,3 +42,13 @@ function dsDialogBody(sections, err) {
   body.addEventListener('change', dirty);
   return body;
 }
+
+/** A file input with its own Persian button and file name (the browser's English one stays hidden). Returns the element to place; the input keeps working as before. */
+function dsFilePick(input, label = 'انتخاب فایل') {
+  input.classList.add('sr-only');
+  const name = h('span', { class: 'file-name muted' }, 'فایلی انتخاب نشده');
+  const refresh = () => { const f = input.files && input.files[0]; name.textContent = f ? f.name : 'فایلی انتخاب نشده'; };
+  input.addEventListener('change', refresh);
+  const poll = setInterval(() => { if (!input.isConnected) { clearInterval(poll); return; } refresh(); }, 600);
+  return h('label', { class: 'file-pick' }, input, h('span', { class: 'btn sm' }, icon('upload', 'sm'), label), name);
+}

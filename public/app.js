@@ -453,7 +453,7 @@ function render() {
   if (route.name === 'market' || route.name === 'prices') { App.wantArchive = true; App.ensureArchive(); }
   switch (route.name) {
     case 'ads':
-      setTitle('پیگیری آگهی‌ها');
+      setTitle(route.params.get('view') === 'calls' ? 'تماس‌های امروز' : 'آگهی‌ها');
       renderAds(view, route.params);
       PAGE.update = () => refreshAdsPage(route.params);
       break;
@@ -464,10 +464,10 @@ function render() {
       PAGE.update = () => { if (refreshModelStrip) refreshModelStrip(); refreshBrowser(); };
       break;
     case 'search': setTitle('جستجوی ماشین'); renderBudget(view, route.params); PAGE.update = () => renderBudget(view, parseRoute().params); break;
-    case 'runs': setTitle('جستجوهای من'); renderRuns(view); PAGE.update = () => renderRuns(view); break;
+    case 'runs': setTitle('جستجوها و وضعیت ربات'); renderRuns(view); PAGE.update = () => renderRuns(view); break;
     case 'run': setTitle('جستجو'); renderRun(view, route.id); break;
     // «پشتیبان» is a part of «تنظیمات» now (old links still work)
-    case 'backup': setTitle('تنظیمات'); renderSettings(view, new URLSearchParams('tab=backup')); break;
+    case 'backup': setTitle('آپدیت و پشتیبان'); renderSettings(view, new URLSearchParams('tab=backup')); break;
     case 'settings':
       // the story has a page of its own now (old links still work)
       if (route.params.get('tab') === 'story') { location.replace('#/story'); return; }
@@ -477,7 +477,7 @@ function render() {
     case 'alerts': setTitle('اعلان‌ها'); renderAlertsPage(view); break;
     case 'users': setTitle('کاربران و نقش‌ها'); renderUsers(view); break;
     case 'receivables': setTitle('معاملات و طلب‌ها'); renderReceivables(view); break;
-    case 'ledger': setTitle('دفتر هزینه و برداشت'); renderLedger(view, route.params); break;
+    case 'ledger': setTitle('دفتر هزینه'); renderLedger(view, route.params); break;
     case 'expertsAcc': setTitle('حساب کارشناس‌ها'); renderExpertsAcc(view, route.params); break;
     case 'financeReport': setTitle('گزارش ماهانه'); renderFinanceReport(view, route.params); break;
     case 'contracts': setTitle('قراردادها'); renderContracts(view); break;
@@ -487,7 +487,7 @@ function render() {
     case 'activity': setTitle('لاگ فعالیت'); renderActivity(view); break;
     case 'leads': setTitle('پیگیری لید'); renderLeads(view, route.params); break;
     case 'cases': setTitle('پرونده‌های فعال'); renderCases(view, route.params); break;
-    case 'smsLog': setTitle('گزارش پیامک'); renderSmsLog(view); break;
+    case 'smsLog': setTitle('پیامک'); renderSmsLog(view); break;
     case 'market': setTitle('تحلیل بازار'); renderMarket(view, route.params); PAGE.update = () => renderMarket(view, parseRoute().params); break;
     default:
       setTitle('پیشخوان');

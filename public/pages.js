@@ -192,7 +192,7 @@ function renderDashboard(view) {  const ads = allAds().map((a) => ({ a, f: adFla
       Object.entries(reasons).sort((a, b) => b[1] - a[1]).map(([r, n]) => h('span', { class: 'reason' }, `${r} ${fa(n)}`))) : null);
 
   view.replaceChildren(h('div', { class: 'page' },
-    pageHead('پیشخوان', new Date().toLocaleDateString('fa-IR', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })),
+    pageHead('پیشخوان', faLongDate()),
     botCard,
     todayBySiteLine(),
     dailyCheckCard(ads),
@@ -2038,19 +2038,19 @@ async function drawPricing(box) {
   const co = { ...st.company };
   const itemsBox = h('div', { class: 'ld-svc' });
   const drawItems = () => itemsBox.replaceChildren(...items.map((it, i) => h('div', { class: 'crm-row price-row' },
-    h('input', { value: it.code, dir: 'ltr', style: 'width:70px', 'aria-label': 'کد', oninput: (e) => { it.code = e.target.value; } }),
+    h('input', { value: it.code, dir: 'ltr', class: 'w-sm', 'aria-label': 'کد', oninput: (e) => { it.code = e.target.value; } }),
     h('input', { value: it.title, placeholder: 'عنوان', 'aria-label': 'عنوان', oninput: (e) => { it.title = e.target.value; } }),
     h('select', { 'aria-label': 'نوع', onchange: (e) => { it.kind = e.target.value; it.value = ''; drawItems(); } }, KINDS.map(([k, t]) => h('option', { value: k, selected: it.kind === k || null }, t))),
     it.kind === 'fixed' ? moneyField({ store: 'toman', value: it.value == null ? '' : String(it.value), placeholder: 'مبلغ', 'aria-label': 'مبلغ' }, (d) => { it.value = d; })
-      : h('input', { value: it.value == null ? '' : it.value, dir: 'ltr', inputmode: 'decimal', style: 'width:110px', placeholder: 'درصد', 'aria-label': 'درصد', oninput: (e) => { it.value = e.target.value; } }),
+      : h('input', { value: it.value == null ? '' : it.value, dir: 'ltr', inputmode: 'decimal', class: 'w-sm', placeholder: 'درصد', 'aria-label': 'درصد', oninput: (e) => { it.value = e.target.value; } }),
     moneyField({ value: it.prepay || '', placeholder: 'پیش‌پرداخت', 'aria-label': 'پیش‌پرداخت' }, (d) => { it.prepay = d; }),
     h('label', { class: 'check', title: 'درآمدش پایهٔ سهم کارشناس نیست و هزینهٔ کارشناسی‌اش هزینهٔ مستقیم است (مثل کارنامه)' }, h('input', { type: 'checkbox', checked: it.passThrough || null, onchange: (e) => { it.passThrough = e.target.checked; } }), 'عبوری'),
     h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'حذف', onclick: () => { items.splice(i, 1); drawItems(); } }, icon('x', 'sm')))));
   drawItems();
   const gwBox = h('div', { class: 'ld-svc' });
   const drawGw = () => gwBox.replaceChildren(...gws.map((g, i) => h('div', { class: 'crm-row' },
-    h('input', { value: g.name, placeholder: 'نام درگاه', style: 'width:130px', 'aria-label': 'نام', oninput: (e) => { g.name = e.target.value; } }),
-    h('input', { value: g.url, dir: 'ltr', placeholder: 'https://…', style: 'flex:1;min-width:160px', 'aria-label': 'نشانی', oninput: (e) => { g.url = e.target.value; } }),
+    h('input', { value: g.name, placeholder: 'نام درگاه', class: 'w-md', 'aria-label': 'نام', oninput: (e) => { g.name = e.target.value; } }),
+    h('input', { value: g.url, dir: 'ltr', placeholder: 'https://…', class: 'w-grow', 'aria-label': 'نشانی', oninput: (e) => { g.url = e.target.value; } }),
     h('label', { class: 'check' }, h('input', { type: 'radio', name: 'gwdef', checked: g.isDefault || null, onchange: () => { gws.forEach((x) => { x.isDefault = x === g; }); } }), 'پیش‌فرض'),
     h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'حذف', onclick: () => { gws.splice(i, 1); drawGw(); } }, icon('x', 'sm')))));
   drawGw();
@@ -2112,7 +2112,7 @@ function drawBroker(box) {
     h('div', { class: 'card-h' }, h('h2', null, icon('store', 'sm'), 'اطلاعات کارگزین')),
     h('p', { class: 'muted' }, 'نام و لوگو بالای منو دیده می‌شوند. اگر خالی بماند، نام و لوگوی کارگزین نشان داده می‌شود.'),
     field('نام', name),
-    h('div', { class: 'field' }, h('span', null, 'لوگو'), h('div', { class: 'crm-row' }, prev, file,
+    h('div', { class: 'field' }, h('span', null, 'لوگو'), h('div', { class: 'crm-row' }, prev, dsFilePick(file, 'انتخاب لوگو'),
       h('button', { class: 'btn sm', type: 'button', onclick: () => { logo = ''; prev.src = 'icons/cargozin-logo.png'; file.value = ''; } }, 'لوگوی پیش‌فرض'))),
     field('نشانی صفحهٔ لینک', link, 'فقط ذخیره می‌شود؛ جای دیگری از آن استفاده نمی‌شود.'),
     h('div', { class: 'card-actions' }, h('button', { class: 'btn primary sm', type: 'button', onclick: async () => {

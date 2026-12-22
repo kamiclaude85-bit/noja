@@ -1,0 +1,31 @@
+<?php
+/* PHP side of tests/casecancel.test.js: cancelling a case that holds a deposit. php casecancel-check.php <site folder> <role> */
+define('RADYAB', true);
+[, $site, $role] = $argv;
+require $site . '/lib/boot.php';
+radyab_config();
+foreach (['crm', 'notify', 'store', 'perm', 'activity', 'errors', 'contacts', 'leads', 'leadpay', 'leadvisit', 'finance', 'push', 'alerts', 'users', 'cases', 'casework', 'casemoney', 'jalali'] as $f) if (is_file($site . "/lib/$f.php")) require_once $site . "/lib/$f.php";
+$pdo = db();
+radyab_schema($pdo, RADYAB_DB_DRIVER);
+kv_set('auth', ['user' => 'boss', 'hash' => password_hash('x-test-pass-1', PASSWORD_DEFAULT)]);
+perm_tables();
+$pdo->prepare('INSERT INTO radyab_users (id, username, name, phone, hash, role, active, must_change, created) VALUES (?, ?, ?, ?, ?, ?, 1, 0, 1)')->execute(['u1', 'u1', 'کاربر', '', 'x', $role]);
+$_SESSION = ['radyab_user' => 'u1', 'radyab_uid' => 'u1'];
+cases_table();
+case_ledger_table();
+$now = now_ms();
+$cid = 'C' . rand_id(7);
+$pdo->prepare('INSERT INTO radyab_cases (id, lead_id, rec, version, created, deleted) VALUES (?, ?, ?, 1, ?, 0)')->execute([$cid, '', jenc(['id' => $cid, 'leadId' => '', 'name' => 'مشتری', 'phone' => '', 'stage' => 'active', 'ledgerOn' => true, 'notes' => [], 'createdAt' => $now]), $now]);
+case_ledger_insert($cid, ['kind' => 'service_deposit_in', 'amount' => 5000000, 'date' => '1405/10/01', 'status' => 'confirmed', 'confirmedBy' => 'x', 'confirmedAt' => $now]);
+$try = function (array $b) use ($cid) { try { $r = case_delete($cid, $b); return !empty($r['deletedAt']) ? 'deleted' : 'open'; } catch (CrmError $e) { return 'blocked'; } };
+$out = [];
+$out['held'] = case_held_deposit(case_load($cid));
+$out['noChoice'] = $try(['reason' => CASE_DELETE_REASONS[0]]);
+$out['oldHeldChoice'] = $try(['reason' => CASE_DELETE_REASONS[0], 'deposit' => 'held']);
+$out['incomeBefore'] = case_ledger_summary(case_ledger_rows($cid))['income'];
+$out['wrongAmount'] = $try(['reason' => CASE_DELETE_REASONS[0], 'deposit' => 'income', 'confirmAmount' => 1]);
+$out['stillOpen'] = empty(case_load($cid)['deletedAt']);
+$out['incomeAfterBlocked'] = case_ledger_summary(case_ledger_rows($cid))['income'];
+$out['explicit'] = $try(['reason' => CASE_DELETE_REASONS[0], 'deposit' => 'income', 'confirmAmount' => 5000000]);
+$out['incomeAfter'] = case_ledger_summary(case_ledger_rows($cid))['income'];
+$out['sum'] = case_ledger_summary(case_ledger_rows($cid)); echo json_encode($out);

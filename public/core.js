@@ -39,6 +39,8 @@ function icon(name, cls) {
 }
 
 // ---------- numbers & dates ----------
+/** «سه‌شنبه ۱ دی ۱۴۰۵»: weekday, day, month, year in this order. */
+const faLongDate = (t = Date.now()) => { const d = new Date(t); const o = (opt) => d.toLocaleDateString('fa-IR', opt); return `${o({ weekday: 'long' })} ${o({ day: 'numeric' })} ${o({ month: 'long' })} ${o({ year: 'numeric' })}`; };
 const fa = (n, opts) => (n == null || Number.isNaN(n) ? '—' : Number(n).toLocaleString('fa-IR', opts));
 const faYear = (n) => fa(n, { useGrouping: false });
 /** Model year as shown on an ad. A Western year also says the Persian one: «۲۰۰۱ (۱۳۸۰)». */

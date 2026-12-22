@@ -63,7 +63,7 @@ function csDraw() {
       kpi('بازدید و کارشناسی', fa(n('visit', 'inspect'))),
       kpi('مبایعه تا انتقال', fa(n('sale', 'transfer'))),
       kpi('مجموع دریافتی', csMoney(received), 'پیش‌پرداخت و کارمزد منهای بازپرداخت')),
-    App.perms && App.perms.includes('*') ? h('div', { class: 'cs-actions' }, h('button', { class: 'btn sm ghost', type: 'button', onclick: csTestCreate }, 'پروندهٔ آزمایشی')) : null,
+    App.perms && App.perms.includes('*') ? h('div', { class: 'cs-actions' }, h('button', { class: 'btn sm', type: 'button', onclick: csTestCreate }, 'پروندهٔ آزمایشی')) : null,
     csUndoBar(),
     csPendingBox(),
     h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, tab('live', 'فعال', all.length), tab('done', 'پرونده مشتریان', doneAll.length), tab('deleted', 'حذف‌شده‌ها', CS.tab === 'deleted' ? CS.deleted.length : null)),
@@ -251,12 +251,13 @@ function csDeleteDialog(c, onDone) {
     held > 0 ? h('div', { class: 'cs-dep' }, h('p', { class: 'form-error' }, 'بیعانهٔ ' + fa(Math.round(held / 10000) / 100) + ' میلیون تومان هنوز بازپرداخت نشده.'),
       h('div', { class: 'chips' },
         h('button', { class: 'chip-btn', type: 'button', 'data-k': 'refund', 'aria-pressed': 'false', onclick: () => { closeOverlay(); if (typeof cwRefund === 'function') cwRefund(c); else toast('از صفحهٔ پرونده «بازگرداندن بیعانه» را بزنید', 'err'); } }, 'اول بازپرداخت را ثبت می‌کنم'),
-        h('button', { class: 'chip-btn', type: 'button', 'data-k': 'keep', 'aria-pressed': 'false', onclick: () => choose(true) }, 'لغو با نگه‌داشتن بیعانه (در یادداشت ثبت می‌شود)'))) : null);
+        h('button', { class: 'chip-btn', type: 'button', 'data-k': 'keep', 'aria-pressed': 'false', disabled: !(App.perms && App.perms.includes('*')) || null, onclick: () => choose(true) }, App.perms && App.perms.includes('*') ? 'بیعانه برنمی‌گردد و درآمد ثبت می‌شود' : 'فقط مالک می‌تواند بیعانه را درآمد ثبت کند'))) : null);
   openDialog(`حذف پروندهٔ «${csName(c)}»`, box, (close) => [
     h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
     h('button', { class: 'btn danger', type: 'button', onclick: async () => {
       if (!reason) { toast('دلیل حذف را انتخاب کنید', 'err'); return; }
       if (held > 0 && !keep) { toast('برای بیعانه یکی از دو راه را انتخاب کنید', 'err'); return; }
-      try { await api(`/api/cases/${c.id}/delete`, { method: 'POST', body: { reason, note: note.value, deposit: keep ? 'held' : '' } }); close(); closeOverlay(); toast('پرونده حذف شد (در «حذف‌شده‌ها» می‌ماند)'); await csLoad(); csDraw(); if (onDone) onDone(); } catch (e) { toast(e.message, 'err'); }
+      if (held > 0 && !confirm(`بیعانهٔ ${fa(Math.round(held / 10000) / 100)} میلیون تومان (${fa(held.toLocaleString('en'))} تومان) به مشتری برنمی‌گردد و همین حالا درآمد ثبت می‌شود. تأیید می‌کنید؟`)) return;
+      try { await api(`/api/cases/${c.id}/delete`, { method: 'POST', body: { reason, note: note.value, deposit: keep ? 'income' : '', confirmAmount: keep ? held : 0 } }); close(); closeOverlay(); toast('پرونده حذف شد (در «حذف‌شده‌ها» می‌ماند)'); await csLoad(); csDraw(); if (onDone) onDone(); } catch (e) { toast(e.message, 'err'); }
     } }, 'حذف')]);
 }

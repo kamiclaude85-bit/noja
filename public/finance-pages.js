@@ -161,8 +161,8 @@ async function renderLedger(view, params) {
         h('small', { class: 'muted' }, [faDigits(r.date), r.type === 'transfer' ? `${fundName(r.fundId)} ← ${fundName(r.toFundId)}` : r.type === 'expert_payout' ? userName(r.userId) : r.type === 'source_payout' ? sourceName(r.sourceId) : fundName(r.fundId), r.type === 'draw' || r.type === 'contribution' ? r.partner : '', r.type === 'expense' && r.paidBy ? `پرداخت: ${r.paidBy}` : '', r.desc, r.by ? `ثبت: ${r.by}` : ''].filter(Boolean).join(' · '))),
       h('div', { class: 'fn-nums' }, h('b', { class: r.type === 'contribution' ? 'good' : '' }, fnT(r.amount)),
         edit ? h('span', { class: 'fn-act' },
-          h('button', { class: 'btn ghost sm', type: 'button', onclick: () => fnLedgerDialog(r, null, reload) }, 'ویرایش'),
-          h('button', { class: 'btn ghost sm', type: 'button', onclick: async () => { if (!confirm('این ردیف حذف شود؟')) return; try { await api(`/api/finance/ledger/${r.id}`, { method: 'DELETE' }); toast('حذف شد.'); reload(); } catch (e) { toast(e.message, 'err'); } } }, 'حذف')) : null))))) :
+          h('button', { class: 'btn sm', type: 'button', onclick: () => fnLedgerDialog(r, null, reload) }, 'ویرایش'),
+          h('button', { class: 'btn sm', type: 'button', onclick: async () => { if (!confirm('این ردیف حذف شود؟')) return; try { await api(`/api/finance/ledger/${r.id}`, { method: 'DELETE' }); toast('حذف شد.'); reload(); } catch (e) { toast(e.message, 'err'); } } }, 'حذف')) : null))))) :
       h('div', { class: 'empty' }, icon('note'), h('b', null, 'ردیفی نیست'))));
 }
 
@@ -238,16 +238,16 @@ async function drawFunds(box) {
   const draw = () => {
     list.replaceChildren(...funds.map((f, i) => h('div', { class: 'crm-row price-row' },
       h('input', { value: f.name, placeholder: 'نام صندوق', 'aria-label': 'نام', oninput: (e) => { f.name = e.target.value; } }),
-      h('input', { value: f.pct, dir: 'ltr', inputmode: 'decimal', style: 'width:70px', 'aria-label': 'درصد', oninput: (e) => { f.pct = e.target.value; sum(); } }), h('span', null, '٪'),
+      h('input', { value: f.pct, dir: 'ltr', inputmode: 'decimal', class: 'w-sm', 'aria-label': 'درصد', oninput: (e) => { f.pct = e.target.value; sum(); } }), h('span', null, '٪'),
       moneyField({ value: f.target || '', placeholder: 'هدف ماهانه', 'aria-label': 'هدف ماهانه' }, (d) => { f.target = d; }),
-      h('input', { value: f.partner || '', placeholder: 'نام شریک (اگر صندوق شخصی است)', style: 'width:170px', 'aria-label': 'شریک', oninput: (e) => { f.partner = e.target.value; } }),
+      h('input', { value: f.partner || '', placeholder: 'نام شریک (اگر صندوق شخصی است)', class: 'w-md', 'aria-label': 'شریک', oninput: (e) => { f.partner = e.target.value; } }),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.active || null, onchange: (e) => { f.active = e.target.checked; sum(); } }), 'فعال'),
       f.id ? null : h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'حذف', onclick: () => { funds.splice(i, 1); draw(); } }, icon('x', 'sm')))));
     sum();
   };
   draw();
   const expRows = st.experts.filter((u) => u.active).map((u) => {
-    const inp = h('input', { value: u.pct, dir: 'ltr', inputmode: 'decimal', style: 'width:70px', 'aria-label': `درصد ${u.name}` });
+    const inp = h('input', { value: u.pct, dir: 'ltr', inputmode: 'decimal', class: 'w-sm', 'aria-label': `درصد ${u.name}` });
     return h('div', { class: 'crm-row' }, h('span', { style: 'min-width:140px' }, `${u.name} (${u.username})`), inp, h('span', null, '٪'),
       h('button', { class: 'btn sm', type: 'button', onclick: async () => { try { await api('/api/finance/settings', { method: 'POST', body: { expert: { userId: u.id, pct: L.en(inp.value) } } }); toast(`از ${fnMonthFa(st.month)} ذخیره شد.`); } catch (e) { toast(e.message, 'err'); } } }, 'ذخیره'),
       u.hist.length > 1 ? h('small', { class: 'muted' }, u.hist.map((x) => `${fnMonthFa(x.from)}: ${fa(x.pct)}٪`).join(' · ')) : null);
@@ -277,8 +277,8 @@ async function drawSources(box) {
   const rows = h('div', { class: 'ld-svc' });
   const draw = () => rows.replaceChildren(...list.map((x, i) => h('div', { class: 'crm-row price-row' },
     h('input', { value: x.name, placeholder: 'نام منبع', 'aria-label': 'نام', oninput: (e) => { x.name = e.target.value; } }),
-    h('input', { value: x.phone || '', dir: 'ltr', inputmode: 'tel', placeholder: 'شماره (اختیاری)', style: 'width:130px', 'aria-label': 'شماره', oninput: (e) => { x.phone = e.target.value; } }),
-    h('input', { value: x.pct, dir: 'ltr', inputmode: 'decimal', style: 'width:70px', 'aria-label': 'درصد', oninput: (e) => { x.pct = e.target.value; } }), h('span', null, '٪'),
+    h('input', { value: x.phone || '', dir: 'ltr', inputmode: 'tel', placeholder: 'شماره (اختیاری)', class: 'w-md', 'aria-label': 'شماره', oninput: (e) => { x.phone = e.target.value; } }),
+    h('input', { value: x.pct, dir: 'ltr', inputmode: 'decimal', class: 'w-sm', 'aria-label': 'درصد', oninput: (e) => { x.pct = e.target.value; } }), h('span', null, '٪'),
     h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: x.active || null, onchange: (e) => { x.active = e.target.checked; } }), 'فعال'),
     x.id ? (x.hist && x.hist.length > 1 ? h('small', { class: 'muted' }, x.hist.map((z) => `${fnMonthFa(z.from)}: ${fa(z.pct)}٪`).join(' · ')) : null) : h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'حذف', onclick: () => { list.splice(i, 1); draw(); } }, icon('x', 'sm')))));
   draw();
@@ -318,16 +318,16 @@ function ldTradeBlock(l) {
         h('input', { value: c.title || '', placeholder: 'شرح هزینه', oninput: (e) => { c.title = e.target.value; } }),
         moneyField({ value: c.amount || '', placeholder: 'مثلاً ۲' }, (d) => { c.amount = d; }),
         h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'حذف', onclick: () => { costs.splice(i, 1); drawCosts(); } }, icon('x', 'sm')))),
-        h('button', { class: 'btn ghost sm', type: 'button', onclick: () => { costs.push({ title: '', amount: '' }); drawCosts(); } }, icon('plus', 'sm'), 'هزینهٔ مستقیم'));
+        h('button', { class: 'btn sm btn-add', type: 'button', onclick: () => { costs.push({ title: '', amount: '' }); drawCosts(); } }, icon('plus', 'sm'), 'هزینهٔ مستقیم'));
       drawCosts();
       const splitBox = h('div', { class: 'ld-svc' });
       const drawSplit = () => {
         const users = FN.users || [];
         splitBox.replaceChildren(...split.map((s, i) => h('div', { class: 'crm-row' },
           h('select', { onchange: (e) => { s.userId = e.target.value; } }, users.map((u) => h('option', { value: u.id, selected: u.id === s.userId || null }, u.name))),
-          h('input', { dir: 'ltr', inputmode: 'decimal', style: 'width:70px', value: s.pct || '', oninput: (e) => { s.pct = L.en(e.target.value); } }), h('span', null, '٪'),
+          h('input', { dir: 'ltr', inputmode: 'decimal', class: 'w-sm', value: s.pct || '', oninput: (e) => { s.pct = L.en(e.target.value); } }), h('span', null, '٪'),
           h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'حذف', onclick: () => { split.splice(i, 1); drawSplit(); } }, icon('x', 'sm')))),
-          h('button', { class: 'btn ghost sm', type: 'button', onclick: async () => { await fnLists().catch(() => {}); split.push({ userId: (FN.users[0] || {}).id || '', pct: split.length ? 0 : 100 }); drawSplit(); } }, icon('plus', 'sm'), split.length ? 'کارشناس دیگر' : 'تقسیم دستی سهم کارشناس'));
+          h('button', { class: 'btn sm btn-add', type: 'button', onclick: async () => { await fnLists().catch(() => {}); split.push({ userId: (FN.users[0] || {}).id || '', pct: split.length ? 0 : 100 }); drawSplit(); } }, icon('plus', 'sm'), split.length ? 'کارشناس دیگر' : 'تقسیم دستی سهم کارشناس'));
       };
       if (split.length) fnLists().then(drawSplit).catch(drawSplit); else drawSplit();
       const f = (label, el) => h('label', { class: 'field' }, h('span', null, label), el);

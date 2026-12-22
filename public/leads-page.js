@@ -308,7 +308,7 @@ function ldCard(l) {
   const cells = [
     ['منبع', l.source || '—'],
     ['ثبت', created ? `${L.ago(created, now)} · ${L.jd(created)}` : '—'],
-    ['اینستاگرام', l.instagram || '—'],
+    ['اینستاگرام', l.instagram ? h('span', { class: 'latin', dir: 'ltr' }, l.instagram) : '—'],
     ['شهر', l.city || (l.want && l.want.visitCity) || '—'],
     ['مسئول', l.assignedToName || '—'],
     ['قدم بعدی', nx != null ? `${L.relDay(nx, now)}${l.callRetryAt && nx === T ? ` · ساعت ${L.clock(l.callRetryAt)}` : ''}` : (l.type === 'partner' ? 'همکار، بی‌صف' : 'بسته شده')],
@@ -377,7 +377,7 @@ function ldPayBlock(l) {
 
   const svcRows = services.map((sv, i) => {
     const sel = h('select', { 'aria-label': 'خدمت', disabled: ro || null }, items.map((it) => h('option', { value: it.code, selected: it.code === sv.code || null }, `${it.code} · ${it.title}`)));
-    const qty = h('input', { type: 'number', min: 1, max: 20, value: sv.qty || 1, 'aria-label': 'تعداد', disabled: ro || null, style: 'width:64px' });
+    const qty = h('input', { type: 'number', min: 1, max: 20, value: sv.qty || 1, 'aria-label': 'تعداد', disabled: ro || null, class: 'w-xs' });
     const save = () => ldSend(l, { set: { services: services.map((x, j) => (j === i ? { code: sel.value, qty: Math.max(1, Number(qty.value) || 1) } : x)) }, unset: [], notes: [] }, 'ذخیره شد');
     sel.addEventListener('change', save); qty.addEventListener('change', save);
     return h('div', { class: 'crm-row' }, sel, qty, ro ? null : h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'حذف خدمت', onclick: async () => { if (services.length > 1 && await ldSend(l, { set: { services: services.filter((_, j) => j !== i) }, unset: [], notes: [] }, '')) ldRefreshCard(l.id); } }, icon('x', 'sm')));
@@ -459,22 +459,22 @@ function ldPayDialog(l, def) {
   const method = h('select', null, Object.entries(PAY_METHOD).map(([k, t]) => h('option', { value: k }, t)));
   const gw = h('input', { placeholder: 'نام درگاه (اختیاری)' });
   const ref = h('input', { dir: 'ltr', placeholder: 'شمارهٔ پیگیری / چهار رقم آخر کارت' });
-  const date = h('input', { placeholder: 'تاریخ، مثلاً ۱۴۰۵/۰۹/۱۶', value: ldJDate(Date.now()) });
+  const date = fnDateField(ldJDate(Date.now()), { min: null });
   const f = (t, el) => h('label', { class: 'field' }, h('span', null, t), el);
-  openDialog('ثبت پرداخت', h('div', { style: 'display:flex;flex-direction:column;gap:10px' }, f('نوع', kind), f('مبلغ', amount), f('روش', method), f('درگاه', gw), f('شمارهٔ پیگیری', ref), f('تاریخ', date),
+  openDialog('ثبت پرداخت', h('div', { style: 'display:flex;flex-direction:column;gap:10px' }, f('نوع', kind), f('مبلغ', amount), f('روش', method), f('درگاه', gw), f('شمارهٔ پیگیری', ref), f('تاریخ', date.el),
     h('p', { class: 'muted' }, 'تا مدیر تأیید نکند، کار شروع نمی‌شود.')), (close) => [
     h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
-    h('button', { class: 'btn primary', type: 'button', onclick: async () => { if (await ldPayPost(l, '/pay', { kind: kind.value, amount: moneyDigits(amount.value), method: method.value, gateway: gw.value, ref: ref.value, date: date.value }, 'ثبت شد؛ منتظر تأیید')) close(); } }, 'ثبت')]);
+    h('button', { class: 'btn primary', type: 'button', onclick: async () => { if (date.check()) return; if (await ldPayPost(l, '/pay', { kind: kind.value, amount: moneyDigits(amount.value), method: method.value, gateway: gw.value, ref: ref.value, date: faDigits(date.input.value) }, 'ثبت شد؛ منتظر تأیید')) close(); } }, 'ثبت')]);
 }
 
 function ldContractDialog(l) {
   const signed = h('input', { type: 'checkbox', checked: l.contractSigned || null });
-  const date = h('input', { placeholder: 'تاریخ قرارداد', value: l.contractDate || ldJDate(Date.now()) });
+  const date = fnDateField(l.contractDate || ldJDate(Date.now()), { min: null });
   openDialog('قرارداد حضوری', h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
-    h('label', { class: 'check' }, signed, 'قرارداد حضوری امضا شد'), h('label', { class: 'field' }, h('span', null, 'تاریخ'), date),
+    h('label', { class: 'check' }, signed, 'قرارداد حضوری امضا شد'), h('label', { class: 'field' }, h('span', null, 'تاریخ'), date.el),
     h('p', { class: 'muted' }, 'اثرش مثل پیش‌پرداخت تأییدشده است: لید فعال می‌شود و جستجو شروع می‌شود.')), (close) => [
     h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
-    h('button', { class: 'btn primary', type: 'button', onclick: async () => { if (await ldPayPost(l, '/contract', { signed: signed.checked, date: date.value }, 'ذخیره شد')) close(); } }, 'ذخیره')]);
+    h('button', { class: 'btn primary', type: 'button', onclick: async () => { if (date.check()) return; if (await ldPayPost(l, '/contract', { signed: signed.checked, date: faDigits(date.input.value) }, 'ذخیره شد')) close(); } }, 'ذخیره')]);
 }
 
 function ldDoneDialog(l, items) {
@@ -556,7 +556,7 @@ function ldEditForm(l) {
     h('div', { class: 'ld-eg' },
       f('نوع لید', sel('type', l.type || 'buyer', Object.entries(L.TYPES))),
       f('نام', inp('name', l.name)), f('شماره', inp('phone', l.phone, { dir: 'ltr', inputmode: 'tel' })),
-      f('اینستاگرام', inp('instagram', l.instagram, { dir: 'ltr' })), f('شهر', inp('city', l.city)),
+      f('اینستاگرام', inp('instagram', l.instagram, { dir: 'ltr', class: 'latin' })), f('شهر', inp('city', l.city)),
       f('کد ملی (برای قرارداد)', inp('nationalId', l.nationalId, { dir: 'ltr', inputmode: 'numeric', maxlength: 20 })), f('نشانی (برای قرارداد)', inp('address', l.address)),
       f('منبع', h('span', null, inp('source', l.source, { list: 'ldSources' }), h('datalist', { id: 'ldSources' }, SOURCES.map((s) => h('option', { value: s}))))),
       (LD.data.sources || []).length ? f('منبع خارجی (سهم‌دار)', sel('leadSource', l.leadSource || '', [['', '— ندارد —'], ...LD.data.sources.filter((s) => s.active || s.id === l.leadSource).map((s) => [s.id, s.name])])) : null),
@@ -1018,7 +1018,7 @@ function ldImportDialog() {
   const box = h('div', { class: 'dialog ld-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'ورود لید از اکسل' },
     h('h2', null, 'ورود لید از اکسل'),
     h('p', { class: 'muted ld-help' }, 'فایل خروجی پیام‌ها (ستون‌های full_name، username، phone_number، comment، id، contact_id و created_at). زمان ثبت هر لید همان created_at فایل است. اگر همین فایل را دوباره وارد کنی، چیزی تکراری نمی‌شود.'),
-    h('label', { class: 'field' }, h('span', null, 'فایل'), file),
+    h('div', { class: 'field' }, h('span', null, 'فایل'), dsFilePick(file)),
     h('label', { class: 'field' }, h('span', null, 'منبع لیدها'), h('span', null, source, h('datalist', { id: 'ldSources3' }, SOURCES.map((s) => h('option', { value: s }))))),
     extSrc ? h('label', { class: 'field' }, h('span', null, 'منبع خارجی (درصدی)'), extSrc, h('span', { class: 'help' }, 'یا ستونی به نام lead_source در فایل؛ فقط نام‌هایی که در تنظیمات هستند کار می‌کنند.')) : null,
     info, err,
@@ -1098,7 +1098,7 @@ async function ldSettings(body) {
 function ldWeightsCard(wt) {
   const users = (wt && wt.users) || [];
   const f = (label, el) => h('label', { class: 'field' }, h('span', null, label), el);
-  const inputs = users.map((u) => h('input', { dir: 'ltr', inputmode: 'numeric', 'data-id': u.id, value: String(u.percent || 0), style: 'width:5rem' }));
+  const inputs = users.map((u) => h('input', { dir: 'ltr', inputmode: 'numeric', 'data-id': u.id, value: String(u.percent || 0), class: 'w-sm' }));
   const sum = h('strong', null, '');
   const read = () => Object.fromEntries(inputs.map((i) => [i.dataset.id, Math.max(0, Math.min(100, Number(L.en(i.value)) || 0))]));
   const upd = () => { const s = Object.values(read()).reduce((a, b) => a + b, 0); sum.textContent = `جمع: ${L.fa(s)}٪`; };

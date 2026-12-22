@@ -13,7 +13,7 @@ function ctTabs(view, params) {
   const tabs = [['list', 'مخاطبین', 'contacts.manage'], ['sms', 'ارسال پیامک', 'sms.bulk'], ['campaigns', 'کمپین‌ها', 'sms.bulk']].filter((t) => ctCan(t[2]));
   const want = (params && params.get('tab')) || CT.tab;
   CT.tab = (tabs.find((t) => t[0] === want) || tabs[0] || ['list'])[0];
-  return h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([k, t]) => h('a', { class: `tab${k === CT.tab ? ' on' : ''}`, role: 'tab', href: `#/contacts?tab=${k}` }, t)));
+  return h('div', { class: 'stage-tabs', role: 'tablist' }, tabs.map(([k, t]) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(k === CT.tab), onclick: () => { location.hash = `#/contacts?tab=${k}`; } }, t)));
 }
 
 async function renderContacts(view, params) {
@@ -133,7 +133,7 @@ function ctImportDialog(done) {
     } catch (e) { err.textContent = e.message; }
   });
   openDialog('ورود مخاطبین', h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
-    h('label', { class: 'field' }, h('span', null, 'فایل (xlsx یا csv)'), file), map,
+    h('div', { class: 'field' }, h('span', null, 'فایل (xlsx یا csv)'), dsFilePick(file)), map,
     h('label', { class: 'field' }, h('span', null, 'برچسب'), tags), h('label', { class: 'field' }, h('span', null, 'منبع'), source), info, err), (close) => [
     h('button', { class: 'btn', type: 'button', onclick: close }, 'بستن'), check,
     (save.onclick = async () => {
@@ -150,7 +150,7 @@ async function ctSms(body) {
   if (!body.isConnected) return;
   const picked = new Set();
   const notLead = h('input', { type: 'checkbox', checked: true });
-  const days = h('input', { dir: 'ltr', inputmode: 'numeric', value: '0', style: 'width:70px' });
+  const days = h('input', { dir: 'ltr', inputmode: 'numeric', value: '0', class: 'w-sm' });
   const tpl = h('select', null, h('option', { value: '' }, 'متن آزاد'), st.templates.map((t) => h('option', { value: t.key }, t.title)));
   const text = h('textarea', { rows: 4, maxlength: 500, placeholder: 'متن پیامک؛ {name} جای نام می‌نشیند' });
   tpl.addEventListener('change', () => { const t = st.templates.find((x) => x.key === tpl.value); if (t) text.value = t.text; });

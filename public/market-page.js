@@ -207,7 +207,7 @@ function renderMarket(view, params) {
       h('tbody', null, rows))) : h('p', { class: 'muted' }, 'هنوز هیچ مدلی آگهی تازهٔ کافی ندارد.'),
     h('small', { class: 'muted' }, '«نامعلوم» یعنی قیمت‌ها روزبه‌روز بالا و پایین می‌روند و جهت روشنی ندارند؛ «داده کم» یعنی هنوز آگهی تازهٔ کافی نیست.'));
 
-  view.replaceChildren(h('div', { class: 'page narrow-ish market-page' },
+  view.replaceChildren(h('div', { class: 'page market-page' },
     pageHead('تحلیل بازار', 'جهت قیمت‌ها از روی آگهی‌هایی که ربات خوانده؛ هیچ آگهی‌ای دوباره باز نمی‌شود.', seg),
     hero, summary, signs, ...indexAndDaysCards(snap), table, note));
 }

@@ -104,7 +104,7 @@ async function renderUsers(view) {
   if (!view) return;
   if (!App.host) { view.replaceChildren(h('div', { class: 'page narrow-ish' }, pageHead('کاربران و نقش‌ها', 'کاربران در پنل آنلاین‌اند.'))); return; }
   const body = h('div');
-  const tabBtn = (id, label) => h('button', { class: `btn sm${USERS_TAB === id ? ' on' : ''}`, type: 'button', onclick: () => { USERS_TAB = id; draw(); } }, label);
+  const tabBtn = (id, label) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(USERS_TAB === id), onclick: () => { USERS_TAB = id; draw(); } }, label);
   let data = null;
   const load = async () => { try { data = await api('/api/users'); } catch (e) { body.replaceChildren(h('p', { class: 'muted' }, e.message)); data = null; } };
   const roleName = (id) => (data.roles.find((r) => r.id === id) || {}).name || id;
@@ -194,7 +194,7 @@ async function renderUsers(view) {
         } }, icon('trash', 'sm')))))));
   function draw() {
     if (!data) return;
-    body.replaceChildren(h('div', { class: 'seg' }, tabBtn('users', 'کاربران'), tabBtn('roles', 'نقش‌ها')), USERS_TAB === 'roles' ? rolesTab() : usersTab());
+    body.replaceChildren(h('div', { class: 'stage-tabs', role: 'tablist' }, tabBtn('users', 'کاربران'), tabBtn('roles', 'نقش‌ها')), USERS_TAB === 'roles' ? rolesTab() : usersTab());
   }
   view.replaceChildren(h('div', { class: 'page narrow-ish' }, pageHead('کاربران و نقش‌ها', 'هر کاربر یک نقش دارد؛ مجوزها را سرور اعمال می‌کند.'), body));
   await load();

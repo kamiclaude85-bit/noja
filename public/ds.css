@@ -161,7 +161,7 @@ td .money-field, th .money-field { min-width: 130px; }
 .dialog h3 { font-size: var(--fs-lg); }
 .card .card-h h2 { font-size: var(--fs-base); font-weight: 800; }
 .card-h h2::before { content: ""; width: 4px; height: 16px; border-radius: 2px; background: var(--accent); flex: none; }
-.card-h h2:has(.icon)::before { content: none; }
+.card-h h2 .icon { display: none; }
 .temp-pass { padding: var(--sp-3); background: var(--surface-2); border-radius: var(--r-md); text-align: center; user-select: all; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .role-group { margin: 0; min-width: 0; }
 .role-group legend { padding: 0 var(--sp-2); font-size: var(--fs-md); font-weight: 800; }
@@ -258,7 +258,7 @@ textarea { font: inherit; color: inherit; }
 }
 
 /* ---------- the case page (#/cases/:id) ---------- */
-.cw { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: var(--sp-4); align-items: start; max-width: 1280px; margin: 0 auto; padding: var(--sp-4); }
+.cw { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: var(--sp-4); align-items: start; max-width: 1240px; margin: 0 auto; padding: var(--sp-4); }
 .cw-list { position: sticky; top: 72px; max-height: calc(100vh - 90px); overflow: auto; padding: var(--sp-2); display: flex; flex-direction: column; gap: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
 .cw-list h2 { font-size: var(--fs-sm); color: var(--text-3); font-weight: 600; margin: var(--sp-2) var(--sp-3); }
 .cw-qi { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--sp-2); text-align: start; border-radius: var(--r-md); padding: 10px var(--sp-3); color: var(--text); text-decoration: none; border-inline-start: 3px solid transparent; }
@@ -399,3 +399,44 @@ textarea { font: inherit; color: inherit; }
 
 /* case page: cancel / refund buttons */
 .cw-cancel { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+/* ---------- one field look (design-system section 5): every text, number, search and date input, select and textarea, inside or outside .field ---------- */
+:is(.main, .drawer, .dialog, .modal) :is(input:not([type=checkbox], [type=radio], [type=file], [type=range], [type=hidden], [type=color], [type=button], [type=submit]), select):not(:is(.pick-search, .ld-search, .period-sel, .search-main, .cp-wrap) *) {
+  min-height: 40px; height: 40px; padding: 0 var(--sp-3); border: 1px solid var(--line-strong); border-radius: var(--r-md);
+  background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-md); box-sizing: border-box; max-width: 100%;
+}
+:is(.main, .drawer, .dialog, .modal) textarea:not(:is(.pick-search, .ld-search) *) {
+  min-height: 96px; padding: var(--sp-3); border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); color: var(--text);
+  font: inherit; font-size: var(--fs-md); box-sizing: border-box; max-width: 100%;
+}
+:is(.main, .drawer, .dialog, .modal) :is(input:not([type=checkbox], [type=radio], [type=file], [type=range], [type=hidden], [type=color], [type=button], [type=submit]), select, textarea):focus {
+  outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft);
+}
+:is(.main, .drawer, .dialog, .modal) :is(input, select, textarea):disabled { opacity: .55; cursor: not-allowed; }
+:is(.main, .drawer, .dialog, .modal) .money-field .money input { padding: 0 var(--sp-3); padding-right: calc(var(--sfx, 0) * 7px + 26px); }
+/* compact 34px: only inside table rows */
+:is(.main, .drawer, .dialog, .modal) :is(td, th) :is(input:not([type=checkbox], [type=radio], [type=file], [type=range], [type=hidden], [type=color]), select) { min-height: 34px; height: 34px; font-size: var(--fs-sm); }
+:is(.main, .drawer, .dialog, .modal) :is(td, th) .money-field .money input { padding-right: calc(var(--sfx, 0) * 7px + 26px); }
+/* widths of small fields: classes, never inline styles */
+:is(.main, .drawer, .dialog, .modal) :is(input, select).w-xs { width: 64px; }
+:is(.main, .drawer, .dialog, .modal) :is(input, select).w-sm { width: 80px; }
+:is(.main, .drawer, .dialog, .modal) :is(input, select).w-md { width: 130px; }
+:is(.main, .drawer, .dialog, .modal) :is(input, select).w-full { width: 100%; }
+:is(.main, .drawer, .dialog, .modal) input.w-grow { flex: 1; min-width: 160px; }
+
+/* ---------- buttons: 40px normal, 34px .sm only; add-row buttons are visible secondary buttons at the start edge ---------- */
+.btn { min-height: 40px; }
+.btn.sm { min-height: 34px; }
+.btn.btn-add { align-self: flex-start; margin-top: var(--sp-2); }
+.btn.icon-only { min-height: 40px; }
+.btn.icon-only.sm { min-height: 34px; }
+
+/* ---------- card titles: one style (orange bar, no icon), whatever the card ---------- */
+.card .card-h h2, .card.pchart .card-h h2, .card.new-prices .card-h h2 { margin: 0; font-size: var(--fs-base); font-weight: 800; display: flex; align-items: center; gap: var(--sp-2); }
+.file-pick { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; cursor: pointer; }
+.file-pick .file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+.file-pick:focus-within .btn { outline: 3px solid var(--accent); outline-offset: 2px; }
+.when-pair { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: var(--sp-2); align-items: start; }
+
+/* Latin text (Instagram usernames): the Persian-digit font would turn 2 into ۲, so these use a Latin face */
+.latin, :is(.main, .drawer, .dialog, .modal) input.latin { font-family: Arial, Helvetica, sans-serif; unicode-bidi: plaintext; }

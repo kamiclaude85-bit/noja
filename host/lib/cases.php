@@ -268,12 +268,20 @@ function case_delete(string $id, array $b): array {
     if (!in_array($reason, CASE_DELETE_REASONS, true)) throw new CrmError('دلیل حذف را از فهرست انتخاب کن.');
     $note = mb_substr(trim((string) ($b['note'] ?? '')), 0, 300);
     if ($reason === 'سایر' && $note === '') throw new CrmError('برای «سایر» یک توضیح کوتاه بنویس.');
-    // a confirmed deposit nobody has refunded: cancelling needs an explicit choice (refund first, or cancel with the deposit still held)
+    // a confirmed deposit nobody has refunded: cancelling needs the owner's explicit «no refund, it becomes income» decision with the amount confirmed
     $held = case_held_deposit($rec);
+    $keepIncome = 0;
     if ($held > 0) {
-        if (($b['deposit'] ?? '') !== 'held') throw new CrmError('بیعانهٔ ' . number_format($held) . ' تومان هنوز نزد ما نگه داشته شده؛ اول بازپرداخت را ثبت کن یا «لغو با نگه‌داشتن بیعانه» را انتخاب کن.');
-        $held_note = 'بیعانهٔ ' . number_format($held) . ' تومان بدون بازپرداخت نگه داشته شد.';
-        $note = trim($note . ' ' . $held_note);
+        if (($b['deposit'] ?? '') !== 'income') throw new CrmError('بیعانهٔ ' . number_format($held) . ' تومان هنوز بازپرداخت نشده؛ اول بازپرداخت را ثبت کن یا مالک «بیعانه برنمی‌گردد و درآمد ثبت می‌شود» را تأیید کند.');
+        if (!perm_is_owner()) throw new CrmError('فقط مالک می‌تواند بیعانه را بدون بازپرداخت درآمد ثبت کند.');
+        if ((int) ($b['confirmAmount'] ?? 0) !== $held) throw new CrmError('مبلغ تأییدشده با بیعانهٔ نگه‌داشته‌شده (' . number_format($held) . ' تومان) نمی‌خواند.');
+        if (!empty($rec['ledgerOn'])) {
+            $sum = case_ledger_summary(case_ledger_rows((string) $rec['id']));
+            if ((int) $sum['heldPurchase'] > 0) throw new CrmError('بیعانهٔ خرید هنوز نزد ماست؛ اول بازپرداختش را ثبت کن.');
+            case_service_kept((string) $rec['id'], ['reason' => 'سایر', 'note' => 'لغو پرونده: ' . $reason, 'amount' => (int) $sum['heldService']]);
+        }
+        $keepIncome = $held;
+        $note = trim($note . ' بیعانهٔ ' . number_format($held) . ' تومان بازپرداخت نشد و درآمد ثبت شد.');
     }
     $rec['deletedAt'] = now_ms();
     $rec['deletedBy'] = lead_actor_name();

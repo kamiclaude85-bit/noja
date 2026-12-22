@@ -10,7 +10,7 @@
 const SM = { tab: 'log', status: '', type: '', from: '', to: '', rows: [], more: false, types: {}, settings: null, black: null, view: null };
 const SM_STATUS = { sent: ['رفت', 'done'], skipped: ['ردشده', 'warn'], failed: ['خطا', 'urgent'], test: ['آزمایشی', 'warn'] };
 
-const smDay = (s, plus) => { if (!s) return ''; const [y, m, d] = s.split('-').map(Number); return String(new Date(y, m - 1, d + plus).getTime()); };
+const smDay = (s, plus) => { if (!s) return ''; const [jy, jm, jd] = s.split('/').map(Number); const [y, m, d] = NojaParser.jalaliToGregorian(jy, jm, jd); return String(new Date(y, m - 1, d + plus).getTime()); };
 const smWhen = (t) => `${L.jd(t)} ${L.clock ? L.clock(t) : ''}`;
 
 async function smLoadLog(append) {
@@ -60,7 +60,7 @@ function smLogTab() {
   const reload = async () => { try { await smLoadLog(false); smDraw(); } catch (e) { toast(e.message, 'err'); } };
   const sel = (key, all, opts) => h('select', { 'aria-label': all, onchange: (e) => { SM[key] = e.target.value; reload(); } },
     h('option', { value: '' }, all), opts.map(([v, t]) => h('option', { value: v, selected: SM[key] === v || null }, t)));
-  const date = (key, label) => h('input', { type: 'date', 'aria-label': label, title: label, value: SM[key], onchange: (e) => { SM[key] = e.target.value; reload(); } });
+  const date = (key, label) => { const f = fnDateField(SM[key], { placeholder: label + ' ۱۴۰۵/۰۹/۱۶', empty: true, min: null }); f.input.setAttribute('aria-label', label); f.input.addEventListener('change', () => { if (f.check()) return; SM[key] = f.input.value; reload(); }); return f.el; };
   return h('div', null,
     h('div', { class: 'ld-filters sms-filters' },
       sel('status', 'همهٔ وضعیت‌ها', Object.entries(SM_STATUS).map(([k, v]) => [k, v[0]])),

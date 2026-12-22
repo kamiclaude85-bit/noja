@@ -98,13 +98,14 @@ async function cmDecide(e, action, extra) {
 }
 function cmConfirmDialog(e) {
   const amount = moneyField({ store: 'toman', value: String(e.amount) });
-  const date = h('input', { value: e.date, dir: 'ltr', placeholder: '۱۴۰۵/۰۹/۱۶' });
+  const date = fnDateField(e.date, { min: null });
   const method = h('select', null, [['card', 'کارت'], ['cash', 'نقد'], ['gateway', 'درگاه']].map(([k, t]) => h('option', { value: k, selected: e.method === k || null }, t)));
   const err = h('p', { class: 'form-error', role: 'alert' });
-  openDialog('ویرایش و تأیید ردیف', dsDialogBody([dsSection('ردیف', [dsWide(cmField('مبلغ (میلیون تومان)', amount)), cmField('تاریخ', date), cmField('روش', method)])], err), (close) => [
+  openDialog('ویرایش و تأیید ردیف', dsDialogBody([dsSection('ردیف', [dsWide(cmField('مبلغ (میلیون تومان)', amount)), cmField('تاریخ', date.el), cmField('روش', method)])], err), (close) => [
     h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
     h('button', { class: 'btn primary', type: 'button', onclick: async () => {
-      try { await cmPost(`ledger/${e.id}`, { action: 'confirm', amount: cmDigits(amount), date: date.value, method: method.value }); close(); toast('تأیید شد'); cmRedraw(); } catch (ex) { err.textContent = ex.message; }
+      if (date.check()) return;
+      try { await cmPost(`ledger/${e.id}`, { action: 'confirm', amount: cmDigits(amount), date: date.input.value, method: method.value }); close(); toast('تأیید شد'); cmRedraw(); } catch (ex) { err.textContent = ex.message; }
     } }, 'تأیید')]);
 }
 
@@ -113,18 +114,19 @@ function cmEntryDialog(pre) {
   const kinds = (m.recordable || []).filter((k) => !CM_IN.includes(k) || true);
   const kind = h('select', null, kinds.map((k) => h('option', { value: k, selected: pre.kind === k || null }, m.kinds[k] || k)));
   const amount = moneyField({ store: 'toman', value: '', placeholder: 'مبلغ' });
-  const date = h('input', { dir: 'ltr', placeholder: 'امروز (مثلاً ۱۴۰۵/۰۹/۱۶)' });
+  const date = fnDateField('', { placeholder: 'خالی = امروز', empty: true, min: null });
   const method = h('select', null, [['card', 'کارت'], ['cash', 'نقد'], ['gateway', 'درگاه']].map(([k, t]) => h('option', { value: k }, t)));
   const cand = h('select', null, h('option', { value: '' }, '— بدون آگهی —'), CW.items.filter((it) => !it.gone && !(it.s && it.s.state === 'rejected')).map((it) => h('option', { value: it.token, selected: pre.cand === it.token || null }, it.p.title || it.token)));
   const note = h('textarea', { rows: 2, maxlength: 300, placeholder: 'یادداشت' });
   const err = h('p', { class: 'form-error', role: 'alert' });
-  openDialog('ثبت ردیف مالی', dsDialogBody([dsSection('ردیف', [cmField('نوع', kind), cmField('آگهی', cand), dsWide(cmField('مبلغ (میلیون تومان)', amount)), cmField('تاریخ', date), cmField('روش', method), dsWide(cmField('یادداشت', note))])], err), (close) => [
+  openDialog('ثبت ردیف مالی', dsDialogBody([dsSection('ردیف', [cmField('نوع', kind), cmField('آگهی', cand), dsWide(cmField('مبلغ (میلیون تومان)', amount)), cmField('تاریخ', date.el), cmField('روش', method), dsWide(cmField('یادداشت', note))])], err), (close) => [
     h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
     h('button', { class: 'btn primary', type: 'button', onclick: async (e) => {
       const v = cmDigits(amount);
       if (!v) { err.textContent = 'مبلغ را بنویسید.'; return; }
+      if (date.check()) return;
       e.currentTarget.disabled = true;
-      try { await cmPost('ledger', { kind: kind.value, amount: v, date: date.value, method: method.value, cand: cand.value, note: note.value }); close(); toast('ثبت شد؛ منتظر تأیید است'); cmRedraw(); } catch (ex) { err.textContent = ex.message; e.currentTarget.disabled = false; }
+      try { await cmPost('ledger', { kind: kind.value, amount: v, date: date.input.value, method: method.value, cand: cand.value, note: note.value }); close(); toast('ثبت شد؛ منتظر تأیید است'); cmRedraw(); } catch (ex) { err.textContent = ex.message; e.currentTarget.disabled = false; }
     } }, 'ثبت')]);
 }
 

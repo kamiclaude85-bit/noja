@@ -78,7 +78,7 @@
 .ld-tl li.k-sms .tl-dot { background: var(--brand-accent); }
 .ld-tl li.k-info .tl-dot { background: var(--text-3); }
 .ld-tl .tl-text { font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.ld-cmp textarea, .ld-dialog textarea, .ld-edit textarea, .ld-settings textarea { width: 100%; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding: 8px 10px; font: inherit; background: var(--surface); color: var(--text); resize: vertical; }
+.ld-cmp textarea, .ld-dialog textarea, .ld-edit textarea, .ld-settings textarea { width: 100%; resize: vertical; }
 .ld-nx { margin: 8px 0 4px; }
 .ld-nx .chip-btn { min-height: 30px; font-size: 12.5px; }
 .ld-nxl { font-size: 13px; margin-bottom: 8px; }
@@ -318,7 +318,7 @@ a.fn-tile:hover { border-color: var(--brand-accent); }
 /* SMS log page (sms-page.js) */
 .sms-bar { margin: 0 0 12px; text-decoration: none; color: inherit; }
 .sms-filters { display: flex; gap: 8px; flex-wrap: wrap; }
-.sms-filters select, .sms-filters input { flex: 1 1 130px; min-width: 0; }
+.sms-filters > select, .sms-filters > input, .sms-filters > div { flex: 1 1 130px; min-width: 0; }
 .sms-add { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
 .sms-add input { flex: 1 1 140px; min-width: 0; }
 .sms-dl { display: grid; grid-template-columns: 110px 1fr; gap: 6px 10px; margin: 0 0 12px; }

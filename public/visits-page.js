@@ -61,7 +61,9 @@ function ldVisitDialog(l, visit, preset) {
   });
   const d0 = v.at ? new Date(v.at) : new Date(Date.now() + 864e5);
   const pad = (n) => String(n).padStart(2, '0');
-  const when = h('input', { type: 'datetime-local', dir: 'ltr', value: `${d0.getFullYear()}-${pad(d0.getMonth() + 1)}-${pad(d0.getDate())}T${pad(d0.getHours())}:${pad(d0.getMinutes())}` });
+  const wDate = fnDateField(ldJDate(d0.getTime()), { min: null });
+  const wTime = h('input', { type: 'time', dir: 'ltr', value: `${pad(d0.getHours())}:${pad(d0.getMinutes())}`, 'aria-label': 'ساعت' });
+  const when = h('div', { class: 'when-pair' }, wDate.el, wTime);
   const place = h('input', { value: v.place || '', placeholder: 'نشانی یا محل بازدید' });
   const owner = { id: v.expertId || l.assignedTo || '', name: v.expertName || l.assignedToName || '' };
   const expert = h('select', { 'aria-label': 'کارشناس' }, owner.id ? h('option', { value: owner.id }, owner.name || owner.id) : h('option', { value: '' }, '—'));
@@ -79,7 +81,11 @@ function ldVisitDialog(l, visit, preset) {
     h('button', { class: 'btn', type: 'button', onclick: close }, 'انصراف'),
     h('button', { class: 'btn primary', type: 'button', onclick: async (e) => {
       err.textContent = '';
-      const at = new Date(when.value).getTime();
+      if (wDate.check()) return;
+      const [jy, jm, jd] = fnLatin(wDate.input.value).split('/').map(Number);
+      const [gy, gm, gd] = NojaParser.jalaliToGregorian(jy, jm, jd);
+      const [hh, mi] = (wTime.value || '00:00').split(':').map(Number);
+      const at = new Date(gy, gm - 1, gd, hh, mi).getTime();
       if (!Number.isFinite(at)) { err.textContent = 'زمان بازدید را مشخص کنید.'; return; }
       const body = { carTitle: title.value, carUrl: url.value, adToken: token, price: price.value.trim() ? (Number(moneyDigits(price.value)) || 0) : 0, at, place: place.value, expertId: expert.value, note: note.value };
       const btn = e.currentTarget; // null after an await

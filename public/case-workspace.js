@@ -295,7 +295,7 @@ function cwHead(c) {
   const stages = CS.data.stages || {};
   const news = CW.items.filter((it) => cwKeyOf(it) === 'new' && !it.gone).length;
   return h('section', { class: 'cw-head' },
-    h('div', { class: 'r1' }, h('h2', null, csName(c)), h('span', { class: 'pill p-inf' }, stages[c.stage] || c.stage), c.isTest ? h('span', { class: 'pill p-wa', title: 'در هیچ گزارش مالی نمی‌آید' }, 'آزمایشی') : null, App.perms && App.perms.includes('*') && !c.deletedAt ? h('button', { class: 'btn ghost sm', type: 'button', onclick: async () => {
+    h('div', { class: 'r1' }, h('h2', null, csName(c)), h('span', { class: 'pill p-inf' }, stages[c.stage] || c.stage), c.isTest ? h('span', { class: 'pill p-wa', title: 'در هیچ گزارش مالی نمی‌آید' }, 'آزمایشی') : null, App.perms && App.perms.includes('*') && !c.deletedAt ? h('button', { class: 'btn sm', type: 'button', onclick: async () => {
       try { const r = await api(`/api/cases/${c.id}/test`, { method: 'POST', body: { isTest: !c.isTest } }); CW.c = r.case; const i = CS.data.cases.findIndex((x) => x.id === c.id); if (i >= 0) CS.data.cases[i] = r.case; toast(r.case.isTest ? 'پرونده آزمایشی شد.' : 'پرونده از حالت آزمایشی درآمد.'); cwDraw(); } catch (ex) { toast(ex.message, 'err'); }
     } }, c.isTest ? 'برگرداندن از آزمایشی' : 'آزمایشی کردن') : null, h('span', { class: 'sub num' }, [c.phone, c.source].filter(Boolean).join(' · '))),
     c.deletedAt ? null : h('div', { class: 'cw-cancel' },
