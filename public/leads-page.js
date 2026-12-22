@@ -179,7 +179,7 @@ function ldDraw() {
   const tab = (k, label, n) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(LD.tab === k), onclick: () => { LD.tab = k; ldDraw(); } }, label, n != null ? h('small', { class: 'num' }, fa(n)) : null);
   const ro = ldRO();
   const head = h('div', { class: 'ld-head' },
-    h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, tab('today', 'امروز', due.length), tab('all', 'همهٔ لیدها', LD.data.leads.filter((l) => l.type !== 'partner').length), tab('partners', 'همکارها', partners), tab('inventory', 'انبار فروشنده‌ها', LD.data.leads.filter((l) => l.type === 'seller').length), tab('under2b', 'زیر ۲ میلیارد'), ldPaidQueue().length ? tab('paidq', 'پرداخت‌شده‌ها در صف', ldPaidQueue().length) : null, tab('health', 'سلامت'), tab('report', 'گزارش'), h('a', { class: 'ld-tablink', role: 'tab', href: '#/settings?tab=leads' }, 'تنظیمات')),
+    h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, tab('today', 'امروز', due.length), tab('all', 'همهٔ لیدها', LD.data.leads.filter((l) => l.type !== 'partner').length), tab('partners', 'همکارها', partners), tab('inventory', 'انبار فروشنده‌ها', LD.data.leads.filter((l) => l.type === 'seller').length), tab('under2b', 'زیر ۲ میلیارد'), ldPaidQueue().length ? tab('paidq', 'پرداخت‌شده‌ها در صف', ldPaidQueue().length) : null, tab('health', 'سلامت')),
     h('div', { class: 'ld-tools' },
       h('label', { class: 'ld-search' }, icon('search', 'sm'), h('input', { type: 'search', placeholder: 'نام، شماره یا مدل', value: LD.q, 'aria-label': 'جستجوی لید', oninput: (e) => { LD.q = e.target.value; if (LD.tab !== 'all') LD.tab = 'all'; ldDrawBody(); } })),
       ro ? null : h('button', { class: 'btn sm', type: 'button', onclick: ldImportDialog }, icon('upload', 'sm'), 'ورود از اکسل'),
@@ -211,8 +211,10 @@ function ldQItem(l, on) {
   const pl = LD.plans.get(l.id);
   return h('button', { type: 'button', class: `ld-qi k-${pl ? pl.kind : 'none'}${on ? ' on' : ''}${pl && pl.wait ? ' wait' : ''}`, 'aria-current': on ? 'true' : null, onclick: () => ldOpen(l.id) },
     h('span', { class: 'ld-av' }, ldIni(l)),
-    h('span', { class: 'ld-qtx' }, h('b', null, ldName(l)), h('span', null, pl ? ldWhy(pl) : L.stageLabel(l))),
-    l.smsOnly ? h('span', { class: 'ld-pill sms' }, 'فقط پیامک') : null);
+    h('span', { class: 'ld-qtx' }, h('b', null, ldName(l)),
+      [ldCarOf(l), ldBudgetOf(l)].filter(Boolean).length ? h('span', { class: 'ld-qcar' }, [ldCarOf(l), ldBudgetOf(l)].filter(Boolean).join(' · ')) : null,
+      h('span', { class: 'ld-qwhy' }, pl ? ldWhy(pl) : L.stageLabel(l))),
+    h('span', { class: 'ld-qage' }, l.smsOnly ? h('span', { class: 'ld-pill sms' }, 'فقط پیامک') : null, Number(l.createdAt) ? h('small', { class: 'muted' }, L.ago(Number(l.createdAt), ldNow())) : null));
 }
 function ldToday(due, wait) {
   if (!LD.cur || !due.find((l) => l.id === LD.cur)) LD.cur = due[0] ? due[0].id : null;
@@ -288,63 +290,6 @@ function ldStepper(l, sell) {
     path.map(([k, label], i) => h('button', { type: 'button', class: `${i <= ci ? 'on' : ''}${i === ci ? ' cur' : ''}`, disabled: ro, title: `بردن به «${label}»`,
       onclick: async () => { const { patch, msg, blocked } = L.act(l, 'stage', { stage: k, sell }, ldNow()); if (blocked) { toast(msg, 'err'); return; } if (await ldSend(l, patch, msg)) ldRefreshCard(l.id); } }, h('i'), label)));
 }
-function ldCard(l) {
-  const pl = LD.plans.get(l.id);
-  const now = ldNow();
-  const T = L.dayOf(now);
-  const tel = L.phoneKey(l.phone) || String(l.phone || '').replace(/[^\d+]/g, '');
-  const ro = ldRO();
-  const open = L.isOpen(l);
-  const nx = pl ? Math.max(T, pl.day) : null;
-  const created = Number(l.createdAt) || null;
-  const chips = [ldChip(L.TYPES[l.type] || 'خریدار', `t-${l.type || 'buyer'}`)];
-  if (l.urgent && !(pl && pl.kind === 'urgent')) chips.push(ldChip(l.urgentWhy ? `فوری · ${l.urgentWhy}` : 'فوری', 'urgent')); // otherwise the «why» line says it
-  if (l.smsOnly) chips.push(ldChip('فقط پیامک', 'sms'));
-  if (l.incomplete && l.incomplete.length) chips.push(ldChip('نیازسنجی ناقص', 'warn'));
-  if (!open) chips.push(ldChip(L.stageLabel(l), l.stage === 'lost' ? 'lost' : 'done'));
-  if (l.stage === L.HANDED && l.caseId && can('cases.view')) chips.push(h('a', { class: 'ld-pill done', href: `#/cases?id=${encodeURIComponent(l.caseId)}` }, 'باز کردن پرونده'));
-  if (L.legacyUnpaid(l)) chips.push(ldChip('پرداخت ثبت نشده', 'warn')); // before phase 2A it was already «active»: it counts as «منتظر پیش‌پرداخت» until a payment or contract is recorded
-
-  const cells = [
-    ['منبع', l.source || '—'],
-    ['ثبت', created ? `${L.ago(created, now)} · ${L.jd(created)}` : '—'],
-    ['اینستاگرام', l.instagram ? h('span', { class: 'latin', dir: 'ltr' }, l.instagram) : '—'],
-    ['شهر', l.city || (l.want && l.want.visitCity) || '—'],
-    ['مسئول', l.assignedToName || '—'],
-    ['قدم بعدی', nx != null ? `${L.relDay(nx, now)}${l.callRetryAt && nx === T ? ` · ساعت ${L.clock(l.callRetryAt)}` : ''}` : (l.type === 'partner' ? 'همکار، بی‌صف' : 'بسته شده')],
-  ];
-  const cad = pl && pl.k ? h('div', { class: 'ld-cad' }, [1, 2, 3, 4, 5, 6].map((i) => h('i', { class: `${i <= pl.k ? 'f' : i === pl.k + 1 ? 'n' : ''}${L.SMS_AT.includes(i) ? ' s' : ''}`, title: L.SMS_AT.includes(i) ? 'پیامک بعد از این تلاش' : '' }, L.fa(i))),
-    h('span', null, `${L.fa(pl.k)} بار جواب نداده${pl.k < 6 ? ` · تلاش بعدی ${L.relDay(Math.max(T, pl.day), now)}` : ''}`)) : null;
-
-  const notes = (l.notes || []).slice().sort((a, b) => b.t - a.t);
-  const tl = notes.length ? h('ul', { class: 'timeline ld-tl' }, notes.map((n) => h('li', { class: `k-${n.kind}${n.na ? ' na' : ''}` }, h('span', { class: 'tl-dot' }),
-    h('div', null, h('div', { class: 'tl-text' }, n.text), h('small', { class: 'muted' }, `${L.ago(n.t, now)} · ${timeFa(n.t)}${n.by ? ` · ${n.by}` : ''}`))))) : h('div', { class: 'muted' }, 'هنوز یادداشتی نیست');
-
-  return h('div', { class: 'ld-card', 'data-lead': l.id },
-    h('div', { class: 'ld-hd' }, h('span', { class: 'ld-av lg' }, ldIni(l)),
-      h('div', { class: 'ld-hd-t' }, h('h2', null, ldName(l)), h('div', { class: 'ld-ph', dir: 'ltr' }, l.phone || '')),
-      h('div', { class: 'ld-hd-a' },
-        tel ? h('a', { class: 'btn sm', href: `sms:${tel}` }, icon('note', 'sm'), 'پیامک') : null,
-        ro || !ldCanHandoff(l) ? null : h('button', { class: 'btn sm ld-paid', type: 'button', onclick: () => ldHandoffDialog(l) }, icon('check', 'sm'), 'پرداخت شد'),
-        ro ? null : h('button', { class: 'btn ghost sm', type: 'button', onclick: () => { LD.edit[l.id] = !LD.edit[l.id]; ldRefreshCard(l.id); } }, LD.edit[l.id] ? 'بستن ویرایش' : 'ویرایش'),
-        tel ? h('a', { class: 'btn primary sm ld-call', href: `tel:${tel}` }, icon('phone', 'sm'), 'تماس') : null)),
-    h('div', { class: 'ld-chips' }, chips, pl ? h('span', { class: `ld-why k-${pl.spread ? 'spread' : pl.kind}` }, ldWhy(pl)) : null),
-    LD.edit[l.id] && !ro ? ldEditForm(l) : null,
-    h('div', { class: 'ld-need' }, ldWantBlock(l)),
-    l.request ? h('blockquote', { class: 'ld-req' }, l.request) : null,
-    open ? ldMatches(l) : null,
-    typeof ldSellerCars === 'function' ? ldSellerCars(l) : null,
-    h('div', { class: 'ld-facts' }, cells.map(([k, v]) => h('div', null, h('span', null, k), h('b', null, v)))),
-    l.type !== 'partner' && open ? ldStepper(l, false) : null,
-    l.type === 'trade' && open ? ldStepper(l, true) : null,
-    l.type === 'buyer' || l.type === 'trade' || !l.type ? ldPayBlock(l) : null,
-    typeof ldTradeBlock === 'function' ? ldTradeBlock(l) : null,
-    cad,
-    h('div', { class: 'ld-cols' },
-      h('div', null, h('h3', { class: 'd-h' }, 'یادداشت‌ها و تماس‌ها'), tl),
-      !ro ? ldCompose(l, open) : null));
-}
-
 // ---------- payment, services and the customer's SMS (phase 2A) ----------
 const PAY_KIND = { prepay: 'پیش‌پرداخت', fee: 'کارمزد', refund: 'بازپرداخت' };
 const PAY_STATUS = { pending: 'منتظر تأیید', confirmed: 'تأیید شد', rejected: 'رد شد' };
@@ -414,14 +359,14 @@ function ldPayBlock(l) {
     h('div', { class: 'ld-svc' }, svcRows, h('div', { class: 'crm-row' }, addSvc, h('span', { class: 'muted' }, `پیش‌پرداخت بر اساس خدمات: ${ldToman(prepayOf(services))}`))),
     payRows.length ? h('ul', { class: 'ld-paylist' }, payRows) : null,
     done.length ? h('div', { class: 'muted' }, 'خدمات انجام‌شده: ' + done.map((d) => `${d.code}${d.cost ? ` (${ldToman(d.cost)})` : ''}`).join('، ')) : null,
-    ldInspectBlock(l),
+    ldLatePlain(l) ? ldInspectBlock(l) : null,
     pays.some((p) => p.status === 'confirmed') ? h('div', { class: 'ld-refund' }, h('span', null, 'قابل بازپرداخت'), h('b', null, ldToman(refundable))) : null,
     h('div', { class: 'ld-payact-row' },
       ro ? null : h('button', { class: 'btn sm', type: 'button', onclick: () => ldPayDialog(l, prepayOf(services)) }, icon('plus', 'sm'), 'پیش‌پرداخت رسید'),
       canPay ? h('button', { class: 'btn sm', type: 'button', onclick: () => ldContractDialog(l) }, icon('note', 'sm'), l.contractSigned ? 'ویرایش قرارداد حضوری' : 'قرارداد حضوری امضا شد') : null,
       ro ? null : h('button', { class: 'btn sm', type: 'button', onclick: () => ldDoneDialog(l, items) }, icon('check', 'sm'), 'خدمت انجام‌شده'),
-      ro ? null : h('button', { class: 'btn sm', type: 'button', onclick: () => ldVisitDialog(l) }, icon('calendar', 'sm'), 'برنامه‌ریزی بازدید'),
-      ro ? null : h('button', { class: 'btn sm', type: 'button', onclick: () => ldInspectDialog(l) }, icon('shield', 'sm'), 'ثبت کارشناسی'),
+      ro || !ldLatePlain(l) ? null : h('button', { class: 'btn sm', type: 'button', onclick: () => ldVisitDialog(l) }, icon('calendar', 'sm'), 'برنامه‌ریزی بازدید'),
+      ro || !ldLatePlain(l) ? null : h('button', { class: 'btn sm', type: 'button', onclick: () => ldInspectDialog(l) }, icon('shield', 'sm'), 'ثبت کارشناسی'),
       ro ? null : h('button', { class: 'btn sm', type: 'button', onclick: () => ldPrintContract(l) }, icon('note', 'sm'), l.contractNo ? `چاپ قرارداد (${l.contractNo})` : 'چاپ قرارداد'),
       sms('mother_link', 'لینک مادر'), sms('prepay_link', 'لینک پیش‌پرداخت')));
 }
@@ -487,60 +432,6 @@ function ldDoneDialog(l, items) {
       const c = Number(moneyDigits(cost.value)); if (cost.value.trim() && Number.isFinite(c)) row.cost = c;
       if (await ldSend(l, { set: { servicesDone: [...(l.servicesDone || []), row] }, unset: [], notes: [{ id: L.noteId(), t: ldNow(), kind: 'event', text: `خدمت انجام شد: ${code.value}` }] }, 'ثبت شد')) { close(); ldRefreshCard(l.id); }
     } }, 'ثبت')]);
-}
-
-/** «نتیجهٔ این تماس»: the note, when to call next, and the buttons. */
-function ldCompose(l, open) {
-  const box = h('div', { class: 'ld-cmp' });
-  const ta = h('textarea', { rows: 3, maxlength: 1000, placeholder: l.type === 'partner' ? 'یادداشت دربارهٔ این همکار' : 'مثلاً: بودجه را ۳ میلیارد کرد، شنبه زنگ بزنم', value: LD.draft[l.id] || '' });
-  const nx = h('div', { class: 'chips ld-nx' });
-  const nxl = h('div', { class: 'ld-nxl muted' });
-  const drawNext = () => {
-    const now = ldNow();
-    const text = ta.value;
-    const a = text ? (L.parseDays(text, now) || L.parseHour(text, now)) : null;
-    const pk = LD.pick[l.id];
-    const chip = (label, val, cls) => h('button', { type: 'button', class: `chip-btn${cls ? ` ${cls}` : ''}`, 'aria-pressed': String(pk === val || (val === undefined && pk == null)),
-      onclick: () => { if (val === undefined) delete LD.pick[l.id]; else LD.pick[l.id] = val; drawNext(); } }, label);
-    nx.replaceChildren(chip(a ? `از متن: «${a.m}»` : 'خودکار', undefined, 'auto'),
-      ...L.HCHIPS.filter(([, c]) => L.atOf(c, now)).map(([t, c]) => chip(t, c)),
-      ...L.CHIPS.map(([t, d]) => chip(t, d)));
-    const r = L.nextOf(l, { text, pick: pk }, now);
-    nxl.textContent = r.at ? `قدم بعدی: امروز ساعت ${L.clock(r.at)} (تا آن موقع در «بعداً امروز»)` : `قدم بعدی: ${L.relDay(L.dayOf(now) + r.d, now)}${r.src === 'stage' ? ' — پیش‌فرض مرحله' : ''}`;
-  };
-  ta.addEventListener('input', () => { LD.draft[l.id] = ta.value; ldKeepDraft(); drawNext(); });
-  const go = async (kind) => {
-    const { patch, msg } = L.act(l, kind, { text: ta.value, pick: LD.pick[l.id] }, ldNow());
-    if (!patch) return;
-    const done = await ldSend(l, patch, msg);
-    if (!done) return;
-    delete LD.draft[l.id]; delete LD.pick[l.id]; ldKeepDraft();
-    if (kind !== 'note') { LD.done++; LD.cur = null; if (overlay && overlay.kind === 'lead') closeOverlay(); }
-    ldRefreshCard(l.id);
-  };
-  const btn = (kind, label, sub, cls) => h('button', { type: 'button', class: `ld-act${cls ? ` ${cls}` : ''}`, onclick: () => go(kind) }, label, sub ? h('small', null, sub) : null);
-  const pl = LD.plans.get(l.id);
-  const k = pl ? pl.k : 0;
-  const path = L.stagesOf(l.type, false);
-  const ci = path.findIndex((s) => s[0] === (l.stage || 'new'));
-  const nextSt = ci >= 0 ? path[ci + 1] : null;
-  const buyer = l.type !== 'seller';
-  box.append(h('h3', { class: 'd-h' }, l.type === 'partner' || !open ? 'یادداشت' : 'نتیجهٔ این تماس'), ta);
-  if (l.type === 'partner' || !open) {
-    box.append(h('div', { class: 'ld-acts' }, btn('note', 'ثبت یادداشت'), !open && l.type !== 'partner' ? btn('reopen', 'باز کردن دوباره') : null));
-    return box;
-  }
-  box.append(nx, nxl, h('div', { class: 'ld-acts' },
-    l.smsOnly ? btn('sms', 'پیامک فرستادم', 'برای «فقط پیامک»', 'primary') : null,
-    btn('na', 'جواب نداد', k + 1 < 6 ? `تلاش ${L.fa(k + 2)} خودکار` : 'بازگشت ماهانه'),
-    btn('talk', 'صحبت شد', 'ثبت و بعدی', l.smsOnly ? '' : 'primary'),
-    nextSt ? btn('adv', 'مرحلهٔ بعد', nextSt[1]) : null,
-    buyer ? btn('sent', 'گزینه فرستادم') : null,
-    buyer ? btn('visit', 'قرار بازدید') : null,
-    btn('lost', 'منصرف', 'بستن لید', 'lost'),
-    btn('note', 'فقط یادداشت', 'بی‌تغییر برنامه', 'ghost')));
-  drawNext();
-  return box;
 }
 
 // ---------- editing ----------
@@ -870,6 +761,10 @@ function ldReport() {
     h('div', { class: 'chips' }, [[30, '۳۰ روز اخیر'], [90, '۹۰ روز اخیر'], [0, 'همه']].map(([d, t]) => h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': String(per === d), onclick: () => { LD.repDays = d; ldDrawBody(); } }, t))),
     table('به تفکیک منبع', r.bySource, 'منبع'),
     table('به تفکیک نوع لید', r.byType, 'نوع'),
+    h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'به تفکیک دلیل انصراف')),
+      r.byLostReason.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'ld-table' }, h('thead', null, h('tr', null, ['دلیل', 'تعداد'].map((t) => h('th', null, t)))),
+        h('tbody', null, r.byLostReason.map((x) => h('tr', null, h('td', null, x.key), h('td', { class: 'num' }, fa(x.n)))))))
+        : h('div', { class: 'muted' }, 'در این بازه لید منصرفی نیست.')),
     h('section', { class: 'card' }, h('h2', { class: 'card-h' }, `تقاضای ۳۰ روز اخیر · ${fa(dm.leads)} خریدار`),
       h('div', { class: 'ld-demand' },
         h('div', null, h('h3', { class: 'd-h' }, 'پرتقاضاترین مدل‌ها'), dm.models.length ? dm.models.map((x) => bar(x.label, x.n)) : h('div', { class: 'muted' }, '—'),

@@ -244,6 +244,17 @@ function case_held_deposit(array $rec): int {
     return (int) case_money(lead_load((string) ($rec['leadId'] ?? '')))['received'];
 }
 
+/** A ledger case with money not settled yet: pending rows, or confirmed lead prepayments never offered to the ledger. '' when clear. */
+function case_unsettled(array $rec): string {
+    if (empty($rec['ledgerOn'])) return '';
+    $rows = case_ledger_rows((string) $rec['id']);
+    foreach ($rows as $q) if (($q['status'] ?? '') === 'pending') return 'در دفتر مالی ردیف منتظر تأیید هست؛ اول تأییدش کن یا ردش کن، بعد پرونده را لغو کن.';
+    $lead = lead_load((string) ($rec['leadId'] ?? ''));
+    $have = array_values(array_filter(array_column($rows, 'source')));
+    if ($lead && case_ledger_offer(is_array($lead['payments'] ?? null) ? $lead['payments'] : [], $have)['offer']) return 'پیش‌پرداخت لید هنوز وارد دفتر پرونده نشده؛ اول «شروع دفتر» را با واردکردنش کامل کن، بعد لغو کن.';
+    return '';
+}
+
 /** After a cancel the lead is closed as lost with the same reason (no sms, no alert). A lead already closed as lost stays as it is. */
 function case_close_lead_lost(array $case, string $reason, string $note): void {
     try {
@@ -268,6 +279,7 @@ function case_delete(string $id, array $b): array {
     if (!in_array($reason, CASE_DELETE_REASONS, true)) throw new CrmError('دلیل حذف را از فهرست انتخاب کن.');
     $note = mb_substr(trim((string) ($b['note'] ?? '')), 0, 300);
     if ($reason === 'سایر' && $note === '') throw new CrmError('برای «سایر» یک توضیح کوتاه بنویس.');
+    if (($un = case_unsettled($rec)) !== '') throw new CrmError($un);
     // a confirmed deposit nobody has refunded: cancelling needs the owner's explicit «no refund, it becomes income» decision with the amount confirmed
     $held = case_held_deposit($rec);
     $keepIncome = 0;

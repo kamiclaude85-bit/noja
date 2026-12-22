@@ -323,11 +323,11 @@ function case_income_events(array $rows, array $rates, float $srcRate, string $s
     return $ev;
 }
 
-/** The ids of the cases whose money is in their own ledger (never the lead's payments for these). [{ id, leadId, name }] */
+/** The ids of the cases whose money is in their own ledger (never the lead's payments for these), cancelled ones too: a cancel must not hand the lead's payments back to the reports. [{ id, leadId, name }] */
 function case_ledger_on_cases(): array {
     cases_table();
     $out = [];
-    foreach (db()->query('SELECT rec, version, deleted FROM radyab_cases WHERE deleted = 0')->fetchAll() as $r) {
+    foreach (db()->query('SELECT rec, version, deleted FROM radyab_cases')->fetchAll() as $r) {
         $rec = case_row($r);
         if ($rec && !empty($rec['ledgerOn']) && empty($rec['isTest'])) $out[] = ['id' => (string) $rec['id'], 'leadId' => (string) ($rec['leadId'] ?? ''), 'name' => (string) ($rec['name'] ?? '')];
     }

@@ -237,10 +237,10 @@ async function drawFunds(box) {
   const sum = () => { const t = funds.filter((f) => f.active).reduce((a, f) => a + (Number(L.en(String(f.pct))) || 0), 0); total.textContent = `${fa(t)}٪`; total.className = `num ${Math.abs(t - 100) < 0.001 ? 'good' : 'bad'}`; };
   const draw = () => {
     list.replaceChildren(...funds.map((f, i) => h('div', { class: 'crm-row price-row' },
-      h('input', { value: f.name, placeholder: 'نام صندوق', 'aria-label': 'نام', oninput: (e) => { f.name = e.target.value; } }),
-      h('input', { value: f.pct, dir: 'ltr', inputmode: 'decimal', class: 'w-sm', 'aria-label': 'درصد', oninput: (e) => { f.pct = e.target.value; sum(); } }), h('span', null, '٪'),
-      moneyField({ value: f.target || '', placeholder: 'هدف ماهانه', 'aria-label': 'هدف ماهانه' }, (d) => { f.target = d; }),
-      h('input', { value: f.partner || '', placeholder: 'نام شریک (اگر صندوق شخصی است)', class: 'w-md', 'aria-label': 'شریک', oninput: (e) => { f.partner = e.target.value; } }),
+      rowField('نام صندوق', h('input', { value: f.name, placeholder: 'نام صندوق', 'aria-label': 'نام', oninput: (e) => { f.name = e.target.value; } }), 'rf-grow'),
+      rowField('درصد (٪)', h('input', { value: f.pct, dir: 'ltr', inputmode: 'decimal', 'aria-label': 'درصد', oninput: (e) => { f.pct = e.target.value; sum(); } }), 'rf-sm'),
+      rowField('هدف ماهانه', moneyField({ value: f.target || '', placeholder: 'هدف ماهانه', 'aria-label': 'هدف ماهانه' }, (d) => { f.target = d; }), 'rf-money'),
+      rowField('شریک', h('input', { value: f.partner || '', placeholder: 'نام شریک (اگر صندوق شخصی است)', 'aria-label': 'شریک', oninput: (e) => { f.partner = e.target.value; } }), 'rf-grow'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.active || null, onchange: (e) => { f.active = e.target.checked; sum(); } }), 'فعال'),
       f.id ? null : h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'حذف', onclick: () => { funds.splice(i, 1); draw(); } }, icon('x', 'sm')))));
     sum();

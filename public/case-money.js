@@ -200,7 +200,10 @@ async function cmPane() {
         can('cases.refund') && m.summary.heldService > 0 ? h('button', { class: 'btn sm', type: 'button', onclick: cmKeptDialog }, 'بدون بازپرداخت (درآمد)') : null),
       h('p', { class: 'muted' }, 'درآمد فقط: کارمزد، بیعانهٔ خدمتِ «بدون بازپرداخت» با تصمیم مالک، حاشیهٔ کارنامه و ردیف دستی. بیعانهٔ خرید هرگز درآمد نیست.'));
   }
-  box.replaceChildren(cands, money);
+  // the money still sits on the lead while the case ledger is off: the trade block (it writes to the lead) lives here, not on the lead card
+  const ld = typeof ldLead === 'function' ? ldLead(CW.c.leadId) : null;
+  const trade = !m.ledgerOn && typeof ldTradeBlock === 'function' ? ldTradeBlock(ld || { id: CW.c.leadId, type: 'buyer' }) : null;
+  box.replaceChildren(cands, money, trade);
   return box;
 }
 

@@ -52,3 +52,8 @@ function dsFilePick(input, label = 'انتخاب فایل') {
   const poll = setInterval(() => { if (!input.isConnected) { clearInterval(poll); return; } refresh(); }, 600);
   return h('label', { class: 'file-pick' }, input, h('span', { class: 'btn sm' }, icon('upload', 'sm'), label), name);
 }
+
+/** One labelled control of a repeated row: the label is hidden on a wide screen and shown on a phone, where the row becomes a card. */
+function rowField(label, el, cls = '') {
+  return h('label', { class: `rf${cls ? ' ' + cls : ''}` }, h('span', { class: 'rf-l' }, label), el);
+}

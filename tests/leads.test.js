@@ -92,13 +92,23 @@ test('every open lead has a dated next step; the queue: urgent, then timed and n
     else assert.equal(plans.get(l.id), undefined, `${l.name}: no step`);
   }
   const { due } = L.queue(all, plans, NOW);
-  assert.deepEqual(due.map((l) => l.name), ['فوری', 'ساعت‌دار', 'تازه', 'ج.ن', 'قرار']);
+  const names = due.map((l) => l.name);
+  assert.equal(names[0], 'فوری');
+  assert.deepEqual(names.slice(1, 3).sort(), ['ساعت‌دار', 'قرار'].sort(), 'promised calls stay above the rest');
+  assert.deepEqual(names.slice(3), ['تازه', 'ج.ن']);
+  // inside a group the newest comes first
+  const newer = lead({ name: 'جدیدتر', createdAt: NOW - 1 * HOUR }); const older = lead({ name: 'قدیمی‌تر', createdAt: NOW - 5 * HOUR });
+  const q2 = L.queue([older, newer], L.buildPlans([older, newer], NOW), NOW).due.map((l) => l.name);
+  assert.deepEqual(q2, ['جدیدتر', 'قدیمی‌تر'], 'newest first inside a group');
   // an SMS-only lead: «پیامک فرستادم» counts as contact and gives the next step
   const sms = step(lead({ smsOnly: true }), 'sms', NOW).l;
   assert.equal(sms.notes[0].text, 'پیامک فرستادم');
   assert.equal(L.plan(sms, NOW).day, T + 1, 'the next step after an SMS: by default tomorrow');
   // «منصرف» closes it; «باز کردن دوباره» brings it back today
-  const closed = step(lead({ stage: 'needs' }), 'lost', NOW).l;
+  assert.equal(step(lead({ stage: 'needs' }), 'lost', NOW).r.blocked, true, '«منصرف» without a reason is refused');
+  assert.equal(step(lead({ stage: 'needs' }), 'lost', NOW, { reason: 'سایر' }).r.blocked, true, '«سایر» needs a text');
+  const closed = step(lead({ stage: 'needs' }), 'lost', NOW, { reason: 'بودجه جور نیست' }).l;
+  assert.equal(closed.lostReason, 'بودجه جور نیست');
   assert.equal(L.plan(closed, NOW), null);
   const back = step(closed, 'reopen', NOW).l;
   assert.equal(back.stage, 'needs');

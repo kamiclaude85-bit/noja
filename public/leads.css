@@ -350,3 +350,57 @@ a.fn-tile:hover { border-color: var(--brand-accent); }
 .cs-names { margin: 0.5em 0; padding-inline-start: 1.2em; max-height: 40vh; overflow: auto; }
 .cs-pending { display: flex; flex-direction: column; gap: 0.6em; margin: 0.8em 0; }
 .cs-visits { display: flex; flex-direction: column; gap: 0.4em; }
+
+/* ================= lead card, stage 3 (lead-card.js) ================= */
+.ld-card.ld2 { display: flex; flex-direction: column; min-width: 0; }
+.ld2 .ld-top { flex: none; padding-bottom: var(--sp-2); border-bottom: 1px solid var(--line); background: var(--surface); }
+.ld2 .ld-hd { align-items: flex-start; }
+.ld2 .ld-ig { font-size: var(--fs-sm); color: var(--text-3); }
+.ld2 .ld-hd-a .btn { min-height: 40px; }
+.ld2 .ld-chips { margin: var(--sp-2) 0 0; }
+.ld-pill.car { gap: 4px; background: var(--accent-soft); color: var(--accent-ink); font-weight: 700; }
+.ld2 .ld-stp.slim { margin-top: var(--sp-2); gap: 4px; flex-wrap: nowrap; }
+.ld2 .ld-stp.slim button { padding: 4px 2px; font-size: var(--fs-xs); min-height: 34px; }
+.ld2 .ld-stp.slim button i { height: 3px; }
+.ld-resh { flex: none; padding-top: var(--sp-3); }
+.ld-resh .d-h { margin: 0 0 var(--sp-2); }
+.ld-res { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: var(--sp-2); }
+.ld-rb { min-height: 48px; border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--r-md); font: inherit; font-size: var(--fs-md); font-weight: 700; color: var(--text); cursor: pointer; }
+.ld-rb[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.ld-rb.m-lost[aria-pressed="true"] { background: var(--er-bg); border-color: var(--er-tx); color: var(--er-tx); }
+.ld-mid { display: flex; flex-direction: column; gap: var(--sp-3); padding-top: var(--sp-3); min-width: 0; }
+.ld-mid > textarea { min-height: 72px; }
+.ld-res-x { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ld-res-x:empty { display: none; }
+.ld-opts { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.ld-why-box { display: flex; flex-direction: column; gap: var(--sp-2); }
+.ld-why-box .chips .chip-btn { min-height: 40px; }
+.ld-ctabs { margin: 0; }
+.ld-panel { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
+.ld-savebar { flex: none; position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) 0; margin-top: var(--sp-3); background: var(--surface); border-top: 1px solid var(--line); }
+.ld-sum { flex: 1; min-width: 0; font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; }
+.ld-savebtns { display: flex; gap: var(--sp-2); align-items: center; flex: none; }
+.ld-save { min-height: 44px; padding: 0 var(--sp-5, 24px); }
+.ld-save:disabled { opacity: .45; }
+.ld-qcar, .ld-qwhy { font-size: var(--fs-sm); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ld-qcar { color: var(--text-2); }
+.ld-qage { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+/* phone: header, the call result and the save bar stay; only the middle scrolls */
+@media (max-width: 900px) {
+  .ld-drawer .drawer-body { padding: 0; overflow: hidden; display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .ld-drawer .ld-in-drawer { padding: 0 var(--sp-3); display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .ld-drawer .ld-card.ld2 { flex: 1; min-height: 0; }
+  .ld-drawer .ld-mid { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .ld-drawer .ld-savebar { padding-bottom: calc(var(--sp-3) + env(safe-area-inset-bottom, 0px)); margin-top: 0; }
+  .ld2 .btn, .ld2 .chip-btn, .ld2 .ld-rb, .ld2 .ld-stp button { min-height: 44px; }
+  .ld2 .ld-hd-a { width: 100%; }
+  .ld2 .ld-hd-a .btn { flex: 1 1 0; }
+  .ld-savebar { flex-wrap: wrap; }
+  .ld-sum { flex-basis: 100%; }
+  .ld-savebtns { width: 100%; }
+  .ld-savebtns .ld-save { flex: 1; }
+}
+@media (max-width: 900px) {
+  .ld2 .ld-stp.slim button, .ld2 .stage-tabs button { min-height: 44px; }
+}
+@media (max-width: 900px) { .ld-card.ld2 .btn, .ld-card.ld2 .btn.sm { min-height: 44px; } }

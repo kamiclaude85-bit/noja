@@ -40,7 +40,9 @@
   const MONTHLY = 30;
   const PER_DAY = 8;              // old overdue leads come back to the queue this many a day
   const INTERVAL = { new: 1, feasibility: 2, await_pay: 1, active: 1, visit: 1, inspect: 1, sale: 2, transfer: 2, needs: 2, sent: 1, priced: 2, listed: 3 }; // days to the next step after a talk, by stage
-  const RANK = { urgent: 0, timed: 1, new: 1, na: 2, set: 3, later: 3, stage: 4, recall: 5 };
+  const RANK = { urgent: 0, timed: 1, later: 1, set: 1, new: 2, na: 3, stage: 4, recall: 5 }; // promised calls (a set time or day) stay above the rest
+  const PROMISED = ['timed', 'later', 'set'];
+  const LOST_REASONS = ['بودجه جور نیست', 'از جای دیگر خرید', 'فعلاً نمی‌خرد', 'شرایط ما را نپذیرفت', 'شمارهٔ اشتباه', 'سایر'];
   const NA_RE = /(^|\s)ج\s*\.?\s*ن(\s|\.|$)|جواب\s*ن(داد|میده|می‌ده)|پاسخ\s*نداد|خاموش|در\s*دسترس\s*نیست|اشغال/;
   const WD = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
   const MN = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
@@ -294,7 +296,7 @@
     due.sort((a, b) => {
       const x = plans.get(a.id);
       const y = plans.get(b.id);
-      return (grp(a) - grp(b)) || (RANK[x.kind] - RANK[y.kind]) || (x.at - y.at) || byNewest(a, b);
+      return (grp(a) - grp(b)) || (RANK[x.kind] - RANK[y.kind]) || (PROMISED.includes(x.kind) ? (x.at - y.at) : 0) || byNewest(a, b); // inside a group: newest first; promised calls by their time
     });
     wait.sort((a, b) => (a.callRetryAt || 0) - (b.callRetryAt || 0));
     return { due, wait };
@@ -321,7 +323,7 @@
    *  na (جواب نداد) · talk (صحبت شد) · adv (مرحلهٔ بعد) · sent (گزینه فرستادم) · visit (قرار بازدید)
    *  · sms (پیامک فرستادم) · lost (منصرف) · reopen · note (only a note) · stage (pick a stage).
    */
-  function act(lead, kind, { text = '', pick = null, stage = null, sell = false } = {}, now = Date.now()) {
+  function act(lead, kind, { text = '', pick = null, stage = null, sell = false, reason = '', reasonNote = '' } = {}, now = Date.now()) {
     const extra = String(text || '').trim();
     const patch = { set: {}, unset: [], notes: [] };
     const add = (label, o) => patch.notes.push(Object.assign({ id: noteId(), t: now, kind: 'call', text: extra ? `${label} — ${extra}` : label }, o || {}));
@@ -348,19 +350,26 @@
       if (n.callRetryAt) patch.set.callRetryAt = n.callRetryAt; else patch.unset.push('callRetryAt');
       patch.unset.push('nextWhy', 'nextLabel');
       clearUrgent();
+      if (pick != null) { const r = nextOf(lead, { pick }, now); schedule(r); msg = r.at ? `ساعت ${clock(r.at)} دوباره در صف` : `تماس بعدی ${when(r)}`; if (SMS_AT.includes(k)) patch.sms = { attempt: k }; return { patch, msg: SMS_AT.includes(k) ? msg + ' · پیامک «تماس گرفتیم» می‌رود' : msg }; }
       msg = n.callRetryAt ? `ساعت ${clock(n.callRetryAt)} دوباره در صف` : k >= 6 ? `به بازگشت ماهانه رفت (${relDay(dayOf(n.nextCall), now)})` : `تلاش بعدی ${relDay(dayOf(n.nextCall), now)}`;
       if (SMS_AT.includes(k)) { patch.sms = { attempt: k }; msg += ' · پیامک «تماس گرفتیم» می‌رود'; }
       return { patch, msg };
     }
     if (kind === 'lost') {
-      add('منصرف شد');
+      const why = String(reason || '').trim();
+      const whyNote = String(reasonNote || '').trim();
+      if (!LOST_REASONS.includes(why)) return { patch: null, msg: 'دلیل انصراف را انتخاب کن.', blocked: true };
+      if (why === 'سایر' && !whyNote) return { patch: null, msg: 'برای «سایر» یک توضیح کوتاه بنویس.', blocked: true };
+      add(`منصرف شد · ${why}${why === 'سایر' ? `: ${whyNote}` : ''}`);
       patch.set.stage = LOST; patch.set.prevStage = lead.stage || 'new';
+      patch.set.lostReason = why; if (whyNote) patch.set.lostNote = whyNote; else patch.unset.push('lostNote');
       patch.unset.push('nextCall', 'callRetryAt', 'nextWhy', 'nextLabel');
       clearUrgent();
       return { patch, msg: 'لید بسته شد' };
     }
     if (kind === 'reopen') {
       event('دوباره باز شد');
+      patch.unset.push('lostReason', 'lostNote');
       patch.set.stage = lead.prevStage && !CLOSED.includes(lead.prevStage) ? lead.prevStage : 'new';
       patch.set.nextCall = dayStart(dayOf(now));
       return { patch, msg: 'لید دوباره باز شد' };
@@ -487,7 +496,14 @@
       }
       return Array.from(m.values()).map((r) => ({ ...r, conv: r.n ? r.deal / r.n : 0 })).sort((a, b) => b.n - a.n);
     };
-    return { bySource: rows((l) => l.source), byType: rows((l) => TYPES[l.type || 'buyer']) };
+    const lostBy = new Map();
+    for (const l of leads) {
+      if (l.type === 'partner' || l.stage !== LOST || (Number(l.createdAt) || 0) < since) continue;
+      const k = l.lostReason || 'ثبت نشده';
+      lostBy.set(k, (lostBy.get(k) || 0) + 1);
+    }
+    const byLostReason = Array.from(lostBy, ([key, n]) => ({ key, n })).sort((a, b) => b.n - a.n);
+    return { bySource: rows((l) => l.source), byType: rows((l) => TYPES[l.type || 'buyer']), byLostReason };
   }
 
   const BUDGET_BANDS = [[0, 5e8, 'تا ۵۰۰ میلیون'], [5e8, 1e9, '۵۰۰ م تا ۱ میلیارد'], [1e9, 2e9, '۱ تا ۲ میلیارد'], [2e9, 3e9, '۲ تا ۳ میلیارد'],
@@ -507,7 +523,7 @@
 
   const api = {
     WORK_DEFAULT, ALERT_HOURS, workMs, health, report, demand, BUDGET_BANDS,
-    TYPES, BUY_STAGES, SELL_STAGES, LOST, HANDED, DEAL_DONE, SALE_PLUS, CLOSED, CAD, RETRY_HOURS, SMS_AT, MONTHLY, PER_DAY, INTERVAL, RANK, WD, MN, CHIPS, HCHIPS, NA_RE,
+    TYPES, LOST_REASONS, BUY_STAGES, SELL_STAGES, LOST, HANDED, DEAL_DONE, SALE_PLUS, CLOSED, CAD, RETRY_HOURS, SMS_AT, MONTHLY, PER_DAY, INTERVAL, RANK, WD, MN, CHIPS, HCHIPS, NA_RE,
     DAY, HOUR, dayOf, dayStart, atHour, jalali, jd, relDay, ago, clock, fa, en,
     parseDays, parseHour, atOf, nextOf, nextAfterNa, naStreak, callsOf, isNa,
     stagesOf, stageLabel, normStage, stageOf, legacyUnpaid, inspectionPatch, DECISION_MS, isPaid, refundable, PAID_STAGES, isOpen, isQueued, isClosed, isPartner, plan, buildPlans, queue, byNewest, act, applyPatch, phoneKey, noteId,

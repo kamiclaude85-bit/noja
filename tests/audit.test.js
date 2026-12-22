@@ -113,7 +113,7 @@ async function main() {
       if (assignTo) await call(O, 'POST', `/api/leads/${id}`, { patch: { set: { assignedTo: assignTo.id } } });
       return id;
     };
-    const stage = (id, st, ck = O) => call(ck, 'POST', `/api/leads/${id}`, { patch: { set: { stage: st } } });
+    const stage = (id, st, ck = O) => call(ck, 'POST', `/api/leads/${id}`, { patch: { set: st === 'lost' ? { stage: st, lostReason: 'بودجه جور نیست' } : { stage: st } } });
     const pay = async (id, kind, amount, date) => {
       const r = await call(O, 'POST', `/api/leads/${id}/pay`, { kind, amount, date });
       const p = (r.json.lead.payments || []).slice(-1)[0];

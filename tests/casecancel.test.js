@@ -39,6 +39,11 @@ assert.equal(o.oldHeldChoice, 'blocked', 'the old «keep it held» value no long
 assert.equal(o.wrongAmount, 'blocked', 'the confirmed amount must match');
 assert.equal(o.stillOpen, true); assert.equal(o.incomeAfterBlocked, 0, 'a blocked cancel records no income');
 assert.equal(o.explicit, 'deleted'); assert.equal(o.incomeAfter, 5000000, 'income only after the explicit choice');
+assert.equal(o.refundCancel, 'deleted'); assert.equal(o.refundIncome, 0, 'refund then cancel: no income'); assert.equal(o.refundStillLedger, true, 'a cancelled ledger case stays out of the lead payments');
+assert.equal(o.keptCancel, 'deleted'); assert.equal(o.keptIncome, 10000000, 'kept then cancel: counted once'); assert.equal(o.keptStillLedger, true);
+assert.equal(o.pendingCancel, 'blocked', 'a pending ledger row blocks the cancel');
+assert.equal(o.notImportedCancel, 'blocked', 'a ledger started without importing the lead prepayment blocks the cancel');
+assert.deepEqual([o.lostNoReason, o.lostBadReason, o.lostOtherNoNote, o.lostOk, o.lostOtherOk], ['blocked', 'blocked', 'blocked', 'ok', 'ok'], 'a new «lost» needs a listed reason (and a text for «سایر»)');
 const m = run('manager');
 assert.equal(m.explicit, 'blocked', 'a non-owner cannot turn the deposit into income');
 assert.equal(m.stillOpen, true); assert.equal(m.incomeAfter, 0);

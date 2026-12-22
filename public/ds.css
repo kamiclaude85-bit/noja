@@ -440,3 +440,31 @@ textarea { font: inherit; color: inherit; }
 
 /* Latin text (Instagram usernames): the Persian-digit font would turn 2 into ۲, so these use a Latin face */
 .latin, :is(.main, .drawer, .dialog, .modal) input.latin { font-family: Arial, Helvetica, sans-serif; unicode-bidi: plaintext; }
+
+/* a visually hidden control stays 1px, whatever width a field rule gives it (it caused +378px of scroll in settings) */
+.sr-only, .field input.sr-only, :is(.main, .drawer, .dialog, .modal) input.sr-only { width: 1px !important; height: 1px !important; min-height: 0 !important; padding: 0 !important; border: 0 !important; position: absolute; }
+
+/* repeated settings rows (price list, funds): aligned at the top on a wide screen, a labelled card on a phone */
+.crm-row.price-row { align-items: flex-start; flex-wrap: wrap; }
+.price-row .rf { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 130px; }
+.price-row .rf.rf-sm { flex: 0 0 90px; }
+.price-row .rf.rf-grow { flex: 2 1 180px; }
+.price-row .rf.rf-money { flex: 1 1 170px; }
+.price-row .rf-l { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.price-row > .check, .price-row > .btn { min-height: 40px; }
+.price-row .rf .money-field { min-width: 0; width: 100%; }
+@media (max-width: 640px) {
+  .crm-row.price-row { flex-direction: column; align-items: stretch; gap: var(--sp-2); padding: var(--sp-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); margin-bottom: var(--sp-2); }
+  .price-row .rf, .price-row .rf.rf-sm, .price-row .rf.rf-grow, .price-row .rf.rf-money { flex: none; width: 100%; position: static; }
+  .price-row .rf-l { position: static; width: auto; height: auto; overflow: visible; clip: auto; font-size: var(--fs-sm); font-weight: 700; color: var(--text-2); }
+  .price-row > .btn { align-self: flex-start; }
+}
+
+/* the gap between a tab strip and what follows (filters, lists): one value */
+.stage-tabs, .stage-tabs.ld-tabs { margin-bottom: var(--sp-4); }
+.cs-drawer .stage-tabs { margin-bottom: 0; }
+/* the settings rows as a grid: every field the same width on a line, the money field aligned with its row */
+.crm-row.price-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: start; gap: var(--sp-2) var(--sp-3); }
+.price-row .rf, .price-row .rf.rf-sm, .price-row .rf.rf-grow, .price-row .rf.rf-money { flex: none; width: auto; }
+.price-row > .check, .price-row > .btn { align-self: center; justify-self: start; }
+@media (max-width: 640px) { .crm-row.price-row { display: flex; } }

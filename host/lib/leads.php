@@ -41,7 +41,10 @@ const LEAD_FIELDS = [
     'leadSource' => 's40',
     // «تحویل پرونده»: the case made from this lead — set by the host only (case_handoff)
     'caseId' => 's40',
+    // why the customer dropped out (required for every new «lost»; see LEAD_LOST_REASONS)
+    'lostReason' => 's80', 'lostNote' => 's200',
 ];
+const LEAD_LOST_REASONS = ['بودجه جور نیست', 'از جای دیگر خرید', 'فعلاً نمی‌خرد', 'شرایط ما را نپذیرفت', 'شمارهٔ اشتباه', 'سایر'];
 const LEAD_SMS_DEFAULT = [
     'enabled' => true,
     'text' => 'سلام {name}، از کارگزین با شما تماس گرفتیم ولی در دسترس نبودید. هر وقت فرصت کردید با همین شماره تماس بگیرید.',
@@ -365,7 +368,12 @@ function lead_guard_patch(array $rec, array $patch): array {
     if (isset($set['stage'])) {
         $to = lead_stage_map($set['stage']);
         if (in_array($rec['stage'] ?? 'new', FIN_DEAL_STAGES, true) && !in_array($to, FIN_DEAL_STAGES, true)) throw new CrmError('این لید به مبایعه‌نامه رسیده و به مرحلهٔ قبل برنمی‌گردد (ماه‌های بسته عوض می‌شود).');
-        if ($to === 'lost' && ($rec['stage'] ?? '') !== 'lost') $set['lostAt'] = now_ms();
+        if ($to === 'lost' && ($rec['stage'] ?? '') !== 'lost') {
+            $why = (string) ($set['lostReason'] ?? '');
+            if (!in_array($why, LEAD_LOST_REASONS, true)) throw new CrmError('دلیل انصراف را از فهرست انتخاب کن.');
+            if ($why === 'سایر' && trim((string) ($set['lostNote'] ?? '')) === '') throw new CrmError('برای «سایر» یک توضیح کوتاه بنویس.');
+            $set['lostAt'] = now_ms();
+        }
         if (in_array($to, FIN_DEAL_STAGES, true) && !in_array($rec['stage'] ?? 'new', FIN_DEAL_STAGES, true)) $set['saleAt'] = now_ms();
         fin_stage_gate($rec, $to); // sale needs the trade data, settled needs nothing owed (finance.php)
         if (in_array($to, LP_PAID_STAGES, true) && !in_array($rec['stage'] ?? 'new', LP_PAID_STAGES, true) && !lead_is_paid($rec)) throw new CrmError('برای رفتن به «' . $to . '» پیش‌پرداخت تأییدشده یا قرارداد امضاشده لازم است.');
