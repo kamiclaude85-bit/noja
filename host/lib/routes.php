@@ -27,6 +27,7 @@ function route_rules(): array {
         [['GET', 'POST'], '#^/vardast/settings$#', 'perm', 'settings.manage'],
         // the bot: its own key only
         [['POST'], '#^/bot/sync$#', 'bot', null],
+        [['POST'], '#^/bot/poll$#', 'bot', null],
         [['GET'], '#^/bot/ads$#', 'bot', null],
         [['GET'], '#^/bot/release$#', 'bot', null],
         [['GET'], '#^/bot/release/zip$#', 'bot', null],

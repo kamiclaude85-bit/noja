@@ -302,7 +302,61 @@ async function api(path, opts = {}) {
  * Start a search. On the PC the bot starts right away (→ live view). On the online panel the
  * search goes to the bot through a queue: it starts when the PC is on.
  */
+// ---------- what was sent to the bot and has not happened yet ----------
+const LATE_MSG = 'ربات جواب نداده؛ لپ‌تاپ روشن است؟';
+const SENT = new Map(); // key -> { label, done(), at, ok }
+const WAITING = new Map(); // queue item the bot has not taken: id -> { at, late }
+const spinner = () => h('span', { class: 'spin', 'aria-hidden': 'true' });
+/** The disabled button that stands where the pressed one was, until the state really changes. */
+function waitBtn(label, cls = '') { return h('button', { class: `btn sm ${cls}`, type: 'button', disabled: true }, spinner(), label); }
+
+/** Send a command once: nothing else is sent under the same key until it has happened (or 30 s passed). */
+async function sendOnce(key, entry, request) {
+  if (SENT.has(key)) return;
+  const e = { ...entry, at: Date.now(), ok: false };
+  SENT.set(key, e);
+  App.emit('sent');
+  try { await request(); e.ok = true; await App.refreshState(); } catch (err) { SENT.delete(key); toast(err.message, 'err'); }
+  checkSent(true);
+}
+
+function checkSent(redraw) {
+  let changed = !!redraw;
+  let late = false;
+  for (const [key, e] of SENT) {
+    if (!e.ok) continue;
+    if (e.done()) { SENT.delete(key); changed = true; } else if (Date.now() - e.at > 30000) { SENT.delete(key); changed = true; late = true; }
+  }
+  const ids = new Set();
+  for (const q of App.queue || []) {
+    if (!q.sending) continue;
+    ids.add(q.id);
+    const w = WAITING.get(q.id) || { at: Date.now(), late: false };
+    WAITING.set(q.id, w);
+    if (!w.late && Date.now() - w.at > 30000) { w.late = true; changed = true; late = true; }
+  }
+  for (const id of WAITING.keys()) if (!ids.has(id)) WAITING.delete(id);
+  if (late) toast(LATE_MSG, 'err');
+  if (changed) App.emit('sent');
+}
+setInterval(() => checkSent(false), 1000);
+
+const SCANNING = new Set(); // searches on their way (a second press does nothing)
 async function startScan(criteria) {
+  const sig = JSON.stringify(criteria);
+  if (SCANNING.has(sig)) return;
+  SCANNING.add(sig);
+  const at = document.activeElement;
+  const b = at && at.tagName === 'BUTTON' && !at.disabled ? at : null;
+  const kids = b ? Array.from(b.childNodes) : null;
+  if (b) { b.disabled = true; b.replaceChildren(spinner(), 'در حال ارسال…'); }
+  try { await sendScan(criteria); } finally {
+    SCANNING.delete(sig);
+    if (b) { b.disabled = false; b.replaceChildren(...kids); }
+  }
+}
+
+async function sendScan(criteria) {
   const r = await api('/api/scan', { method: 'POST', body: criteria });
   if (r.queued) {
     toast(App.bot.online ? 'جستجو برای ربات فرستاده شد.' : 'کامپیوتر خاموش است؛ جستجو در صف ماند و با روشن شدن ربات شروع می‌شود.');
@@ -356,8 +410,9 @@ App.emit = (what) => { for (const fn of App.listeners) { try { fn(what); } catch
 let stateSig = '';
 App.refreshState = async () => {
   try {
-    const fresh = await api('/api/state');
-    const sig = JSON.stringify(fresh) + (App.offline ? '|off' : '');
+    const fresh = await api(App.idle && App.idle() ? '/api/state?idle=1' : '/api/state');
+    // (the bot's «last seen» moves at every check-in: alone it is no change)
+    const sig = JSON.stringify(fresh, (k, v) => (k === 'lastSeenAt' && fresh.bot && fresh.bot.online ? 0 : v)) + (App.offline ? '|off' : '');
     const same = sig === stateSig;
     stateSig = sig;
     App.state = { ...App.state, ...fresh };

@@ -38,7 +38,7 @@ async function updateLiveBar() {
   if (!ids.length || App.offline || (App.host && !App.bot.online)) { bar.hidden = true; LIVE.runs.clear(); return; }
   for (const k of Array.from(LIVE.runs.keys())) if (!ids.includes(k)) LIVE.runs.delete(k);
   // each run itself, at most every 8 seconds
-  const stale = ids.filter((id) => { const x = LIVE.runs.get(id); return !x || Date.now() - x.at > 8000; });
+  const stale = ids.filter((id) => { const x = LIVE.runs.get(id); return !x || Date.now() - x.at > 2500; });
   if (stale.length && !LIVE.busy) {
     LIVE.busy = true;
     let fresh = false;
@@ -61,7 +61,8 @@ async function updateLiveBar() {
     return h('div', { class: 'live-row' },
       h('div', { class: 'live-what' }, h('span', { class: 'src-tag ' + (SITE_FA[c.source] ? c.source : 'divar') }, SITE_FA[c.source] || SITE_FA.divar),
         h('b', null, run ? describeCriteria(c) : '…')),
-      run ? h('div', { class: 'live-now' }, run.message || '', run.activity ? [' — ', h('bdi', null, '«' + run.activity + '»')] : null) : null,
+      SENT.has('run:' + id) || SENT.has('stopall') ? h('div', { class: 'live-now' }, spinner(), (SENT.get('stopall') || SENT.get('run:' + id)).label)
+        : run ? h('div', { class: 'live-now' }, run.message || '', run.activity ? [' — ', h('bdi', null, '«' + run.activity + '»')] : null) : null,
       reading ? h('div', { class: 'live-progress', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(total), 'aria-valuenow': String(done) },
         h('span', { style: 'width:' + Math.min(100, Math.round((done / total) * 100)) + '%' })) : null);
   });
@@ -326,6 +327,9 @@ userBtn.addEventListener('click', (e) => {
   if (open) {
     closeBotPop(); bellPop.hidden = true; bellBtn.setAttribute('aria-expanded', 'false');
     $('#umName').textContent = $('#whoName').textContent; $('#umRole').textContent = $('#whoami').textContent; $('#umAvatar').textContent = $('#whoAvatar').textContent;
+    const fa2 = (v) => (v ? faDigits(v) : '—');
+    $('#umVer').replaceChildren(h('span', null, 'نسخهٔ پنل ', h('bdi', null, fa2(window.NojaLabels && NojaLabels.panel))),
+      h('span', null, 'نسخهٔ ربات ', h('bdi', null, fa2(App.state.update && App.state.update.label))));
   }
   userPop.hidden = !open;
   userBtn.setAttribute('aria-expanded', String(open));
@@ -541,7 +545,10 @@ App.onChange((what) => {
   // The bot's state (every 15 s) only matters to the pages that show the bot's work; the live
   // bar shows it everywhere else. Redrawing forms on it reset what was being chosen.
   if (what === 'state' && !['runs', 'dash'].includes(PAGE.name)) return;
-  if (['dash', 'runs'].includes(PAGE.name) && Date.now() - lastTouch < 20000) return;
+  // something was sent to the bot, or has happened: the runs page shows it now
+  if (what === 'sent') { if (PAGE.name === 'runs') PAGE.update(); if (PAGE.name === 'run' && RUN && RUN.run) renderRunStatus(); updateLiveBar(); return; }
+  if (PAGE.name === 'dash' && Date.now() - lastTouch < 20000) return;
+  if (PAGE.name === 'runs' && Date.now() - lastTouch < 2000) return;
   const y = window.scrollY; // keep the place on the page
   PAGE.update();
   window.scrollTo(0, y);
@@ -556,12 +563,22 @@ window.addEventListener('hashchange', render);
   render();
   // Polling: nothing while the tab is hidden (one refresh the moment it is shown again), and every 60 s
   // instead of 15 s when nobody has touched the page for 2 minutes.
-  const poll = () => {
-    if (!document.hidden) { App.refreshState(); App.refreshAds(); }
-    setTimeout(poll, Date.now() - lastTouch > 120000 ? 60000 : 15000);
-  };
-  setTimeout(poll, 15000);
+  // While the bot works or something sent is on its way, its state is asked every 3 s.
+  App.idle = () => Date.now() - lastTouch > 120000;
+  let stateAt = Date.now();
+  let adsAt = Date.now();
+  let asking = false;
+  setInterval(async () => {
+    if (document.hidden || asking) return;
+    const busy = SENT.size || liveIds().length || (App.queue || []).length;
+    const gap = App.idle() ? 60000 : 15000;
+    if (Date.now() - adsAt >= gap) { adsAt = Date.now(); App.refreshAds(); }
+    if (Date.now() - stateAt < (busy && !App.idle() ? 3000 : gap)) return;
+    stateAt = Date.now();
+    asking = true;
+    try { await App.refreshState(); checkSent(false); } finally { asking = false; }
+  }, 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { App.refreshState(); App.refreshAds(); } });
   setInterval(() => { if (!document.hidden) updateShell(); }, 60000); // due-call times move on even without new data
-  setInterval(() => { if (!document.hidden && liveIds().length) updateLiveBar(); }, 5000); // the ad being read changes often
+  setInterval(() => { if (!document.hidden && liveIds().length) updateLiveBar(); }, 3000); // the ad being read changes often
 })();

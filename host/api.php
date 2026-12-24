@@ -45,6 +45,11 @@ try {
         }
         json_out(200, bot_sync($in));
     }
+    // «کاری برای من هست؟»: asked every few seconds, so it carries no ads and reads almost nothing
+    if ($path === '/bot/poll' && $method === 'POST') {
+        require_bot();
+        json_out(200, bot_poll(body_json()));
+    }
     // The ads as the panel has them, for a tool on a PC where the bot is not running (the daily story,
     // tools/make-story.js, when its own data is old): the bot's key, the same list the panel reads.
     if ($path === '/bot/ads' && $method === 'GET') {
@@ -183,7 +188,10 @@ try {
     }
 
     // ---------- state ----------
-    if ($path === '/state' && $method === 'GET') json_out(200, panel_state());
+    if ($path === '/state' && $method === 'GET') {
+        if (empty($_GET['idle'])) panel_seen(); // someone is at the panel: the bot asks more often
+        json_out(200, panel_state());
+    }
 
     // ---------- ads + follow-up ----------
     if ($path === '/ads' && $method === 'GET') {

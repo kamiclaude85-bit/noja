@@ -53,7 +53,7 @@ async function main() {
     assert.ok(rc.routes >= 40);
     // exactly these are open without a session; a new one must be added here on purpose
     assert.deepEqual(rc.open.map((x) => x.replace(/ .*? /, ' ')).sort(), [
-      'bot #^/bot/ads$#', 'bot #^/bot/release$#', 'bot #^/bot/release/zip$#', 'bot #^/bot/story$#', 'bot #^/bot/sync$#', 'bot #^/cases/match-feed$#', 'bot #^/cases/matches$#', 'bot #^/leads/match-feed$#', 'bot #^/leads/matches$#',
+      'bot #^/bot/ads$#', 'bot #^/bot/poll$#', 'bot #^/bot/release$#', 'bot #^/bot/release/zip$#', 'bot #^/bot/story$#', 'bot #^/bot/sync$#', 'bot #^/cases/match-feed$#', 'bot #^/cases/matches$#', 'bot #^/leads/match-feed$#', 'bot #^/leads/matches$#',
       'public #^/lead-intake$#', 'public #^/session$#', 'public #^/session/methods$#', 'public #^/session/sms(/verify)?$#', 'public #^/vardast-webhook$#'].sort());
 
     // ---------- setup, the owner ----------

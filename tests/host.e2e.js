@@ -293,6 +293,15 @@ async function main() {
     assert.equal((await api('/api/state')).busy, 'run_live');
     scanner.busy = false;
 
+    // «کاری برای من هست؟»: the light check counts what waits and a command is handed over once
+    const botPost = async (p, body) => (await fetch(`${BASE}api/bot/${p}`, { method: 'POST', headers: { 'x-radyab-key': key }, body: JSON.stringify(body) })).json();
+    await api('/api/runs/run_live/pause', { method: 'POST' });
+    assert.deepEqual(await botPost('poll', {}), { work: 1, watching: true });
+    assert.deepEqual((await botPost('sync', { state: {} })).queue.map((q) => q.body.action), ['pause']);
+    assert.deepEqual((await botPost('sync', { state: {} })).queue, [], 'each command once');
+    assert.equal((await botPost('poll', { state: { busy: 'run_live', busyAll: ['run_live'] } })).work, 0);
+    assert.equal((await api('/api/state')).busy, 'run_live', 'the light check keeps the bot state fresh');
+
     // ---- daily automatic check switched on from the phone ----
     const au = await api('/api/search-auto', { method: 'POST', body: { key: 'q|tehran|206', on: true, hour: 7, full: true } });
     assert.deepEqual(au.auto, { on: true, hour: 7, full: true });

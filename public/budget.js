@@ -418,6 +418,7 @@ function renderBudget(view, params) {
     }
     const label = btn.textContent;
     btn.disabled = true;
+    btn.replaceChildren(spinner(), 'در حال ارسال…');
     const queue = async () => {
       const batch = list.length > 1 ? Math.random().toString(36).slice(2, 10) : '';
       await api('/api/scan-batch', { method: 'POST', body: { items: list.map((x) => ({ ...x, batch })) } });

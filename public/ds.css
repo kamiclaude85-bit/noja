@@ -543,3 +543,8 @@ textarea { font: inherit; color: inherit; }
 
 /* the panel's version under the menu */
 .side-ver { display: block; padding: var(--sp-2) var(--sp-3); color: var(--text-2); font-size: var(--fs-sm); }
+
+.um-ver { display: flex; flex-direction: column; gap: 2px; padding: 6px var(--sp-3) 2px; font-size: var(--fs-sm); color: var(--text-muted, var(--text)); }
+.spin { display: inline-block; width: 1em; height: 1em; margin-inline-end: 6px; vertical-align: -0.15em; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.q-late { display: block; color: var(--danger, #b00); }

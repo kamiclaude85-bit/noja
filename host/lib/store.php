@@ -448,7 +448,7 @@ function panel_state(): array {
     $st = $b['state'];
     $queue = [];
     foreach (queue_order(db()->query("SELECT id, kind, body, created FROM radyab_queue WHERE kind = 'scan' AND taken = 0 ORDER BY created")->fetchAll()) as $q) {
-        $queue[] = ['id' => $q['id'], 'createdAt' => (int) $q['created'], 'criteria' => jdec($q['body'])];
+        $queue[] = ['id' => $q['id'], 'createdAt' => (int) $q['created'], 'criteria' => jdec($q['body']), 'sending' => true]; // the bot has not taken it yet
     }
     return [
         'mode' => 'host',
@@ -472,6 +472,28 @@ function panel_state(): array {
  * The PC bot checks in (every ~20 s): it sends what changed on its side and gets back
  * follow-up changes made in the online panel, plus queued searches and run commands.
  */
+function panel_seen(): void {
+    if (now_ms() - (int) kv_get('panel_seen', 0) > 10000) kv_set('panel_seen', now_ms());
+}
+
+/** The bot's light check between two syncs: how much waits for it, and the running searches' progress. */
+function bot_poll(array $in): array {
+    $bot = kv_get('bot', []) ?: [];
+    $bot['lastSeenAt'] = now_ms();
+    foreach (['busy', 'busyAll'] as $k) if (array_key_exists($k, (array) ($in['state'] ?? []))) $bot['state'][$k] = $in['state'][$k];
+    kv_set('bot', $bot);
+    foreach (array_slice((array) ($in['runs'] ?? []), 0, 4) as $p) {
+        if (!is_array($p)) continue;
+        $run = load_run((string) ($p['id'] ?? ''));
+        // not uploaded yet, or already over (the full sync said so): left alone
+        if (!$run || in_array($run['status'] ?? '', ['done', 'stopped', 'error'], true)) continue;
+        foreach (['status', 'message', 'activity', 'waitUntil', 'toVisit', 'stats'] as $k) if (array_key_exists($k, $p)) $run[$k] = $p[$k];
+        save_run($run);
+    }
+    $work = (int) db()->query('SELECT COUNT(*) FROM radyab_queue WHERE taken = 0')->fetchColumn();
+    return ['work' => $work, 'watching' => now_ms() - (int) kv_get('panel_seen', 0) < 120000];
+}
+
 function bot_sync(array $in): array {
     $pdo = db();
     $now = now_ms();
@@ -554,10 +576,12 @@ function bot_sync(array $in): array {
 
     // Hand over queued searches and commands (each one only once).
     $queue = [];
+    $take = $pdo->prepare('UPDATE radyab_queue SET taken = ? WHERE id = ? AND taken = 0');
     foreach (queue_order($pdo->query('SELECT id, kind, body, created FROM radyab_queue WHERE taken = 0 ORDER BY created')->fetchAll()) as $q) {
+        $take->execute([$now, $q['id']]);
+        if (!$take->rowCount()) continue;
         $queue[] = ['id' => $q['id'], 'kind' => $q['kind'], 'body' => jdec($q['body']), 'createdAt' => (int) $q['created']];
     }
-    if ($queue) $pdo->prepare('UPDATE radyab_queue SET taken = ? WHERE taken = 0')->execute([$now]);
     $pdo->prepare('DELETE FROM radyab_queue WHERE taken > 0 AND taken < ?')->execute([$now - 7 * 24 * CRM_HOUR]);
 
     notify_tick();

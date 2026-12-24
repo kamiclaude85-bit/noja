@@ -16,6 +16,9 @@ const { cleanCriteria } = require('./server');
 const P = require('./parser');
 
 const SYNC_EVERY = 20000;
+// «کاری برای من هست؟» (/bot/poll): a tiny request between the full check-ins
+const POLL_FAST = 3000; // a search is running, or someone used the panel in the last 2 minutes
+const POLL_SLOW = 10000;
 const BATCH = 150; // ads per request, so the first full upload is sent in parts
 
 /**
@@ -245,15 +248,53 @@ class Cloud {
     if (!this.enabled) return;
     this.timer = setInterval(() => { this.sync().catch(() => {}); }, SYNC_EVERY);
     this.timer.unref();
+    this.pollLater(POLL_FAST);
   }
 
-  stop() { clearInterval(this.timer); this.timer = null; }
+  stop() { clearInterval(this.timer); clearTimeout(this.pollTimer); this.timer = null; this.stopped = true; }
+
+  pollLater(ms) {
+    this.stopped = false;
+    clearTimeout(this.pollTimer);
+    this.pollTimer = setTimeout(() => this.poll().then((next) => { if (!this.stopped) this.pollLater(next); }), ms);
+    if (this.pollTimer.unref) this.pollTimer.unref();
+  }
+
+  /**
+   * One light check: is a command or a search waiting on the panel? While someone watches, the
+   * state of the running searches goes with it when it changed. Returns when to ask again.
+   */
+  async poll() {
+    const busy = !!(this.scanner && this.scanner.busy);
+    try {
+      const live = busy ? this.scanner.runs : [];
+      const ids = live.map((r) => r.id);
+      const runs = this.watching ? live.map((r) => ({ id: r.id, status: r.status, message: r.message, activity: r.activity, waitUntil: r.waitUntil, toVisit: r.toVisit, stats: r.stats })) : [];
+      const sig = JSON.stringify(runs);
+      const url = `${this.cfg.url}api/bot/poll`;
+      const headers = { 'x-radyab-key': this.cfg.key };
+      const payload = { state: { busy: ids[0] || null, busyAll: ids }, runs: sig === this.pollSig ? [] : runs };
+      const res = this.fetch
+        ? await this.fetch(url, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(15000) })
+        : await postJson(url, { headers, body: JSON.stringify(payload), timeout: 15000 });
+      if (res.status === 404) return 5 * 60000; // an older panel: only the full check-ins
+      if (!res.ok) return POLL_SLOW;
+      const body = await res.json().catch(() => ({}));
+      this.pollSig = sig;
+      this.watching = !!body.watching;
+      if (Number(body.work) > 0) await this.sync();
+    } catch (_) { return POLL_SLOW; } // the host is away: the full check-in reports it
+    return busy || this.watching ? POLL_FAST : POLL_SLOW;
+  }
 
   /** Check in again in a moment (after a command, or when a search changes state). */
   syncSoon(ms = 1500) {
     if (!this.enabled) return;
     clearTimeout(this.soon);
-    this.soon = setTimeout(() => this.sync().catch(() => {}), ms);
+    this.soon = setTimeout(() => {
+      if (this.running) { this.syncSoon(1000); return; } // one is on its way: again after it
+      this.sync().catch(() => {});
+    }, ms);
   }
 
   /** A message for the phone (run finished, captcha…); the host sends it with its settings. */
@@ -462,6 +503,7 @@ class Cloud {
       if (Array.isArray(body.marketNames)) this.store.setHostMarketNames(body.marketNames);
       for (const { token, crm } of body.crm || []) this.store.setCrmFromHost(token, crm);
       for (const q of body.queue || []) this.take(q);
+      if ((body.queue || []).length) this.syncSoon(800); // the panel sees the result at once
       // a deletion of all searches in the online panel whose command did not reach us (lost reply)
       if ((Number(body.wipedAt) || 0) > (this.store.db.wipedAt || 0) && !this.st.wipeLater) {
         this.wipeAll({ at: Number(body.wipedAt), from: 'online', by: 'همگام‌سازی' });

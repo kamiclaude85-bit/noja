@@ -1375,7 +1375,6 @@ function renderRuns(view) {
   const currents = ids.map((id) => (typeof liveRun === 'function' && liveRun(id)) || runs.find((r) => r.id === id) || { id });
   const queue = App.queue || [];
   const redraw = async () => { await App.refreshState(); if (PAGE.name === 'runs') renderRuns(view); };
-  const act = async (fn) => { try { await fn(); } catch (e) { toast(e.message, 'err'); } await redraw(); };
   const site = (c) => { const k = c && SITE_FA[c.source] ? c.source : 'divar'; return h('span', { class: `src-tag ${k}` }, SITE_FA[k]); };
   const where = (c) => [c && c.city && CITY_NAME[c.city] ? CITY_NAME[c.city] : '', c && c.maxAds ? `تا ${fa(c.maxAds)} آگهی` : ''].filter(Boolean).join(' · ');
 
@@ -1387,7 +1386,8 @@ function renderRuns(view) {
     const total = cur.toVisit || 0;
     const done = cur.stats ? cur.stats.opened || 0 : 0;
     const paused = cur.status === 'paused';
-    const control = (action) => act(() => api(`/api/runs/${encodeURIComponent(cur.id)}/${action}`, { method: 'POST' }));
+    const control = (action) => sendRun(cur.id, action, cur.status);
+    const pend = SENT.get('stopall') || SENT.get(`run:${cur.id}`);
     return h('section', { class: 'card run-now' },
       h('div', { class: 'run-now-h' }, h('span', { class: `live-pulse${paused ? ' off' : ''}`, 'aria-hidden': 'true' }), h('b', null, 'الان'), site(c),
         h('span', { class: 'run-state' }, NOW[cur.status] || 'در حال کار')),
@@ -1401,17 +1401,18 @@ function renderRuns(view) {
         h('span', null, h('b', { class: 'num' }, fa(cur.stats.newAds || 0)), ' آگهی جدید'),
         cur.stats.priceChanged ? h('span', null, h('b', { class: 'num' }, fa(cur.stats.priceChanged)), ' تغییر قیمت') : null) : null,
       h('div', { class: 'run-actions' },
+        pend ? [waitBtn(pend.label), h('a', { class: 'btn ghost', href: `#/run/${encodeURIComponent(cur.id)}` }, 'دیدن آگهی‌های این جستجو')] : [
         h('button', { class: 'btn danger', type: 'button', onclick: () => control(cur.status === 'collecting' ? 'cancel' : 'stop') }, icon('stop', 'sm'), 'توقف این جستجو'),
         paused ? h('button', { class: 'btn', type: 'button', onclick: () => control('resume') }, icon('play', 'sm'), 'ادامه')
           : h('button', { class: 'btn', type: 'button', onclick: () => control('pause') }, icon('pause', 'sm'), 'مکث'),
-        h('a', { class: 'btn ghost', href: `#/run/${encodeURIComponent(cur.id)}` }, 'دیدن آگهی‌های این جستجو')),
+        h('a', { class: 'btn ghost', href: `#/run/${encodeURIComponent(cur.id)}` }, 'دیدن آگهی‌های این جستجو')]),
       h('p', { class: 'muted run-note' }, cur.status === 'reading' ? '«توقف» آگهی‌ای را که باز است تمام می‌کند و بعد می‌ایستد؛ آگهی‌های خوانده‌شده می‌مانند.' : 'با «توقف»، جستجوی بعدی نوبت شروع می‌شود.'));
   };
   let nowCard;
   // «توقف همه»: the queue is emptied first (so nothing starts next), then every running search stops
   const stopAll = () => {
     if (!confirm(`همهٔ جستجوهای در حال انجام${queue.length ? ` و ${fa(queue.length)} جستجوی نوبت` : ''} متوقف شوند؟`)) return;
-    act(async () => {
+    sendOnce('stopall', { label: 'در حال توقف…', done: () => !liveIds().length && !(App.queue || []).length }, async () => {
       if (queue.length) await api('/api/queue', { method: 'DELETE' });
       for (const cur of currents) await api(`/api/runs/${encodeURIComponent(cur.id)}/${cur.status === 'collecting' ? 'cancel' : 'stop'}`, { method: 'POST' }).catch(() => {});
       toast('ربات می‌ایستد؛ آگهی‌ای را که باز است تمام می‌کند و بعد متوقف می‌شود.');
@@ -1420,7 +1421,7 @@ function renderRuns(view) {
   if (currents.length) {
     nowCard = [h('div', { class: 'stop-all' },
       h('span', { class: 'muted' }, `${fa(currents.length)} جستجو در حال انجام${queue.length ? ` · ${fa(queue.length)} در نوبت` : ''}`),
-      h('button', { class: 'btn danger', type: 'button', onclick: stopAll }, icon('stop', 'sm'), 'توقف همه')),
+      SENT.has('stopall') ? waitBtn('در حال توقف…', 'danger') : h('button', { class: 'btn danger', type: 'button', onclick: stopAll }, icon('stop', 'sm'), 'توقف همه')),
     ...currents.map(nowCardFor)];
   } else {
     const off = App.host && !App.bot.online;
@@ -1431,18 +1432,29 @@ function renderRuns(view) {
   }
 
   // ---- 2. waiting, in order ----
-  const move = (q, to) => act(() => api(`/api/queue/${encodeURIComponent(q.id)}/move`, { method: 'POST', body: { to } }));
+  const place = (id) => (App.queue || []).findIndex((x) => x.id === id);
+  const move = (q, to) => {
+    const was = place(q.id);
+    sendOnce(`q:${q.id}`, { label: 'در حال ارسال…', done: () => place(q.id) !== was }, () => api(`/api/queue/${encodeURIComponent(q.id)}/move`, { method: 'POST', body: { to } }));
+  };
+  const remove = (q) => sendOnce(`q:${q.id}`, { label: 'در حال ارسال…', done: () => place(q.id) < 0 }, () => api(`/api/queue/${encodeURIComponent(q.id)}`, { method: 'DELETE' }));
+  const emptyQueue = () => sendOnce('q:all', { label: 'در حال ارسال…', done: () => !(App.queue || []).length }, () => api('/api/queue', { method: 'DELETE' }));
+  const waiting = (q) => {
+    if (!q.sending) return null;
+    const w = WAITING.get(q.id);
+    return w && w.late ? h('small', { class: 'q-late' }, LATE_MSG) : h('small', { class: 'muted' }, spinner(), 'در حال ارسال به ربات…');
+  };
   const queueCard = h('section', { class: 'card run-queue' },
     h('div', { class: 'card-h' }, h('h2', null, icon('clock', 'sm'), 'در نوبت', h('small', { class: 'num' }, ` ${fa(queue.length)}`)),
-      queue.length > 1 ? h('button', { class: 'btn sm danger-ghost', type: 'button', onclick: () => { if (confirm('همهٔ جستجوهای نوبت حذف شوند؟')) act(() => api('/api/queue', { method: 'DELETE' })); } }, icon('trash', 'sm'), 'خالی کردن نوبت') : null),
+      SENT.has('q:all') ? waitBtn(SENT.get('q:all').label) : queue.length > 1 ? h('button', { class: 'btn sm danger-ghost', type: 'button', onclick: () => { if (confirm('همهٔ جستجوهای نوبت حذف شوند؟')) emptyQueue(); } }, icon('trash', 'sm'), 'خالی کردن نوبت') : null),
     queue.length ? h('ol', { class: 'q-list' }, queue.map((q, i) => h('li', { class: 'q-item' },
       h('span', { class: 'q-no num' }, fa(i + 1)),
-      h('div', { class: 'q-main' }, h('b', null, describeCriteria(q.criteria)), h('small', { class: 'muted' }, site(q.criteria), ' ', where(q.criteria))),
-      h('div', { class: 'q-actions' },
-        i > 0 ? h('button', { class: 'btn sm', type: 'button', title: 'اول از همه', onclick: () => move(q, 'top') }, 'اول') : null,
-        i > 0 ? h('button', { class: 'btn sm icon-only', type: 'button', 'aria-label': 'یکی بالاتر', title: 'یکی بالاتر', onclick: () => move(q, 'up') }, '▲') : null,
-        i < queue.length - 1 ? h('button', { class: 'btn sm icon-only', type: 'button', 'aria-label': 'یکی پایین‌تر', title: 'یکی پایین‌تر', onclick: () => move(q, 'down') }, '▼') : null,
-        h('button', { class: 'btn sm icon-only danger-ghost', type: 'button', 'aria-label': 'حذف از نوبت', title: 'حذف از نوبت', onclick: () => act(() => api(`/api/queue/${encodeURIComponent(q.id)}`, { method: 'DELETE' })) }, icon('x', 'sm'))))))
+      h('div', { class: 'q-main' }, h('b', null, describeCriteria(q.criteria)), h('small', { class: 'muted' }, site(q.criteria), ' ', where(q.criteria)), waiting(q)),
+      h('div', { class: 'q-actions' }, SENT.has(`q:${q.id}`) || SENT.has('q:all') || SENT.has('stopall') ? waitBtn('در حال ارسال…') : [
+        !q.sending && i > 0 ? h('button', { class: 'btn sm', type: 'button', title: 'اول از همه', onclick: () => move(q, 'top') }, 'اول') : null,
+        !q.sending && i > 0 ? h('button', { class: 'btn sm icon-only', type: 'button', 'aria-label': 'یکی بالاتر', title: 'یکی بالاتر', onclick: () => move(q, 'up') }, '▲') : null,
+        !q.sending && i < queue.length - 1 ? h('button', { class: 'btn sm icon-only', type: 'button', 'aria-label': 'یکی پایین‌تر', title: 'یکی پایین‌تر', onclick: () => move(q, 'down') }, '▼') : null,
+        h('button', { class: 'btn sm icon-only danger-ghost', type: 'button', 'aria-label': 'حذف از نوبت', title: 'حذف از نوبت', onclick: () => remove(q) }, icon('x', 'sm'))]))))
       : h('p', { class: 'muted empty-line' }, 'نوبت خالی است.'),
     queue.length ? h('p', { class: 'muted run-note' }, 'ربات جستجوها را یکی‌یکی و به همین ترتیب انجام می‌دهد. با «اول» یا فلش‌ها ترتیب را عوض کنید.') : null);
 
@@ -1556,12 +1568,26 @@ function runErrors(run) {
     })));
 }
 
-async function runControl(action) {
-  // «پایان» shows at once that it was pressed (on the online panel the bot gets it at its next check-in).
-  const enough = action === 'stop' && RUN.run && RUN.run.status === 'collecting'; // «کافیه»: go on to reading
-  if ((action === 'stop' && !enough) || action === 'cancel') { RUN.stopping = { action, at: Date.now() }; renderRunStatus(); }
-  try { await api(`/api/runs/${encodeURIComponent(RUN.id)}/${action}`, { method: 'POST' }); } catch (e) { RUN.stopping = null; toast(e.message, 'err'); }
-  pollRun();
+/** A command for one run; the button stays «در حال …» until the run really changes. */
+function sendRun(id, action, status) {
+  const enough = action === 'stop' && status === 'collecting'; // «کافیه»: go on to reading
+  const stopping = (action === 'stop' && !enough) || action === 'cancel';
+  const done = () => {
+    const run = (RUN && RUN.id === id && RUN.run) || liveRun(id) || (App.state.runs || []).find((r) => r.id === id);
+    const st = run ? run.status : '';
+    if (!liveIds().includes(id) && !ACTIVE_RUN.includes(st)) return true;
+    if (enough) return st !== 'collecting';
+    if (action === 'pause') return st === 'paused';
+    if (action === 'resume') return st !== 'paused';
+    if (action === 'continue') return !['waiting-login', 'blocked', 'resting'].includes(st);
+    return !ACTIVE_RUN.includes(st);
+  };
+  return sendOnce(`run:${id}`, { stopping, label: stopping ? 'در حال توقف…' : 'در حال ارسال…', done },
+    () => api(`/api/runs/${encodeURIComponent(id)}/${action}`, { method: 'POST' }));
+}
+
+function runControl(action) {
+  sendRun(RUN.id, action, RUN.run && RUN.run.status).then(() => pollRun());
 }
 
 function renderRunStatus() {
@@ -1617,12 +1643,12 @@ function renderRunStatus() {
       break;
     default:
   }
-  if (RUN.stopping && !ACTIVE_RUN.includes(st)) RUN.stopping = null;
-  if (RUN.stopping) {
+  const pend = SENT.get('stopall') || SENT.get(`run:${RUN.id}`);
+  if (pend) actions = [waitBtn(pend.label)];
+  if (pend && pend.stopping !== false && ACTIVE_RUN.includes(st)) {
     ic = 'loader'; pulse = true; cls = '';
     title = 'در حال توقف…';
     sub = App.host ? 'دستور توقف برای ربات روی کامپیوتر فرستاده شد؛ چند ثانیه طول می‌کشد.' : 'ربات بعد از همین لحظه متوقف می‌شود.';
-    actions = [];
   }
   const status = $('#status');
   if (!status) return;

@@ -107,6 +107,8 @@ class Scanner {
     this.control = { paused: false, stop: false, resume: null };
     this.store.saveRun(run, true);
     this.run(run).catch((err) => {
+      // a page load cut short by «توقف» is a stop, not an error
+      if (this.control.stop && this.current === run) return this.finish(run, 'stopped');
       run.status = 'error';
       run.message = `خطا: ${err && err.message ? err.message : err}`;
       this.log(err);
@@ -127,6 +129,13 @@ class Scanner {
   async idle(ms) {
     const until = Date.now() + ms;
     while (Date.now() < until && !(this.control && this.control.stop)) await H.sleep(Math.min(250, until - Date.now()));
+  }
+  /** A browser wait (page load, element) that «توقف» does not have to sit out: null at once when pressed. */
+  async soon(wait) {
+    wait.catch(() => {});
+    let timer;
+    const pressed = new Promise((resolve) => { timer = setInterval(() => { if (this.control && this.control.stop) resolve(null); }, 250); });
+    try { return await Promise.race([wait, pressed]); } finally { clearInterval(timer); }
   }
   focus() { if (this.page) W.showWindow(this.page).catch(() => {}); }
 
@@ -223,7 +232,7 @@ class Scanner {
       // does not wait for one. The account button in the panel still opens the site's sign-in.
       // (loginFirst is a new name on purpose: searches saved earlier carry requireLogin: true.)
       if ((!c.source || c.source === 'divar') && c.loginFirst === true && !(await isLoggedIn(this.context))) {
-        await page.goto('https://divar.ir/', { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
+        await this.soon(page.goto('https://divar.ir/', { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {}));
         await page.bringToFront().catch(() => {});
         await this.waitForUser(run, 'waiting-login',
           'در پنجرهٔ سایت آگهی‌ها روی دکمهٔ حساب و بعد «ورود به حساب کاربری» بزنید و با شماره و کد پیامکی وارد شوید. ربات خودش متوجه می‌شود؛ اگر نشد «ادامه» را بزنید.',
@@ -415,19 +424,19 @@ class Scanner {
     const c = run.criteria;
     const target = c.searchUrl || P.buildSearchUrl(c);
     if (c.searchUrl) {
-      let resp = await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      let resp = await this.soon(page.goto(target, { waitUntil: 'domcontentloaded', timeout: 60000 }));
       while (await this.handleBlock(run, page, resp)) {
         if (this.control.stop) return target;
-        resp = await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 60000 });
+        resp = await this.soon(page.goto(target, { waitUntil: 'domcontentloaded', timeout: 60000 }));
       }
       return page.url();
     }
 
     const cityUrl = `https://divar.ir/s/${encodeURIComponent(c.city || 'tehran')}/car`;
-    let resp = await page.goto(cityUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    let resp = await this.soon(page.goto(cityUrl, { waitUntil: 'domcontentloaded', timeout: 60000 }));
     while (await this.handleBlock(run, page, resp)) {
       if (this.control.stop) return cityUrl;
-      resp = await page.goto(cityUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      resp = await this.soon(page.goto(cityUrl, { waitUntil: 'domcontentloaded', timeout: 60000 }));
     }
     await this.idle(H.natural(1200, 2600));
     if (this.control.stop) return page.url(); // «پایان» while opening the search
@@ -450,7 +459,7 @@ class Scanner {
           await H.typeText(page, c.query);
           await H.sleep(H.rand(300, 900));
           await page.keyboard.press('Enter');
-          await page.waitForURL((u) => /\/s\//.test(u.pathname) && u.searchParams.has('q'), { timeout: 15000 });
+          await this.soon(page.waitForURL((u) => /\/s\//.test(u.pathname) && u.searchParams.has('q'), { timeout: 15000 }));
           typed = true;
         } catch (_) { typed = false; }
       }
@@ -468,10 +477,10 @@ class Scanner {
     if (!typed || needFilters) {
       const next = typed ? now.href : target;
       await H.sleep(H.natural(800, 2000));
-      let r = await page.goto(next, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      let r = await this.soon(page.goto(next, { waitUntil: 'domcontentloaded', timeout: 60000 }));
       while (await this.handleBlock(run, page, r)) {
         if (this.control.stop) break;
-        r = await page.goto(next, { waitUntil: 'domcontentloaded', timeout: 60000 });
+        r = await this.soon(page.goto(next, { waitUntil: 'domcontentloaded', timeout: 60000 }));
       }
     }
     return page.url();
@@ -492,7 +501,7 @@ class Scanner {
     const maxAgeMs = Number(c.maxAgeDays) > 0 ? Number(c.maxAgeDays) * 86400000 : null;
     const ageOf = (it) => { const t = P.parseRelativeAgo((it.lines || []).join(' '), it.seenAt || Date.now()); return t ? Date.now() - t : null; };
     const isOld = (it) => maxAgeMs != null && (ageOf(it) || 0) > maxAgeMs;
-    await page.waitForSelector('a[href*="/v/"]', { timeout: 20000 }).catch(() => {});
+    await this.soon(page.waitForSelector('a[href*="/v/"]', { timeout: 20000 }).catch(() => {}));
     await H.sleep(H.natural(900, 1800));
     const found = new Map();
     let reason = '';
@@ -553,16 +562,16 @@ class Scanner {
           if (link) {
             await H.clickElement(page, link).catch(() => {});
             const wantPage = new URL(next.href).searchParams.get('page');
-            await page.waitForURL((u) => u.searchParams.get('page') === wantPage, { timeout: 20000 }).catch(() => {});
+            await this.soon(page.waitForURL((u) => u.searchParams.get('page') === wantPage, { timeout: 20000 }).catch(() => {}));
           }
           if (!link || new URL(page.url()).searchParams.get('page') !== new URL(next.href).searchParams.get('page')) {
-            response = await page.goto(next.href, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => null);
+            response = await this.soon(page.goto(next.href, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => null));
           }
           while (await this.handleBlock(run, page, response)) {
             if (this.control.stop) break;
-            response = await page.goto(next.href, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => null);
+            response = await this.soon(page.goto(next.href, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => null));
           }
-          await page.waitForSelector('a[href*="/v/"]', { timeout: 20000 }).catch(() => {});
+          await this.soon(page.waitForSelector('a[href*="/v/"]', { timeout: 20000 }).catch(() => {}));
           await H.sleep(H.natural(900, 1800));
           pages++;
           idle = 0;
@@ -598,18 +607,18 @@ class Scanner {
     };
     const want = pageNo(listUrl);
     if (pageNo(page.url()) !== null && pageNo(page.url()) === want) return;
-    if (pageNo(page.url()) === null) await page.goBack({ waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => null);
+    if (pageNo(page.url()) === null) await this.soon(page.goBack({ waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => null));
     if (pageNo(page.url()) !== want) {
-      await page.goto(listUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await this.soon(page.goto(listUrl, { waitUntil: 'domcontentloaded', timeout: 60000 }));
     }
-    await page.waitForSelector('a[href*="/v/"]', { timeout: 15000 }).catch(() => {});
+    await this.soon(page.waitForSelector('a[href*="/v/"]', { timeout: 15000 }).catch(() => {}));
     await H.sleep(H.natural(500, 1200));
   }
 
   /** Find the ad's card in the list, scrolling to load more if needed. */
   async findCard(page, token) {
     const sel = `a[href*="/${token}"]`;
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 12 && !(this.control && this.control.stop); i++) {
       const el = await page.$(sel);
       if (el) return el;
       await H.scrollBy(page, H.rand(700, 1200));
@@ -652,13 +661,13 @@ class Scanner {
           viaNewTab = true;
           await H.sleep(H.rand(300, 900));
           await adPage.bringToFront().catch(() => {});
-          await adPage.waitForLoadState('domcontentloaded', { timeout: 45000 });
+          await this.soon(adPage.waitForLoadState('domcontentloaded', { timeout: 45000 }));
         } else if (card) {
           await H.clickElement(page, card);
-          await page.waitForURL((u) => u.pathname.includes(item.token), { timeout: 30000 });
-          await page.waitForLoadState('domcontentloaded', { timeout: 45000 });
+          await this.soon(page.waitForURL((u) => u.pathname.includes(item.token), { timeout: 30000 }));
+          await this.soon(page.waitForLoadState('domcontentloaded', { timeout: 45000 }));
         } else {
-          response = await page.goto(item.href, { waitUntil: 'domcontentloaded', timeout: 45000 });
+          response = await this.soon(page.goto(item.href, { waitUntil: 'domcontentloaded', timeout: 45000 }));
         }
 
         if (await this.handleBlock(run, adPage, response)) {
@@ -666,7 +675,7 @@ class Scanner {
           attempt--;
           continue;
         }
-        await adPage.waitForSelector('h1', { timeout: 15000 }).catch(() => {});
+        await this.soon(adPage.waitForSelector('h1', { timeout: 15000 }).catch(() => {}));
 
         // Read: time depends on how much there is to read, plus randomness.
         const descLen = await adPage.evaluate(() => (document.body.innerText || '').length).catch(() => 1500);
@@ -688,9 +697,10 @@ class Scanner {
         return post;
       } catch (err) {
         if (viaNewTab) await adPage.close().catch(() => {});
+        if (this.control.stop) return null;
         lastErr = err;
         if (/حذف شده/.test(err.message)) throw err;
-        await H.sleep(1500 * attempt);
+        await this.idle(1500 * attempt);
       }
     }
     throw lastErr;
@@ -700,10 +710,10 @@ class Scanner {
 
   /** Open a page, waiting for you at a block («من ربات نیستم»). */
   async gotoChecked(run, page, url) {
-    let r = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => null);
+    let r = await this.soon(page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => null));
     while (await this.handleBlock(run, page, r)) {
       if (this.control.stop) return null;
-      r = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => null);
+      r = await this.soon(page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => null));
     }
     return r;
   }
@@ -717,7 +727,7 @@ class Scanner {
     const link = await page.$([path, bare, bare + '/'].map((x) => 'a[href="' + x + '"]').join(', ')).catch(() => null);
     if (link && (await link.isVisible().catch(() => false))) {
       await H.clickElement(page, link).catch(() => {});
-      await page.waitForURL((u) => same(u.pathname), { timeout: 20000 }).catch(() => {});
+      await this.soon(page.waitForURL((u) => same(u.pathname), { timeout: 20000 }).catch(() => {}));
     }
     if (!same(new URL(page.url()).pathname)) await this.gotoChecked(run, page, href);
     await H.sleep(H.natural(900, 2000));
@@ -829,7 +839,7 @@ class Scanner {
     };
     for (let pageNo = 1; pageNo <= 5 && !this.control.stop; pageNo++) {
       const listUrl = page.url();
-      await page.waitForSelector(s.cardSel, { timeout: 20000 }).catch(() => {});
+      await this.soon(page.waitForSelector(s.cardSel, { timeout: 20000 }).catch(() => {}));
       await H.sleep(H.natural(900, 1800));
       const before0 = found.size;
       await add(listUrl);
@@ -878,13 +888,13 @@ class Scanner {
       try {
         let response = null;
         if (!item.direct && page.url() !== list) {
-          if (page.url().includes(tail) || /\/(\d{5,}|cla-[a-z0-9]+)\/?$/i.test(new URL(page.url()).pathname)) await page.goBack({ waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => null);
+          if (page.url().includes(tail) || /\/(\d{5,}|cla-[a-z0-9]+)\/?$/i.test(new URL(page.url()).pathname)) await this.soon(page.goBack({ waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => null));
           if (page.url() !== list) await this.gotoChecked(run, page, list);
           await H.sleep(H.natural(600, 1400));
         }
         let card = null;
         if (attempt === 1 && !item.direct) {
-          for (let i = 0; i < 8 && !card; i++) {
+          for (let i = 0; i < 8 && !card && !this.control.stop; i++) {
             card = await page.$(`a[href*="/${tail}"]`).catch(() => null);
             if (card && !(await card.isVisible().catch(() => false))) card = null;
             if (!card) { await H.scrollBy(page, H.rand(700, 1200)); await H.sleep(H.natural(400, 900)); }
@@ -892,10 +902,10 @@ class Scanner {
         }
         if (card) {
           await H.clickElement(page, card);
-          await page.waitForURL((u) => u.pathname.includes(tail), { timeout: 30000 });
-          await page.waitForLoadState('domcontentloaded', { timeout: 45000 });
+          await this.soon(page.waitForURL((u) => u.pathname.includes(tail), { timeout: 30000 }));
+          await this.soon(page.waitForLoadState('domcontentloaded', { timeout: 45000 }));
         } else {
-          response = await page.goto(item.href, { waitUntil: 'domcontentloaded', timeout: 45000 });
+          response = await this.soon(page.goto(item.href, { waitUntil: 'domcontentloaded', timeout: 45000 }));
         }
         if (response && [404, 410].includes(response.status())) throw new Error('این آگهی حذف شده است');
         if (await this.handleBlock(run, page, response)) { attempt--; continue; }
@@ -913,9 +923,10 @@ class Scanner {
         post.order = item.order;
         return post;
       } catch (err) {
+        if (this.control.stop) return null;
         lastErr = err;
         if (/حذف شده/.test(err.message)) throw err;
-        await H.sleep(1500 * attempt);
+        await this.idle(1500 * attempt);
       }
     }
     throw lastErr || new Error('آگهی خوانده نشد');
@@ -926,7 +937,7 @@ class Scanner {
     this.setStatus(run, 'reading', 'در حال خواندن قیمت روز ماشین‌های صفر از باما…', '');
     await H.sleep(H.natural(1500, 3500));
     await this.gotoChecked(run, page, B.HOST + '/price');
-    await page.waitForSelector('a[href^="/price/"]', { timeout: 20000 }).catch(() => {});
+    await this.soon(page.waitForSelector('a[href^="/price/"]', { timeout: 20000 }).catch(() => {}));
     // The page shows only the rows near the screen: collect them on the way down.
     const found = new Map();
     let idle = 0;
@@ -948,7 +959,7 @@ class Scanner {
     const maxNew = Math.max(1, Number(c.maxAds) || 60);
     const useMemory = !c.recheckAll;
     const isKnown = (t) => useMemory && !!this.store.knownAd(t);
-    await page.waitForSelector('a[href*="/car/detail-"]', { timeout: 20000 }).catch(() => {});
+    await this.soon(page.waitForSelector('a[href*="/car/detail-"]', { timeout: 20000 }).catch(() => {}));
     await H.sleep(H.natural(900, 1800));
     const found = new Map();
     const listUrl = page.url();
@@ -996,7 +1007,7 @@ class Scanner {
         let response = null;
         const id = item.token.slice(B.TOKEN_PREFIX.length);
         if (!item.direct && page.url() !== list) {
-          if (/\/car\/detail-/.test(page.url())) await page.goBack({ waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => null);
+          if (/\/car\/detail-/.test(page.url())) await this.soon(page.goBack({ waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => null));
           if (page.url() !== list) await this.gotoChecked(run, page, list);
           await H.sleep(H.natural(600, 1400));
         }
@@ -1009,10 +1020,10 @@ class Scanner {
         }
         if (card) {
           await H.clickElement(page, card);
-          await page.waitForURL((u) => u.pathname.includes('detail-' + id + '-'), { timeout: 30000 });
-          await page.waitForLoadState('domcontentloaded', { timeout: 45000 });
+          await this.soon(page.waitForURL((u) => u.pathname.includes('detail-' + id + '-'), { timeout: 30000 }));
+          await this.soon(page.waitForLoadState('domcontentloaded', { timeout: 45000 }));
         } else {
-          response = await page.goto(item.href, { waitUntil: 'domcontentloaded', timeout: 45000 });
+          response = await this.soon(page.goto(item.href, { waitUntil: 'domcontentloaded', timeout: 45000 }));
         }
         if (response && [404, 410].includes(response.status())) throw new Error('این آگهی حذف شده است');
         if (await this.handleBlock(run, page, response)) { attempt--; continue; }
@@ -1025,9 +1036,10 @@ class Scanner {
         post.order = item.order;
         return post;
       } catch (err) {
+        if (this.control.stop) return null;
         lastErr = err;
         if (/حذف شده/.test(err.message)) throw err;
-        await H.sleep(1500 * attempt);
+        await this.idle(1500 * attempt);
       }
     }
     throw lastErr;

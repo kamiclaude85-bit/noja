@@ -41,3 +41,14 @@ test('a failed new-tab click leaves no unhandled error behind', async () => {
     process.off('unhandledRejection', onUnhandled);
   }
 });
+
+test('«توقف» does not sit out a slow page load', async () => {
+  const scanner = new Scanner({ context: {}, store: {} });
+  scanner.control = { stop: false };
+  const t0 = Date.now();
+  setTimeout(() => { scanner.control.stop = true; }, 100);
+  assert.strictEqual(await scanner.soon(new Promise((r) => setTimeout(() => r('late'), 5000).unref())), null);
+  assert.ok(Date.now() - t0 < 2000);
+  scanner.control.stop = false;
+  assert.strictEqual(await scanner.soon(Promise.resolve('loaded')), 'loaded');
+});
