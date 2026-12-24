@@ -667,7 +667,7 @@ async function ldMakeSearch(l, model) {
     // the name's years, narrowed by the lead's own
     let years = { min: w.yearMin || null, max: w.yearMax || null };
     if (market) years = P.marketYears(market, w.yearMin, w.yearMax) || { min: market.yearMin, max: market.yearMax };
-    const only = market ? { models: market.models, yearMin: years.min, yearMax: years.max, not: market.not, never: market.never } : undefined;
+    const only = market ? { models: market.models, yearMin: years.min, yearMax: years.max, not: market.not } : undefined;
     const top = w.priceMax ? Math.round(w.priceMax * (model ? 1.1 : 1)) : '';
     const searchUrl = item ? divarBudgetUrl(item.path, { city, max: top, yearMin: years.min || '', yearMax: years.max || '' }) : '';
     await startScan({ searchUrl: searchUrl || undefined, query: model ? name.replace(/\s*\(.*\)$/, '') : '', only, city, yearMin: years.min, yearMax: years.max, priceMin: model ? null : w.priceMin || null, priceMax: w.priceMax ? Math.round(w.priceMax * (model ? 1.1 : 1)) : null, maxAgeDays: 10, maxAds: 60 });

@@ -464,21 +464,13 @@ textarea { font: inherit; color: inherit; }
 .stage-tabs, .stage-tabs.ld-tabs { margin-bottom: var(--sp-4); }
 .cs-drawer .stage-tabs { margin-bottom: 0; }
 /* the settings rows as a grid: every field the same width on a line, the money field aligned with its row */
-.crm-row.price-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: start; gap: var(--sp-2) var(--sp-3); }
+.crm-row.price-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); align-items: start; gap: var(--sp-2) var(--sp-3); }
 .price-row .rf, .price-row .rf.rf-sm, .price-row .rf.rf-grow, .price-row .rf.rf-money { flex: none; width: auto; }
 .price-row > .check, .price-row > .btn { align-self: center; justify-self: start; }
 @media (max-width: 640px) { .crm-row.price-row { display: flex; } }
-/* stage 4: the price-list and funds rows stay on ONE line on a wide screen; the hint under a money field never moves its neighbours */
-@media (min-width: 1100px) {
-  .crm-row.price-row { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: var(--sp-2); }
-  .price-row .rf { min-width: 0; flex: 1 1 0; }
-  .price-row .rf.rf-sm { flex: 0 0 72px; }
-  .price-row .rf.rf-kind { flex: 0 0 210px; }
-  .price-row .rf.rf-grow { flex: 2 1 120px; }
-  .price-row .rf.rf-money { flex: 1.2 1 120px; }
-  .price-row select { min-width: 0; }
-  .price-row > .check, .price-row > .btn { flex: none; height: 40px; align-self: flex-start; display: inline-flex; align-items: center; }
-}
+/* a money field carries its unit inside the box («میلیون تومان»), so a column is never narrower than
+   unit + number: the rows go onto more lines instead of squeezing the fields */
+.price-row .money input { min-width: 0; text-overflow: ellipsis; }
 .cs-held { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-2); }
 .cw-more > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; }
 .cw-more > summary::-webkit-details-marker { display: none; }
@@ -548,3 +540,6 @@ textarea { font: inherit; color: inherit; }
 /* an unknown car name: its base model and years */
 .name-form { display: grid; gap: 8px; margin: 8px 0; max-width: 420px; }
 .name-form .btn { justify-self: start; }
+
+/* the panel's version under the menu */
+.side-ver { display: block; padding: var(--sp-2) var(--sp-3); color: var(--text-2); font-size: var(--fs-sm); }

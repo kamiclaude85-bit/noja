@@ -47,12 +47,13 @@ const SITE_FA_NAME = { divar: 'سایت آگهی‌ها', bama: 'باما', hamr
 function searchKey(c) {
   // the daily re-check of followed-up ads no saved search holds (app.js): never a saved search
   if (c.trackOnly) return `${c.verify ? '__verify' : '__track'}|${siteOfCriteria(c)}`;
-  if (c.searchUrl) return `url:${c.searchUrl}`;
-  if (c.source === 'bama') return ['bama', P.normalizeText(c.query || ''), c.yearMin || '', c.yearMax || '', c.priceMin || '', c.priceMax || ''].join('|');
-  if (CO.isCompany(c.source)) return [c.source, c.city || '', P.normalizeText(c.query || ''), c.yearMin || '', c.yearMax || '', c.priceMin || '', c.priceMax || ''].join('|');
+  const only = c.only ? `|o:${c.only.models.join(',')}` : ''; // a market-name search keeps its own ads
+  if (c.searchUrl) return `url:${c.searchUrl}${only}`;
+  if (c.source === 'bama') return ['bama', P.normalizeText(c.query || ''), c.yearMin || '', c.yearMax || '', c.priceMin || '', c.priceMax || ''].join('|') + only;
+  if (CO.isCompany(c.source)) return [c.source, c.city || '', P.normalizeText(c.query || ''), c.yearMin || '', c.yearMax || '', c.priceMin || '', c.priceMax || ''].join('|') + only;
   const key = ['q', c.city || 'tehran', P.normalizeText(c.query || ''), c.yearMin || '', c.yearMax || ''];
   if (c.priceMin || c.priceMax) key.push(`p${c.priceMin || ''}-${c.priceMax || ''}`);
-  return key.join('|');
+  return key.join('|') + only;
 }
 
 /** Price shown on the search-list card (e.g. «۴۸۵٬۰۰۰٬۰۰۰ تومان»), or null. */

@@ -316,7 +316,7 @@ function renderBudget(view, params) {
   // Where on Divar a pick is searched: its own page; typed words → the models they name, else Divar's text search.
   const divarTargets = (i) => {
     if (i.market) {
-      return i.market.models.map((m) => {
+      return (i.market.scan || i.market.models).map((m) => {
         const x = items.find((c) => c.kind === 'model' && P.normalizeText(c.fa) === P.normalizeText(m));
         return { path: x ? x.path : '', q: x ? undefined : m, name: m, market: i.market };
       });
@@ -405,7 +405,7 @@ function renderBudget(view, params) {
         if (t.market) {
           const y = P.marketYears(t.market, L.yMin, L.yMax);
           if (!y) { err.textContent = `سال واردشده با «${P.marketLabel(t.market)}» نمی‌خواند.`; return; }
-          per = { ...base, yearMin: y.min, yearMax: y.max, only: { models: t.market.models, yearMin: y.min, yearMax: y.max, not: t.market.not, never: t.market.never } };
+          per = { ...base, yearMin: y.min, yearMax: y.max, only: { models: t.market.models, yearMin: y.min, yearMax: y.max, not: t.market.not } };
           opts = { ...o, yearMin: y.min, yearMax: y.max };
         }
         if (sites.includes('divar')) list.push({ ...per, query: t.name, searchUrl: divarBudgetUrl(t.path, { ...opts, q: t.q }) });

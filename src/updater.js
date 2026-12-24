@@ -55,7 +55,9 @@ class Updater {
   }
 
   status() {
-    return { version: this.version || 'dev', enabled: this.enabled, waiting: this.waiting, lastError: this.lastError, lastCheckAt: this.lastCheckAt || null, last: readJson(path.join(this.dir, 'last.json')) };
+    let label = null; // the readable number («v1.01»), from this program's own files
+    try { label = require(path.join(this.root, 'public', 'labels.js')).bot; } catch (_) { /* a copy from before the labels */ }
+    return { label, version: this.version || 'dev', enabled: this.enabled, waiting: this.waiting, lastError: this.lastError, lastCheckAt: this.lastCheckAt || null, last: readJson(path.join(this.dir, 'last.json')) };
   }
 
   /** Called after the bot has run a minute: the update in trial worked. */

@@ -11,11 +11,10 @@ const ad = (brand, year, title = brand) => ({ brand, title, year });
 const YD = () => P.marketName('سراتو YD');
 
 test('«سراتو» suggests YD; the whole name in any spelling is that row', () => {
-  for (const q of ['سراتو', 'سراتو yd', 'سراتو وای دی', 'کیا سراتو']) assert.deepEqual(P.marketSuggest(q).map((e) => e.name), ['سراتو YD'], q);
+  for (const q of ['سراتو', 'سراتو yd', 'سراتو وای دی', 'کیا سراتو']) assert.ok(P.marketSuggest(q).some((e) => e.name === 'سراتو YD'), q);
   assert.equal(P.marketLabel(YD()), 'کیا سراتو YD (۲۰۱۴–۲۰۱۸)');
   assert.equal(P.marketName(P.marketLabel(YD())).name, 'سراتو YD');
   assert.equal(P.marketName('سراتو'), null); // a plain name is never turned into a generation
-  assert.equal(P.marketName('سراتو مونتاژ'), null);
 });
 
 test('YD is the imported model of 2014–2018: no assembled car, no coupe', () => {
@@ -63,15 +62,39 @@ test('a saved name is used by everyone and checked before it is kept', () => {
   assert.equal(P.marketName('النترا md'), null);
 });
 
-test('YD drops an ad that says «مونتاژ» or «سایپا» in its title, model or description', () => {
-  const only = { models: ['کیا سراتو'], yearMin: 2014, yearMax: 2018, not: ['کوپه'], never: ['مونتاژ', 'سایپا'] };
+const SAIPA = () => P.marketName('سراتو سایپا');
+const YD_ONLY = { models: ['کیا سراتو'], yearMin: 2014, yearMax: 2018, not: ['کوپه'] };
+const saysSaipa = [ad('کیا سراتو', 2016, 'سراتو سایپا'), ad('کیا سراتو سایپا', 1395), { ...ad('کیا سراتو', 2016), model: 'سراتو مونتاژ' },
+  { ...ad('کیا سراتو', 1395), description: 'سراتو سایپایی تمیز' }, { ...ad('کیا سراتو', 1395), description: 'مونتاژ سایپا، بی‌رنگ' }, { ...ad('کیا سراتو', 1395), description: 'سراتو 2000 مونتاژ' }];
+const saysNothing = ['معاوضه با سایپا', 'مونتاژ نیست', 'سراتو مونتاژ نیست، وارداتی', 'معاوضه با سراتو سایپا یا پژو'].map((description) => ({ ...ad('کیا سراتو', 2016), description }));
+
+test('YD drops a Saipa / montage Cerato, but not one that only mentions the words', () => {
   for (const source of ['divar', 'bama', 'hamrah', 'k45']) {
-    const lim = P.limitsOf(cleanCriteria({ source, query: 'کیا سراتو', yearMin: 2014, yearMax: 2018, only }));
-    for (const p of [ad('کیا سراتو', 2016, 'سراتو سایپا'), { ...ad('کیا سراتو', 1395), description: 'مونتاژ داخل' }, { ...ad('کیا سراتو', 2016), model: 'سراتو مونتاژ' }]) {
-      assert.equal(P.offReason(p, null, lim), 'model', source);
-      assert.equal(P.marketMatch(p, YD()), false, 'the panel filter');
-    }
+    const lim = P.limitsOf(cleanCriteria({ source, query: 'کیا سراتو', yearMin: 2014, yearMax: 2018, only: YD_ONLY }));
+    for (const p of saysSaipa) assert.equal(P.offReason(p, null, lim), 'model', `${source} ${p.title} ${p.description}`);
+    for (const p of saysNothing) assert.equal(P.offReason(p, null, lim), null, `${source} ${p.description}`);
   }
+  for (const p of saysSaipa) assert.equal(P.marketMatch(p, YD()), false);
+  for (const p of saysNothing) assert.equal(P.marketMatch(p, YD()), true);
+});
+
+test('«سراتو سایپا» is its own suggestion with no years; it and YD never share an ad or a price', () => {
+  assert.deepEqual(P.marketSuggest('سراتو').map((e) => e.name), ['سراتو YD', 'سراتو سایپا']);
+  assert.equal(P.marketName('سراتو مونتاژ'), SAIPA());
+  assert.equal(P.marketLabel(SAIPA()), 'کیا سراتو سایپا');
+  const c = cleanCriteria({ query: 'کیا سراتو', only: { models: SAIPA().models } });
+  for (const p of [...saysSaipa, ad('کیا سراتو مونتاژ 2000cc', 1394)]) {
+    assert.equal(P.marketMatch(p, SAIPA()), true);
+    assert.equal(P.matchesCriteria(p, c), true);
+    assert.equal(P.modelOf(p).key, 'کیا سراتو مونتاژ'); // the model prices are compared within
+  }
+  for (const p of [...saysNothing, ad('کیا سراتو', 2016)]) {
+    assert.equal(P.marketMatch(p, SAIPA()), false);
+    assert.equal(P.matchesCriteria(p, c), false);
+    assert.equal(P.modelOf(p).key, 'کیا سراتو');
+  }
+  const { searchKey } = require('../src/scanner');
+  assert.notEqual(searchKey(c), searchKey({ query: 'کیا سراتو' }));
 });
 
 test('a Persian year is converted for a market name: the bot and the panel filter agree', () => {

@@ -285,9 +285,11 @@ function drawBotPop() {
   const st = botState();
   const u = App.state.update || null;
   const verFa = (v) => (!v || v === 'dev' ? 'نسخهٔ توسعه' : v.replace(/^\d+\.\d+\.\d+-/, '').replace(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})$/, '$1/$2/$3 ساعت $4:$5'));
+  const verLabel = (l) => String(l).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
   const row = (k, v) => h('div', { class: 'bp-row' }, h('span', null, k), h('b', null, v));
   if (!App.host) {
     botPop.replaceChildren(...[h('h3', null, 'وضعیت ربات'), h('div', { class: 'bp-state ' + st.k }, h('span', { class: 'dot', 'aria-hidden': 'true' }), st.text),
+      u && u.label ? row('نسخهٔ ربات', verLabel(u.label)) : null,
       App.offline ? null : row('امروز', `${fa(App.state.today || 0)} آگهی باز شد`),
       !App.offline && !App.state.loggedIn ? h('button', { class: 'btn sm', type: 'button', onclick: () => { api('/api/login', { method: 'POST' }).catch(() => {}); closeBotPop(); } }, 'ورود به سایت') : null,
       h('a', { class: 'link bp-link', href: '#/settings?tab=bot', onclick: () => closeBotPop() }, 'صفحهٔ ربات')].filter(Boolean));
@@ -299,6 +301,7 @@ function drawBotPop() {
     h('h3', null, 'وضعیت ربات'),
     h('div', { class: 'bp-state ' + st.k }, h('span', { class: 'dot', 'aria-hidden': 'true' }), st.text),
     row('آخرین ارتباط', App.bot && App.bot.lastSeenAt ? agoFa(App.bot.lastSeenAt) : 'هنوز وصل نشده'),
+    u && u.label ? row('نسخهٔ ربات', verLabel(u.label)) : null,
     u ? row('نسخهٔ در حال اجرا', verFa(u.version)) : null,
     u && u.waiting ? row('آپدیت در انتظار', 'بعد از تمام شدن جستجو نصب می‌شود') : null,
     scan ? h('div', { class: 'bp-scan' }, scan) : null,

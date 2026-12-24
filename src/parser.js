@@ -452,25 +452,28 @@
   // these built-in rows, plus the rows users saved («یادت بماند», kept on the server).
   const MARKET_SEED = [
     // imported third generation; Saipa's «مونتاژ» is another generation (TD) and is not included
-    { name: 'سراتو YD', also: ['سراتو وای دی'], label: 'کیا سراتو YD', models: ['کیا سراتو'], yearMin: 2014, yearMax: 2018, not: ['کوپه'], never: ['مونتاژ', 'سایپا'] },
+    { name: 'سراتو YD', also: ['سراتو وای دی'], label: 'کیا سراتو YD', models: ['کیا سراتو'], yearMin: 2014, yearMax: 2018, not: ['کوپه'] },
+    // Saipa's assembled one: its own catalog name, and the «کیا سراتو» ads that say Saipa / montage
+    // (modelOf). `scan`: the site lists such ads are found in. No years of its own.
+    { name: 'سراتو سایپا', also: ['سراتو سایپایی', 'سراتو مونتاژ'], label: 'کیا سراتو سایپا', models: ['کیا سراتو مونتاژ'], scan: ['کیا سراتو مونتاژ', 'کیا سراتو'] },
   ];
   let savedNames = [];
   /** The rows saved by users; a row that is not well formed is left out. */
   function setMarketNames(list) { savedNames = (list || []).map(cleanMarketName).filter(Boolean); }
   const marketList = () => MARKET_SEED.concat(savedNames);
   /** A row as it may be kept: { id?, name, label?, models, yearMin, yearMax, not? } or null. */
-  function cleanMarketName(e) {
+  function cleanMarketName(e, anyYears) {
     if (!e || typeof e !== 'object') return null;
     const text = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 60);
     const models = (Array.isArray(e.models) ? e.models : []).map(text).filter(Boolean).slice(0, 3);
     const name = text(e.name);
     const yearMin = normalizeYear(e.yearMin);
     const yearMax = normalizeYear(e.yearMax);
-    if (name.length < 2 || !models.length || !yearMin || !yearMax || (yearMin > 1700) !== (yearMax > 1700) || yearMin > yearMax) return null;
+    if (name.length < 2 || !models.length || (!anyYears && (!yearMin || !yearMax)) || (yearMin && yearMax && ((yearMin > 1700) !== (yearMax > 1700) || yearMin > yearMax))) return null;
     const out = { name, models, yearMin, yearMax };
     if (e.id) out.id = text(e.id);
     if (e.label) out.label = text(e.label);
-    for (const k of ['not', 'never']) if (Array.isArray(e[k]) && e[k].length) out[k] = e[k].map(text).filter(Boolean).slice(0, 5);
+    if (Array.isArray(e.not) && e.not.length) out.not = e.not.map(text).filter(Boolean).slice(0, 5);
     return out;
   }
   const marketFold = (t) => normalizeText(String(t || '').replace(/\([^)]*\)/g, ' ')).toLowerCase().replace(/\u200c/g, ' ')
@@ -491,20 +494,15 @@
     if (q.length < 3) return [];
     return marketList().filter((e) => q !== marketFold(e.models[0].split(' ')[0]) && marketForms(e).some((f) => f.startsWith(q)));
   }
-  const marketLabel = (e) => `${e.label || e.name} (${toFaDigits(e.yearMin)}–${toFaDigits(e.yearMax)})`;
+  const marketLabel = (e) => (e.yearMin ? `${e.label || e.name} (${toFaDigits(e.yearMin)}–${toFaDigits(e.yearMax)})` : e.label || e.name);
   const westYear = (y) => (y > 1700 ? y : y + 621);
   /** The years to search: the row's, narrowed by what the user typed; null when the two do not meet. */
   function marketYears(e, userMin, userMax) {
+    if (!e.yearMin) return { min: userMin || null, max: userMax || null }; // a row with no years: only what was typed
     const own = (v) => (v == null ? null : e.yearMin > 1700 ? westYear(v) : shamsiYear(v));
     const min = Math.max(e.yearMin, own(userMin) || e.yearMin);
     const max = Math.min(e.yearMax, own(userMax) || e.yearMax);
     return min > max ? null : { min, max };
-  }
-  /** A word of `never` in the ad's title, model or description («مونتاژ», «سایپا»): not this car. */
-  function marketBanned(post, e) {
-    if (!e.never) return false;
-    const all = normalizeText(`${post.brand || ''} ${post.model || ''} ${post.trim || ''} ${post.title || ''} ${post.description || ''}`);
-    return e.never.some((w) => all.includes(normalizeText(w)));
   }
   /**
    * Is the ad this car? Its model must be one of the row's, without the words the row leaves out,
@@ -516,7 +514,6 @@
     if (!e.models.some((m) => modelOf({ brand: m }).key === key)) return false;
     const hay = normalizeText(`${post.brand || ''} ${post.title || ''}`);
     if ((e.not || []).some((w) => hay.includes(normalizeText(w)))) return false;
-    if (marketBanned(post, e)) return false;
     if (!e.yearMin && !e.yearMax) return true;
     if (post.year == null) return !strict;
     const y = westYear(post.year);
@@ -556,7 +553,19 @@
       m = modelOfName(raw);
       modelCache.set(raw, m);
     }
+    // a «کیا سراتو» whose ad says it is Saipa's is the assembled car, a different one: every price
+    // analysis and every search then keeps the two apart
+    if (m.key === 'کیا سراتو' && saipaCerato(post)) return { key: 'کیا سراتو مونتاژ', label: 'کیا سراتو مونتاژ', trim: m.trim.replace(/(?:^|\s)(?:سایپایی|سایپا|مونتاژ)(?=\s|$)/g, '').trim() };
     return { ...m };
+  }
+  // In the ad's name any «سایپا» or «مونتاژ» says so. In the description only words that name this car
+  // that way: «معاوضه با سایپا» and «مونتاژ نیست» say nothing about it.
+  const NOT_SO = '(?!\\s*(?:نیست|نبوده|نمی))';
+  const SAIPA_TEXT = new RegExp(`(?<!با )سراتو(?: (?:\\d{3,4}(?: ?cc)?|اتومات(?:یک)?|آپشنال))? ?(?:سایپایی|سایپا|مونتاژ)${NOT_SO}|مونتاژ (?:شرکت )?سایپا${NOT_SO}|سایپا مونتاژ${NOT_SO}`);
+  function saipaCerato(post) {
+    const name = normalizeText(`${post.brand || ''} ${post.model || ''} ${post.trim || ''} ${post.title || ''}`);
+    if (/سایپا|مونتاژ/.test(name)) return true;
+    return !!post.description && SAIPA_TEXT.test(normalizeText(post.description).replace(/\u200c/g, ' ').replace(/\s+/g, ' '));
   }
   function modelOfName(raw) {
     // «برند و مدل» is the most consistent source (Divar's breadcrumbs sometimes skip a level:
@@ -1115,9 +1124,9 @@
     out.yearMax = (c.yearMax ? normalizeYear(c.yearMax) : null) || year[1];
     out.mileageMax = num(c.mileageMax) || km[1];
     // a market name picked (c.only), or typed as the query of an older saved search: that car only
-    const only = c.only ? cleanMarketName({ name: 'only', ...c.only }) : c.query ? marketName(c.query) : null;
+    const only = c.only ? cleanMarketName({ name: 'only', ...c.only }, true) : c.query ? marketName(c.query) : null;
     if (only) {
-      out.only = { models: only.models, not: only.not, never: only.never };
+      out.only = { models: only.models, not: only.not };
       out.yearMin = out.yearMin || only.yearMin;
       out.yearMax = out.yearMax || only.yearMax;
     }
@@ -1153,7 +1162,9 @@
     if (!post) return null;
     if (fakePrice(post.price)) return 'price';
     if (lim && outOfLimits(post, lim)) return 'range';
-    if (lim && lim.only && (marketBanned(post, lim.only) || (post.brand && !marketMatch(post, lim.only)))) return 'model';
+    if (lim && lim.only) {
+      if (post.brand ? !marketMatch(post, { models: lim.only.models, not: lim.only.not }) : lim.only.models.includes('کیا سراتو') && saipaCerato(post)) return 'model';
+    }
     if (!rule) return null;
     if (rule.doors) {
       const d = doorsOf(post.brand) || doorsOf(post.title);

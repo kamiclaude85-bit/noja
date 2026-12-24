@@ -109,7 +109,7 @@
   const clauses = (t) => t.split(/[.؛;،,:()\n]|\s-\s|—/).map((s) => s.trim()).filter(Boolean);
 
   /** A market name as a wanted model: its catalog models, its years and the words it leaves out. */
-  const marketItem = (e) => ({ label: P.marketLabel(e), keys: e.models.slice(), yearMin: e.yearMin, yearMax: e.yearMax, ...(e.not ? { not: e.not.slice() } : {}), ...(e.never ? { never: e.never.slice() } : {}) });
+  const marketItem = (e) => ({ label: P.marketLabel(e), keys: e.models.slice(), yearMin: e.yearMin, yearMax: e.yearMax, ...(e.not ? { not: e.not.slice() } : {}) });
 
   /** Models named in a text: { models: [{label, keys}], exclude: [{label, keys}], rest } (rest = text without the names). */
   function findModels(t) {

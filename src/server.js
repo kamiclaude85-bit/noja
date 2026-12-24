@@ -62,7 +62,7 @@ function cleanCriteria(b) {
     yearMin: year(b.yearMin),
     yearMax: year(b.yearMax),
     // a market name picked in the car search («سراتو YD»): that model and its years only
-    only: b.only ? P.cleanMarketName({ name: 'only', ...b.only }) : null,
+    only: b.only ? P.cleanMarketName({ name: 'only', ...b.only }, true) : null,
     priceMin: num(b.priceMin),
     priceMax: num(b.priceMax),
     mileageMax: num(b.mileageMax),

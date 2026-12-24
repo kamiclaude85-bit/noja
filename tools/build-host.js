@@ -18,6 +18,12 @@ const OUT = path.join(ROOT, 'dist', 'radyab-host');
 fs.rmSync(path.join(ROOT, 'dist'), { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 
+// the readable versions: the part whose files changed goes up by .01 (before anything is copied)
+require('./version-labels')({
+  panel: ['public', 'host', ...['parser.js', 'deals.js', 'car-models.js', 'market.js', 'leads.js', 'leadparse.js', 'xlsx.js', 'leadmatch.js'].map((f) => `src/${f}`)],
+  bot: require('../src/updater').CODE.filter((n) => n !== 'version.json'),
+});
+
 // Panel
 fs.cpSync(path.join(ROOT, 'public'), OUT, { recursive: true });
 fs.copyFileSync(path.join(ROOT, 'src', 'parser.js'), path.join(OUT, 'parser.js'));
