@@ -62,3 +62,27 @@ test('a saved name is used by everyone and checked before it is kept', () => {
   P.setMarketNames([]);
   assert.equal(P.marketName('النترا md'), null);
 });
+
+test('YD drops an ad that says «مونتاژ» or «سایپا» in its title, model or description', () => {
+  const only = { models: ['کیا سراتو'], yearMin: 2014, yearMax: 2018, not: ['کوپه'], never: ['مونتاژ', 'سایپا'] };
+  for (const source of ['divar', 'bama', 'hamrah', 'k45']) {
+    const lim = P.limitsOf(cleanCriteria({ source, query: 'کیا سراتو', yearMin: 2014, yearMax: 2018, only }));
+    for (const p of [ad('کیا سراتو', 2016, 'سراتو سایپا'), { ...ad('کیا سراتو', 1395), description: 'مونتاژ داخل' }, { ...ad('کیا سراتو', 2016), model: 'سراتو مونتاژ' }]) {
+      assert.equal(P.offReason(p, null, lim), 'model', source);
+      assert.equal(P.marketMatch(p, YD()), false, 'the panel filter');
+    }
+  }
+});
+
+test('a Persian year is converted for a market name: the bot and the panel filter agree', () => {
+  const only = { models: ['کیا سراتو'], yearMin: 2014, yearMax: 2018, not: ['کوپه'] };
+  const c = cleanCriteria({ query: 'کیا سراتو', yearMin: 2014, yearMax: 2018, only });
+  for (const [year, ok] of [[1392, false], [1393, true], [1397, true], [1398, false], [2013, false], [2016, true]]) {
+    const p = ad('کیا سراتو', year);
+    assert.equal(P.matchesCriteria(p, c), ok, `bot ${year}`);
+    assert.equal(P.offReason(p, null, P.limitsOf(c)) === null, ok, `bot limits ${year}`);
+    assert.equal(P.marketMatch(p, YD()), ok, `panel ${year}`);
+  }
+  // another Western-year search stays Western only
+  assert.equal(P.matchesCriteria(ad('کیا سراتو', 1395), { query: 'کیا سراتو', yearMin: 2014, yearMax: 2018 }), false);
+});

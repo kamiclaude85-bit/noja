@@ -166,7 +166,7 @@ async function main() {
     say('\n(3b) lead transfer: open leads move with a note, closed ones stay');
     const tOpen = await lead(S1.cookie, { name: 'انتقال باز', phone: '09125550001' });
     const tDone = await lead(S1.cookie, { name: 'انتقال بسته', phone: '09125550002' });
-    assert.equal((await call(MG.cookie, 'POST', `/api/leads/${tDone.id}`, { patch: { set: { stage: 'lost' } } })).status, 200);
+    assert.equal((await call(MG.cookie, 'POST', `/api/leads/${tDone.id}`, { patch: { set: { stage: 'lost', lostReason: 'فعلاً نمی‌خرد' } } })).status, 200);
     assert.equal((await call(S1.cookie, 'POST', '/api/leads/transfer', { from: S1.id, to: S2.id, confirm: true })).status, 403, 'needs leads.assign');
     const pre = await call(MG.cookie, 'POST', '/api/leads/transfer', { from: S1.id, to: S2.id });
     assert.equal(pre.status, 200, JSON.stringify(pre.json));
@@ -213,7 +213,7 @@ async function main() {
     assert.equal(c1.json.phone, '09125550001', 'the full phone comes from the stored lead');
     assert.equal((await call(MG.cookie, 'POST', `/api/leads/${tOpen.id}/contract-print`, {})).json.contractNo, c1.json.contractNo, 'a reprint reuses the number');
     assert.equal((await call(S2.cookie, 'POST', `/api/leads/${tOpen.id}/contract-print`, {})).status, 400, 'a lead he cannot see is not printable');
-    assert.equal((await call(O, 'DELETE', `/api/leads/${tOpen.id}`)).status, 200);
+    assert.equal((await call(O, 'DELETE', `/api/leads/${tOpen.id}`)).status, 409, 'a lead with a payment is not deleted');
     assert.equal((await call(O, 'DELETE', `/api/leads/${tDone.id}`)).status, 200);
 
     // phase 3B: «حساب من» is the signed-in user's own statement; an expert cannot read another's by changing an id
@@ -239,7 +239,7 @@ async function main() {
     assert.equal((await call(MG.cookie, 'GET', '/api/dashboard/manager')).status, 200, 'the manager sees the dashboard cards');
     assert.equal((await call(MG.cookie, 'GET', '/api/finance/report')).status, 403, 'but not the money pages (no finance.view)');
     assert.equal((await call(O, 'GET', '/api/dashboard/manager')).status, 200);
-    assert.equal((await call(O, 'DELETE', `/api/leads/${dl.id}`)).status, 200);
+    assert.equal((await call(O, 'DELETE', `/api/leads/${dl.id}`)).status, 409, 'a lead with a deal is not deleted');
 
     say('\n(4) export: the same leads, the same masking; only with its permission');
     assert.equal((await call(S1.cookie, 'GET', '/api/leads/export.csv')).status, 403);

@@ -405,7 +405,7 @@ function renderBudget(view, params) {
         if (t.market) {
           const y = P.marketYears(t.market, L.yMin, L.yMax);
           if (!y) { err.textContent = `سال واردشده با «${P.marketLabel(t.market)}» نمی‌خواند.`; return; }
-          per = { ...base, yearMin: y.min, yearMax: y.max, only: { models: t.market.models, yearMin: y.min, yearMax: y.max, not: t.market.not } };
+          per = { ...base, yearMin: y.min, yearMax: y.max, only: { models: t.market.models, yearMin: y.min, yearMax: y.max, not: t.market.not, never: t.market.never } };
           opts = { ...o, yearMin: y.min, yearMax: y.max };
         }
         if (sites.includes('divar')) list.push({ ...per, query: t.name, searchUrl: divarBudgetUrl(t.path, { ...opts, q: t.q }) });
@@ -455,6 +455,8 @@ function renderBudget(view, params) {
   const picked = pickItems();
   // years outside the name's own range leave nothing
   const yearsOf = (e) => { const y = P.marketYears(e, L.yMin, L.yMax); return y ? { yearMin: y.min, yearMax: y.max } : { yearMin: 9999, yearMax: 9999 }; };
+  // a market name's ad was already held to its years (Persian ones converted), as the bot does
+  const byName = (p) => picked.some((i) => i.market && P.marketMatch(p, { ...i.market, ...yearsOf(i.market) }));
   const wanted = (p) => {
     if (!picked.length) return true;
     const name = P.normalizeText(`${p.brand || ''} ${p.title || ''}`);
@@ -463,7 +465,7 @@ function renderBudget(view, params) {
   const posts = allAds().filter((a) => inCity(a) && inPeriod(a) && stageOf(a) !== 'rejected' && lifeOfAd(a).status === 'active').map((a) => NojaDeals.marketPost(a, App.meta.activeStages))
     .filter(wanted)
     .filter((p) => picked.length || !s.origin || !p.year || (s.origin === 'foreign' ? p.year > 1900 : p.year < 1700))
-    .filter((p) => p.year == null || P.yearInRange(p.year, L.yMin, L.yMax))
+    .filter((p) => p.year == null || byName(p) || P.yearInRange(p.year, L.yMin, L.yMax))
     .filter((p) => !s.gearbox || !p.gearbox || (s.gearbox === 'automatic' ? /اتومات/.test(p.gearbox) : /دنده/.test(p.gearbox)))
     .filter((p) => !s.bodyOk || bodyClean(p))
     .filter((p) => !s.chassisOk || !/ضرب|تصادف|تعویض/.test(p.chassis || ''));

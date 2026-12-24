@@ -452,7 +452,7 @@
   // these built-in rows, plus the rows users saved («یادت بماند», kept on the server).
   const MARKET_SEED = [
     // imported third generation; Saipa's «مونتاژ» is another generation (TD) and is not included
-    { name: 'سراتو YD', also: ['سراتو وای دی'], label: 'کیا سراتو YD', models: ['کیا سراتو'], yearMin: 2014, yearMax: 2018, not: ['کوپه'] },
+    { name: 'سراتو YD', also: ['سراتو وای دی'], label: 'کیا سراتو YD', models: ['کیا سراتو'], yearMin: 2014, yearMax: 2018, not: ['کوپه'], never: ['مونتاژ', 'سایپا'] },
   ];
   let savedNames = [];
   /** The rows saved by users; a row that is not well formed is left out. */
@@ -470,7 +470,7 @@
     const out = { name, models, yearMin, yearMax };
     if (e.id) out.id = text(e.id);
     if (e.label) out.label = text(e.label);
-    if (Array.isArray(e.not) && e.not.length) out.not = e.not.map(text).filter(Boolean).slice(0, 5);
+    for (const k of ['not', 'never']) if (Array.isArray(e[k]) && e[k].length) out[k] = e[k].map(text).filter(Boolean).slice(0, 5);
     return out;
   }
   const marketFold = (t) => normalizeText(String(t || '').replace(/\([^)]*\)/g, ' ')).toLowerCase().replace(/\u200c/g, ' ')
@@ -500,6 +500,12 @@
     const max = Math.min(e.yearMax, own(userMax) || e.yearMax);
     return min > max ? null : { min, max };
   }
+  /** A word of `never` in the ad's title, model or description («مونتاژ», «سایپا»): not this car. */
+  function marketBanned(post, e) {
+    if (!e.never) return false;
+    const all = normalizeText(`${post.brand || ''} ${post.model || ''} ${post.trim || ''} ${post.title || ''} ${post.description || ''}`);
+    return e.never.some((w) => all.includes(normalizeText(w)));
+  }
   /**
    * Is the ad this car? Its model must be one of the row's, without the words the row leaves out,
    * and its year (when the row has years) inside them; an ad with no year passes unless `strict`.
@@ -510,6 +516,7 @@
     if (!e.models.some((m) => modelOf({ brand: m }).key === key)) return false;
     const hay = normalizeText(`${post.brand || ''} ${post.title || ''}`);
     if ((e.not || []).some((w) => hay.includes(normalizeText(w)))) return false;
+    if (marketBanned(post, e)) return false;
     if (!e.yearMin && !e.yearMax) return true;
     if (post.year == null) return !strict;
     const y = westYear(post.year);
@@ -1110,11 +1117,21 @@
     // a market name picked (c.only), or typed as the query of an older saved search: that car only
     const only = c.only ? cleanMarketName({ name: 'only', ...c.only }) : c.query ? marketName(c.query) : null;
     if (only) {
-      out.only = { models: only.models, not: only.not };
+      out.only = { models: only.models, not: only.not, never: only.never };
       out.yearMin = out.yearMin || only.yearMin;
       out.yearMax = out.yearMax || only.yearMax;
     }
     return out;
+  }
+
+  /**
+   * The year rule of a search. A market-name search («سراتو YD») names one model, so a Persian year
+   * is converted and counted too; every other search is read as yearInRange reads it.
+   */
+  function yearOk(year, min, max, market) {
+    if (year == null || !market) return yearInRange(year, min, max);
+    const y = westYear(year);
+    return (min == null || y >= westYear(min)) && (max == null || y <= westYear(max));
   }
 
   /** True when a known price, year or mileage of the ad is outside those limits (unknown values pass). */
@@ -1122,7 +1139,7 @@
     if (!post || !lim) return false;
     const p = post.price;
     if (typeof p === 'number' && p > 0 && ((lim.priceMin && p < lim.priceMin) || (lim.priceMax && p > lim.priceMax))) return true;
-    if (post.year != null && !yearInRange(post.year, lim.yearMin, lim.yearMax)) return true;
+    if (post.year != null && !yearOk(post.year, lim.yearMin, lim.yearMax, !!lim.only)) return true;
     if (lim.mileageMax && post.mileage != null && post.mileage > lim.mileageMax) return true;
     return false;
   }
@@ -1136,7 +1153,7 @@
     if (!post) return null;
     if (fakePrice(post.price)) return 'price';
     if (lim && outOfLimits(post, lim)) return 'range';
-    if (lim && lim.only && post.brand && !marketMatch(post, lim.only)) return 'model';
+    if (lim && lim.only && (marketBanned(post, lim.only) || (post.brand && !marketMatch(post, lim.only)))) return 'model';
     if (!rule) return null;
     if (rule.doors) {
       const d = doorsOf(post.brand) || doorsOf(post.title);
@@ -1156,7 +1173,7 @@
     const yMin = c.yearMin ? normalizeYear(c.yearMin) : null;
     const yMax = c.yearMax ? normalizeYear(c.yearMax) : null;
     if (post.year != null) {
-      if (!yearInRange(post.year, yMin, yMax)) return false;
+      if (!yearOk(post.year, yMin, yMax, !!limitsOf(c).only)) return false;
     } else if (c.strictYear && (yMin != null || yMax != null)) {
       return false;
     }

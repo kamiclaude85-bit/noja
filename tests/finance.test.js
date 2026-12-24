@@ -61,12 +61,12 @@ test('(a) 1.5% of 5,000,000,000 + K1: the prepay is held in Azar; the sale in De
   ]);
   const m9 = r.out['1405/09']; const m10 = r.out['1405/10'];
   // Azar: a held deposit, no income, nothing in the funds
-  assert.deepEqual(m9.summary, { income: 0, directCosts: 0, expertShares: 0, grossProfit: 0, overhead: 0, netProfit: 0 });
+  assert.deepEqual(m9.summary, { income: 0, directCosts: 0, expertShares: 0, sourceShares: 0, grossProfit: 0, overhead: 0, netProfit: 0 });
   assert.deepEqual([m9.held.count, m9.held.total], [1, 10000000]);
   assert.deepEqual(m9.funds.map((f) => f.share), [0, 0, 0, 0, 0]);
   assert.equal(m9.experts.length, 0);
   // Dey: the whole deal
-  assert.deepEqual(m10.summary, { income: 78000000, directCosts: 3000000, expertShares: 22500000, grossProfit: 52500000, overhead: 0, netProfit: 52500000 });
+  assert.deepEqual(m10.summary, { income: 78000000, directCosts: 3000000, expertShares: 22500000, sourceShares: 0, grossProfit: 52500000, overhead: 0, netProfit: 52500000 });
   assert.deepEqual([m10.held.count, m10.held.total], [0, 0]);
   assert.deepEqual(m10.funds.map((f) => f.share), [7875000, 5250000, 7875000, 15750000, 15750000], 'Dey: 15/10/15/30/30 of 52,500,000');
   assert.deepEqual(m10.funds.map((f) => f.opening), [0, 0, 0, 0, 0]);

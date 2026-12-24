@@ -89,7 +89,7 @@
   const wantedCar = (p, w) => {
     const k = P.modelOf(p).key;
     return (w.models || []).some((m) => (m.keys || []).includes(k)
-      && (!m.yearMin || P.marketMatch(p, { models: m.keys, yearMin: m.yearMin, yearMax: m.yearMax, not: m.not }, true)));
+      && (!m.yearMin || P.marketMatch(p, { models: m.keys, yearMin: m.yearMin, yearMax: m.yearMax, not: m.not, never: m.never }, true)));
   };
 
   /** Does an ad meet the lead's conditions (all but model and price)? */
