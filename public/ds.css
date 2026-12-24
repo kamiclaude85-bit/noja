@@ -473,6 +473,7 @@ textarea { font: inherit; color: inherit; }
   .crm-row.price-row { display: flex; flex-wrap: nowrap; align-items: flex-start; gap: var(--sp-2); }
   .price-row .rf { min-width: 0; flex: 1 1 0; }
   .price-row .rf.rf-sm { flex: 0 0 72px; }
+  .price-row .rf.rf-kind { flex: 0 0 210px; }
   .price-row .rf.rf-grow { flex: 2 1 120px; }
   .price-row .rf.rf-money { flex: 1.2 1 120px; }
   .price-row select { min-width: 0; }

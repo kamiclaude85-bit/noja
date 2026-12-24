@@ -94,6 +94,27 @@ function case_ledger_import_confirmed(string $caseId, ?array $lead): int {
     return $n;
 }
 
+/** The owner's «automatic ledger» setting on a new or reopened case. Never for a lead whose money must stay on the lead (at the deal). */
+function case_ledger_auto(array &$case, array $lead, int $now): bool {
+    if (!empty($case['ledgerOn']) || empty(pay_settings()['autoLedger']) || case_handoff_block($lead) !== '') return false;
+    $case['ledgerOn'] = true;
+    $case['ledgerOnAt'] = $now;
+    $case['notes'][] = ['id' => 'n' . $now . rand_id(2), 't' => $now, 'text' => 'دفتر مالی پرونده خودکار روشن شد.', 'by' => ''];
+    return true;
+}
+
+/**
+ * «برگرداندن به لید» of a ledger case: the lead becomes the money source again. The rows that came from the lead are set aside
+ * (rejected, kept as history, free to be imported again); money recorded only in the case blocks the undo. Call inside a transaction.
+ */
+function case_ledger_release(array &$case): void {
+    $rows = case_ledger_rows((string) $case['id']);
+    foreach ($rows as $q) if ($q['status'] !== 'rejected' && strpos($q['source'], 'lead:') !== 0) throw new CrmError('در دفتر این پرونده ردیفی ثبت شده که روی لید نیست؛ برگرداندن به لید ممکن نیست.');
+    $st = db()->prepare("UPDATE radyab_case_ledger SET status = 'rejected', source = NULL, note = ? WHERE id = ? AND case_id = ?");
+    foreach ($rows as $q) if (strpos($q['source'], 'lead:') === 0) $st->execute(['برگشت به لید', $q['id'], $case['id']]);
+    unset($case['ledgerOn'], $case['ledgerOnAt']);
+}
+
 // ---------- storage ----------
 function case_ledger_table(): void {
     static $done = false;

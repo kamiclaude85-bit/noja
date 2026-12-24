@@ -270,6 +270,7 @@ function casework_route(string $path, string $method): bool {
 
 // ---------- automatic handoff: a lead whose prepayment is confirmed becomes a case (the lead stays open: «in a case») ----------
 const CASE_UNDO_MS = 24 * 3600000;
+const CASE_UNDO_REASON = 'برگشت به لید';
 
 /** Tie an open lead to its case: out of the follow-up (lead_is_closed) but still the home of its money. */
 function case_flag_lead(array &$lead, string $caseId, int $now): void {
@@ -299,12 +300,16 @@ function case_auto_handoff(string $leadId): ?array {
         $pdo->beginTransaction();
         try {
             $created = false;
+            $autoLedger = false;
             if ($existing) {
                 $case = $existing;
                 if (!empty($case['deletedAt'])) { // an undo closed it: the same case comes back with everything it had
                     foreach (['deletedAt', 'deletedBy', 'deleteReason', 'deleteNote'] as $k) unset($case[$k]);
                     $case['notes'][] = ['id' => 'n' . $now . rand_id(2), 't' => $now, 'text' => 'پرونده دوباره باز شد.', 'by' => lead_actor_name()];
-                    if (!case_update($case, (int) $case['version'])) { $pdo->rollBack(); continue; }
+                    $autoLedger = case_ledger_auto($case, $lead, $now);
+                    $case = case_update($case, (int) $case['version']);
+                    if (!$case) { $pdo->rollBack(); continue; }
+                    if ($autoLedger) case_ledger_import_confirmed((string) $case['id'], $lead);
                 }
             } else {
                 $u = perm_user();
@@ -314,8 +319,7 @@ function case_auto_handoff(string $leadId): ?array {
                     'phone' => $key !== '' ? $key : (string) ($lead['phone'] ?? ''), 'source' => (string) ($lead['source'] ?? ''),
                     'stage' => isset(CASE_STAGES[$st]) && $st !== 'settled' ? $st : 'active', 'want' => case_want_clean($lead['want'] ?? []), 'auto' => true,
                     'notes' => [], 'createdAt' => $now, 'createdBy' => $u ? (string) $u['name'] : ''];
-                $autoLedger = !empty(pay_settings()['autoLedger']);
-                if ($autoLedger) { $case['ledgerOn'] = true; $case['ledgerOnAt'] = $now; $case['notes'][] = ['id' => 'n' . $now . rand_id(2), 't' => $now, 'text' => 'دفتر مالی پرونده خودکار روشن شد.', 'by' => '']; }
+                $autoLedger = case_ledger_auto($case, $lead, $now);
                 $pdo->prepare('INSERT INTO radyab_cases (id, lead_id, rec, version, created, deleted) VALUES (?, ?, ?, 1, ?, 0)')->execute([$case['id'], $leadId, jenc($case), $now]);
                 $case['version'] = 1;
                 if ($autoLedger) case_ledger_import_confirmed((string) $case['id'], $lead);
@@ -365,6 +369,7 @@ function case_undo(string $caseId): array {
     $case = case_load($caseId);
     if (!$case || !empty($case['deletedAt'])) throw new CrmError('پرونده پیدا نشد.');
     $now = now_ms();
+    case_ledger_table(); // DDL must not run inside the transaction below
     for ($try = 0; $try < 5; $try++) {
         $lead = lead_load((string) $case['leadId']);
         if (!$lead) throw new CrmError('لید این پرونده پیدا نشد.');
@@ -382,7 +387,8 @@ function case_undo(string $caseId): array {
             $case = case_load($caseId) ?: $case;
             $case['deletedAt'] = $now;
             $case['deletedBy'] = lead_actor_name();
-            $case['deleteReason'] = 'برگشت به لید';
+            $case['deleteReason'] = CASE_UNDO_REASON;
+            if (!empty($case['ledgerOn'])) case_ledger_release($case);
             if (!case_update($case, (int) $case['version'])) { $pdo->rollBack(); continue; }
             $pdo->commit();
         } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }

@@ -114,12 +114,15 @@ function case_close_lead(array &$lead, string $caseId, int $now): void {
 function case_handoff(string $leadId): array {
     cases_table();
     leads_table();
+    case_ledger_table(); // DDL must not run inside the transaction below
     $now = now_ms();
     for ($try = 0; $try < 5; $try++) {
         $lead = lead_load($leadId);
         if (!$lead || !lead_can_see($lead)) throw new CrmError('این لید پیدا نشد (شاید حذف شده).');
         $existing = case_by_lead($leadId);
-        if ($existing) {
+        // a case an undo had soft-closed comes back, through the same checks as a new one
+        $reopen = $existing && !empty($existing['deletedAt']) && ($existing['deleteReason'] ?? '') === CASE_UNDO_REASON;
+        if ($existing && !$reopen) {
             // already made: only finish closing the lead, if that is what is left
             if (empty($lead['inCase']) && (($lead['stage'] ?? '') !== 'handed' || ($lead['caseId'] ?? '') !== $existing['id'])) {
                 $v = (int) $lead['version'];
@@ -140,21 +143,32 @@ function case_handoff(string $leadId): array {
             'phone' => $key !== '' ? $key : (string) ($lead['phone'] ?? ''), 'source' => (string) ($lead['source'] ?? ''),
             'stage' => 'active', 'want' => case_want_clean($lead['want'] ?? []), 'notes' => [], 'createdAt' => $now, 'createdBy' => $u ? (string) $u['name'] : '',
         ];
+        if ($reopen) {
+            $case = $existing;
+            foreach (['deletedAt', 'deletedBy', 'deleteReason', 'deleteNote'] as $k) unset($case[$k]);
+            $case['notes'][] = ['id' => 'n' . $now . rand_id(2), 't' => $now, 'text' => 'پرونده دوباره باز شد.', 'by' => lead_actor_name()];
+        }
+        $ledger = case_ledger_auto($case, $lead, $now);
         $pdo = db();
         $pdo->beginTransaction();
         try {
-            $store = $case;
-            $pdo->prepare('INSERT INTO radyab_cases (id, lead_id, rec, version, created, deleted) VALUES (?, ?, ?, 1, ?, 0)')->execute([$case['id'], $leadId, jenc($store), $now]);
+            if ($reopen) {
+                $case = case_update($case, (int) $case['version']);
+                if (!$case) { $pdo->rollBack(); continue; }
+            } else {
+                $pdo->prepare('INSERT INTO radyab_cases (id, lead_id, rec, version, created, deleted) VALUES (?, ?, ?, 1, ?, 0)')->execute([$case['id'], $leadId, jenc($case), $now]);
+                $case['version'] = 1;
+            }
+            if ($ledger) case_ledger_import_confirmed((string) $case['id'], $lead);
             $v = (int) $lead['version'];
             case_close_lead($lead, $case['id'], $now);
             if (!lead_update($lead, $v)) { $pdo->rollBack(); continue; } // somebody changed the lead: read it again
             $pdo->commit();
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) $pdo->rollBack();
-            if (case_by_lead($leadId)) continue; // a second click got there first: the next round returns its case
+            if (!$reopen && case_by_lead($leadId)) continue; // a second click got there first: the next round returns its case
             throw $e;
         }
-        $case['version'] = 1;
         act_log('case_handoff', (string) (($case['name'] ?: 'لید')), 'پرونده ' . $case['id']);
         return ['case' => $case, 'lead' => lead_load($leadId) ?? $lead, 'created' => true];
     }
@@ -246,7 +260,12 @@ function case_held_deposit(array $rec): int {
         $s = case_ledger_summary(case_ledger_rows((string) $rec['id']));
         return max(0, (int) $s['heldService'] + (int) $s['heldPurchase']);
     }
-    return (int) case_money(lead_load((string) ($rec['leadId'] ?? '')))['received'];
+    $held = (int) case_money(lead_load((string) ($rec['leadId'] ?? '')))['received'];
+    if (empty($rec['deletedAt'])) return $held;
+    // an undone case holds nothing (the money is the lead's again); a «kept as income» cancel holds only what arrived after it
+    if (($rec['deleteReason'] ?? '') === CASE_UNDO_REASON) return 0;
+    if (isset($rec['depositKept'])) return max(0, $held - (int) $rec['depositKept']);
+    return mb_strpos((string) ($rec['deleteNote'] ?? ''), 'بازپرداخت نشد و درآمد ثبت شد') !== false ? 0 : $held; // cancelled before depositKept was stored
 }
 
 /** A ledger case with money not settled yet: pending rows, or confirmed lead prepayments never offered to the ledger. '' when clear. */
@@ -267,7 +286,7 @@ function case_unsettled(array $rec): string {
 function case_after_refund(string $leadId): void {
     try {
         $c = case_by_lead($leadId);
-        if (!$c || empty($c['deletedAt'])) return;
+        if (!$c || empty($c['deletedAt']) || ($c['deleteReason'] ?? '') === CASE_UNDO_REASON) return;
         if (case_held_deposit($c) > 0) return;
         case_close_lead_lost($c, (string) ($c['deleteReason'] ?? 'سایر'), (string) ($c['deleteNote'] ?? ''));
     } catch (Throwable $e) { err_record('php', $e->getMessage(), basename($e->getFile()), $e->getLine(), ''); }
@@ -337,6 +356,7 @@ function case_delete(string $id, array $b): array {
             case_service_kept((string) $rec['id'], ['reason' => 'سایر', 'note' => 'لغو پرونده: ' . $reason, 'amount' => (int) $sum['heldService']]);
         }
         $keepIncome = $held;
+        if (empty($rec['ledgerOn'])) $rec['depositKept'] = $held;
         $note = trim($note . ' بیعانهٔ ' . number_format($held) . ' تومان بازپرداخت نشد و درآمد ثبت شد.');
     }
     $rec['deletedAt'] = now_ms();

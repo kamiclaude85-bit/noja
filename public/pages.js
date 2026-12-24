@@ -2040,7 +2040,7 @@ async function drawPricing(box) {
   const drawItems = () => itemsBox.replaceChildren(...items.map((it, i) => h('div', { class: 'crm-row price-row' },
     rowField('کد', h('input', { value: it.code, dir: 'ltr', 'aria-label': 'کد', oninput: (e) => { it.code = e.target.value; } }), 'rf-sm'),
     rowField('عنوان', h('input', { value: it.title, placeholder: 'عنوان', 'aria-label': 'عنوان', oninput: (e) => { it.title = e.target.value; } }), 'rf-grow'),
-    rowField('نوع', h('select', { 'aria-label': 'نوع', onchange: (e) => { it.kind = e.target.value; it.value = ''; drawItems(); } }, KINDS.map(([k, t]) => h('option', { value: k, selected: it.kind === k || null }, t)))),
+    rowField('نوع', h('select', { 'aria-label': 'نوع', onchange: (e) => { it.kind = e.target.value; it.value = ''; drawItems(); } }, KINDS.map(([k, t]) => h('option', { value: k, selected: it.kind === k || null }, t))), 'rf-kind'),
     it.kind === 'fixed' ? rowField('مبلغ', moneyField({ store: 'toman', value: it.value == null ? '' : String(it.value), placeholder: 'مبلغ', 'aria-label': 'مبلغ' }, (d) => { it.value = d; }), 'rf-money')
       : rowField('درصد', h('input', { value: it.value == null ? '' : it.value, dir: 'ltr', inputmode: 'decimal', placeholder: 'درصد', 'aria-label': 'درصد', oninput: (e) => { it.value = e.target.value; } }), 'rf-money'),
     rowField('پیش‌پرداخت', moneyField({ value: it.prepay || '', placeholder: 'پیش‌پرداخت', 'aria-label': 'پیش‌پرداخت' }, (d) => { it.prepay = d; }), 'rf-money'),

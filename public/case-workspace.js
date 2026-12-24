@@ -362,8 +362,14 @@ function cwInfo(c) {
   const save = h('button', { class: 'btn primary sm', type: 'button', disabled: true, onclick: async () => {
     if (!pending) return;
     save.disabled = true;
+    const send = () => api(`/api/cases/${c.id}`, { method: 'POST', body: { version: CW.c.version, set: { want: pending.want } } });
     try {
-      const r = await api(`/api/cases/${c.id}`, { method: 'POST', body: { version: CW.c.version, set: { want: pending.want } } });
+      // an ad step or a ledger row also raises the case version: with the wants untouched by others, take the new version and send again
+      const r = await send().catch((ex) => {
+        const now = ex.status === 409 && ex.body && ex.body.case;
+        if (!now || JSON.stringify(now.want || {}) !== JSON.stringify(CW.c.want || {})) throw ex;
+        CW.c = now; return send();
+      });
       CW.c = r.case; const i = CS.data.cases.findIndex((x) => x.id === c.id); if (i >= 0) CS.data.cases[i] = r.case;
       pending = null; msg.textContent = 'ذخیره شد'; toast('ذخیره شد');
       await cwLoadItems(); cwDraw();
