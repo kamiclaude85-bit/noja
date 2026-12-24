@@ -10,7 +10,7 @@
     panel: 'v2.01',
     bot: 'v1.01',
     panelHash: '17efe21b0ad5acf8',
-    botHash: 'd065dcd224f03d9d',
+    botHash: 'ded16d87e43c18d7',
   };
   if (typeof module !== 'undefined' && module.exports) { module.exports = LABELS; return; }
   root.NojaLabels = LABELS;
