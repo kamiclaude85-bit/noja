@@ -30,10 +30,12 @@ const RADYAB_BOT_KEY = 'rk_test';
   assert.ok(start >= 0, 'no result: ' + raw.slice(0, 800));
   assert.ok(start === 0 || !/(Warning|Notice|Deprecated|Fatal error)/.test(raw.slice(0, start)), 'PHP warning: ' + raw.slice(0, start).slice(0, 500));
   o = JSON.parse(raw.slice(start)); if (process.env.S5DEBUG) console.log(o);
+  o.expert = JSON.parse(execFileSync(php, [path.join(ROOT, 'tests', 'php', 'stage5-expert-check.php'), site, o.mine, o.other], { encoding: 'utf8' }));
 } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 assert.equal(o.manualLedger, true); assert.equal(o.manualRows, 1); assert.equal(o.manualHeld, 10000000);
 assert.equal(o.undoLedger, false); assert.equal(o.undoHeld, 0); assert.equal(o.undoRowsLive, 0); assert.equal(o.undoInReports, false); assert.equal(o.undoLeadNotLost, true);
 assert.equal(o.reopenSame, true); assert.equal(o.reopenHeld, 5000000);
 assert.equal(o.ownRowsBlock, true); assert.equal(o.ownRowsKept, true);
 assert.equal(o.keptHeld, 0); assert.equal(o.keptHeldOld, 0);
+assert.deepEqual(o.expert, { dash: true, list: true, seeMine: true, seeOther: false }, 'an expert gets no other expert data');
 console.log('stage5 test: all checks passed');

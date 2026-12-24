@@ -155,6 +155,7 @@ try {
 
     // ---------- money: trades, funds, ledger, receivables, report (lib/finance.php; finance.* permissions) ----------
     if (preg_match('#^/finance(/|$)#', $path)) finance_route($path, $method);
+    if ($path === '/dashboard' && $method === 'GET') json_out(200, dash_home());
     if ($path === '/dashboard/manager' && $method === 'GET') json_out(200, dash_manager_cached());
 
     // ---------- error log (lib/errors.php) ----------

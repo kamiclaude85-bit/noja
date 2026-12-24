@@ -90,6 +90,7 @@ function route_rules(): array {
         [['POST'], '#^/leads/(L[a-f0-9]{14})/contract-print$#', 'perm', 'leads.edit'],
         [['POST'], '#^/leads/(L[a-f0-9]{14})/contract-data$#', 'perm', 'leads.edit'],
         [['GET'], '#^/leads/contracts$#', 'perm', 'leads.edit'],
+        [['GET'], '#^/dashboard$#', 'perm', 'dash.view'],
         [['GET'], '#^/dashboard/manager$#', 'perm', 'dash.manager'],
         [['GET'], '#^/seller-matches$#', 'perm', 'leads.view'],
         [['GET'], '#^/seller-matches/summary$#', 'perm', 'dash.manager'],

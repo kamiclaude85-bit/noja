@@ -352,43 +352,6 @@ function ldTradeBlock(l) {
   return box;
 }
 
-// ---------- manager dashboard cards (dash.manager; the numbers come from /api/dashboard/manager) ----------
-const FN_DASH = { at: 0, busy: false, data: null };
-async function mountManagerCards(view) {
-  if (!view || !App.host || !App.perms || !can('dash.manager')) return;
-  const page = view.firstElementChild;
-  if (!page) return;
-  let box = page.querySelector('#mgrCards');
-  if (!box) { box = h('div', { id: 'mgrCards', class: 'dash-grid' }); page.insertBefore(box, page.children[1] || null); }
-  const draw = () => {
-    const d = FN_DASH.data;
-    if (!box.isConnected || !d) return;
-    // a card opens the page it summarizes; a page the user may not open is not a link
-    const tile = (label, value, sub, href, perm, cls) => h(href && (!perm || can(perm)) ? 'a' : 'div', { class: `fn-kpi fn-tile${cls ? ` ${cls}` : ''}`, href: href && (!perm || can(perm)) ? href : null },
-      h('span', null, label), h('b', { class: 'num' }, value), sub ? h('small', { class: 'muted' }, sub) : null);
-    const rows = d.experts.slice().sort((a, b) => b.leads - a.leads);
-    box.replaceChildren(h('section', { class: 'card dash-card', 'data-card': 'manager' },
-      h('div', { class: 'card-h' }, h('h2', null, 'مدیریت'), h('small', { class: 'muted' }, fnMonthFa(d.month))),
-      h('div', { class: 'fn-kpis' },
-        tile('درآمد کارمزد این ماه', fnT(d.income), 'پول رسیدهٔ معامله‌ها', '#/finance-report', 'finance.view'),
-        tile('معامله‌های باز', fa(d.openDeals), 'مبایعه‌نامه شده، هنوز تسویه نه', '#/receivables', 'finance.view'),
-        tile('بازدید امروز', fa(d.visitsToday), 'برنامه‌ریزی‌شده', '#/visits', 'leads.view'),
-        tile('طلب عقب‌افتاده', fnT(d.lateReceivables.total), `${fa(d.lateReceivables.count)} مورد`, '#/receivables', 'finance.view', d.lateReceivables.count ? 'bad' : '')),
-      d.sellMatch ? h('div', { class: 'fn-kpis' },
-        tile('پیشنهاد ماشین امروز', fa(d.sellMatch.newToday), 'جور شدن فروشنده با خریدار', '#/leads?tab=inventory', 'leads.view'),
-        tile('پیشنهادشده به خریدار', fa(d.sellMatch.offeredToday), `${fa(d.sellMatch.unseen)} مورد هنوز تازه`, '#/leads?tab=inventory', 'leads.view'),
-        tile('بازدید از روی پیشنهاد', fa(d.sellMatch.visitsToday), 'امروز ثبت شد', '#/visits', 'leads.view')) : null,
-      rows.length ? h('div', { class: 'tablewrap' }, h('table', { class: 'fn-tb' }, h('thead', null, h('tr', null, ['کارشناس', 'لید تازهٔ این ماه', 'به معامله رسید', 'تبدیل', 'تماس امروز'].map((x) => h('th', null, x)))),
-        h('tbody', null, rows.map((x) => h('tr', null, h('td', null, x.name), h('td', { class: 'num' }, fa(x.leads)), h('td', { class: 'num' }, fa(x.deals)), h('td', { class: 'num' }, `${fa(x.percent)}٪`), h('td', { class: 'num' }, fa(x.calls))))))) : null));
-  };
-  draw();
-  if (!FN_DASH.busy && Date.now() - FN_DASH.at > 30000) {
-    FN_DASH.busy = true;
-    try { FN_DASH.data = await api('/api/dashboard/manager'); FN_DASH.at = Date.now(); } catch (_) { /* the other cards stay */ } finally { FN_DASH.busy = false; }
-    draw();
-  }
-}
-
 // ---------- «حساب من»: the signed-in user's own statement (the address has no user id) ----------
 async function renderMyAccount(view, params) {
   if (!view) return;

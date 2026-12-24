@@ -62,4 +62,9 @@ $d = case_delete($c4, ['reason' => CASE_DELETE_REASONS[0], 'deposit' => 'income'
 $out['keptHeld'] = $d['heldDeposit'];
 $old = case_load($c4); unset($old['depositKept']);
 $out['keptHeldOld'] = case_held_deposit($old);
+// two cases of two experts, checked by stage5-expert-check.php (a new process: perm_user is read once per request)
+foreach (['e1', 'e2'] as $e) $pdo->prepare('INSERT INTO radyab_users (id, username, name, phone, hash, role, active, must_change, created) VALUES (?, ?, ?, ?, ?, ?, 1, 0, 1)')->execute([$e, $e, 'کارشناس ' . $e, '', 'x', 'sales']);
+$case = function (string $leadId, string $uid) { $l = lead_load($leadId); $l['assignedTo'] = $uid; lead_update($l, (int) $l['version']); return case_handoff($leadId)['case']['id']; };
+$mk('L8', [$pp('p8', 1000000)]); $out['mine'] = $case('L8', 'e1');
+$mk('L9', [$pp('p9', 1000000)]); $out['other'] = $case('L9', 'e2');
 echo json_encode($out);

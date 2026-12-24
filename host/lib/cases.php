@@ -224,7 +224,7 @@ function cases_list(bool $deleted): array {
     cases_table();
     $rows = db()->query('SELECT rec, version, deleted FROM radyab_cases WHERE deleted ' . ($deleted ? '> 0' : '= 0') . ' ORDER BY created DESC, id DESC')->fetchAll();
     $out = [];
-    foreach ($rows as $r) { $rec = case_row($r); if ($rec) $out[] = case_for_api($rec); }
+    foreach ($rows as $r) { $rec = case_row($r); if ($rec && case_visible($rec)) $out[] = case_for_api($rec); }
     return $out;
 }
 
@@ -370,7 +370,40 @@ function case_delete(string $id, array $b): array {
     return case_for_api($saved);
 }
 
+/** «only his own leads»: a case belongs to whoever its lead belongs to. Every case read and write goes through this for such a user. */
+function case_visible(array $rec): bool {
+    $sc = lead_scope();
+    if (!$sc || !$sc['own']) return true;
+    $lead = lead_load((string) ($rec['leadId'] ?? ''));
+    return $lead !== null && lead_can_see($lead);
+}
+
+/** GET /dashboard: the open cases this user may see, with what the «next step» line needs. Nothing of another expert's cases. */
+function dash_home(): array {
+    cases_table();
+    case_ledger_table();
+    case_ads_table();
+    $out = [];
+    foreach (db()->query('SELECT rec, version, deleted FROM radyab_cases WHERE deleted = 0 ORDER BY created DESC')->fetchAll() as $r) {
+        $c = case_row($r);
+        if (!$c || !empty($c['isTest']) || ($c['stage'] ?? '') === 'settled' || !case_visible($c)) continue;
+        $pending = 0;
+        if (!empty($c['ledgerOn'])) foreach (case_ledger_rows((string) $c['id']) as $q) if ($q['status'] === 'pending') $pending++;
+        $ads = [];
+        foreach (case_ads_of((string) $c['id']) as $t => $a) $ads[$t] = ['state' => $a['state'] ?? 'new', 'stageIdx' => (int) ($a['stageIdx'] ?? 0)];
+        $out[] = ['id' => $c['id'], 'leadId' => (string) ($c['leadId'] ?? ''), 'name' => (string) ($c['name'] ?? ''), 'stage' => (string) ($c['stage'] ?? 'active'),
+            'want' => $c['want'] ?? new stdClass(), 'ads' => (object) $ads, 'pending' => $pending];
+    }
+    return ['cases' => $out, 'stages' => CASE_STAGES, 'now' => now_ms()];
+}
+
 function cases_route(string $path, string $method): void {
+    if (preg_match('#^/cases/(C[a-f0-9]{14})(/|$)#', $path, $own)) {
+        require_user();
+        cases_table();
+        $rec = case_load($own[1]);
+        if ($rec && !case_visible($rec)) json_out(404, ['error' => 'پرونده پیدا نشد.']);
+    }
     if (strpos($path, '/cases/match') === 0 || preg_match('#^/cases/C[a-f0-9]{14}/(ads|ad|run-now|undo|money|ledger|ledger-start|service-kept|refund)(/[a-f0-9]{12})?$#', $path) || $path === '/cases/pending-leads' || $path === '/cases/handoff-bulk') { if (strpos($path, '/cases/match') !== 0) require_user(); cases_table(); if (!casework_route($path, $method)) casemoney_route($path, $method); }
     require_user();
     cases_table();

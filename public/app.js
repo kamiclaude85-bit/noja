@@ -492,8 +492,8 @@ function render() {
     default:
       setTitle('پیشخوان');
       {
-        // a user who may not read the ads (a sales person) gets the cards only; the others the cards and the ad follow-up
-        const draw = () => { if (App.perms && !canAds()) view.replaceChildren(h('div', { class: 'page' }, pageHead('پیشخوان', App.me ? `سلام ${App.me.name}` : ''))); else renderDashboard(view); mountDashCards(view); mountManagerCards(view); if (typeof mountSmsBanner === 'function') mountSmsBanner(view); };
+        // the online panel: the work of the day (dash-cards.js); the PC panel has no leads, so it keeps the ad follow-up
+        const draw = () => { if (App.host && App.perms) mountDashboard(view); else renderDashboard(view); };
         draw();
         PAGE.update = draw;
       }

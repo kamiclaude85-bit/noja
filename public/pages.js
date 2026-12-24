@@ -1109,6 +1109,20 @@ function priceShort(v) {
 }
 function toFaYearShort(y) { return fa(y).replace(/٬/g, ''); }
 
+/** The ad numbers that used to be the dashboard (online panel): the same cards, folded away on the «آگهی‌ها» page. */
+let adStatsOpen = false;
+function adStats() {
+  if (!allAds().length) return null;
+  const inner = h('div');
+  const fill = () => {
+    renderDashboard(inner);
+    inner.querySelector('.page-head')?.remove();
+  };
+  const box = h('details', { class: 'ad-stats', open: adStatsOpen || null, ontoggle: () => { adStatsOpen = box.open; if (box.open && !inner.firstChild) fill(); } }, h('summary', { class: 'btn sm' }, 'آمار آگهی‌ها'), inner);
+  if (adStatsOpen) fill();
+  return box;
+}
+
 function renderAds(view, params) {
   const rawView = params.get('view') === 'sold' ? 'archive' : params.get('view'); // «حذف‌شده از سایت» is now inside the archive
   const viewName = AD_VIEWS[rawView] ? rawView : null;
@@ -1156,7 +1170,7 @@ function renderAds(view, params) {
   view.replaceChildren(h('div', { class: 'page wide' },
     pageHead('پیگیری آگهی‌ها', 'هر آگهی را مثل یک لید پیگیری کنید: تماس، قرار بازدید، یادداشت.', [citySelect(() => render()), periodSelect(() => render()), searchSel,
       h('a', { class: 'btn', href: '#/search' }, icon('plus', 'sm'), 'جستجوی جدید')]),
-    tabs, quick, strip, box));
+    App.host ? adStats() : null, tabs, quick, strip, box));
   drawStrip();
 
   const title = viewName ? AD_VIEWS[viewName] : (AD_TABS.find((t) => t[0] === tab) || [null, ''])[1];
