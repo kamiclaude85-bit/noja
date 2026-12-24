@@ -465,7 +465,7 @@ function ldEditForm(l) {
     h('h3', { class: 'd-h' }, 'ماشینی که می‌خواهد'),
     h('div', { class: 'ld-eg' },
       f('مدل‌ها (با ویرگول)', inp('w.models', (w.models || []).map((m) => m.label).join('، ')), 'wide'),
-      f('بودجه از', moneyField({ 'data-k': 'w.priceMin', value: w.priceMin || '' })), f('بودجه تا', moneyField({ 'data-k': 'w.priceMax', value: w.priceMax || '' })),
+      f('بودجه از', moneyField({ car: true, 'data-k': 'w.priceMin', value: w.priceMin || '' })), f('بودجه تا', moneyField({ car: true, 'data-k': 'w.priceMax', value: w.priceMax || '' })),
       f('سال از', inp('w.yearMin', w.yearMin, { inputmode: 'numeric' })), f('سال تا', inp('w.yearMax', w.yearMax, { inputmode: 'numeric' })),
       f('کارکرد تا', unitField({ 'data-k': 'w.kmMax', suffix: 'هزار کیلومتر', value: w.kmMax ? Math.round(w.kmMax / 1000) : '' })),
       f('گیربکس', sel('w.gearbox', w.gearbox, [['', 'فرقی ندارد'], ['دنده‌ای', 'دنده‌ای'], ['اتوماتیک', 'اتوماتیک']])),
@@ -478,7 +478,7 @@ function ldEditForm(l) {
     l.type === 'seller' || l.type === 'trade' ? [h('h3', { class: 'd-h' }, 'ماشین خودش'),
       h('div', { class: 'ld-eg' }, f('مدل', inp('o.model', o.model)), f('سال', inp('o.year', o.year, { inputmode: 'numeric' })),
         f('کارکرد', unitField({ 'data-k': 'o.km', suffix: 'هزار کیلومتر', value: o.km ? Math.round(o.km / 1000) : '' })), f('وضعیت بدنه', inp('o.body', o.body)),
-        l.type === 'seller' ? f('قیمت درخواستی', moneyField({ 'data-k': 'o.price', value: o.price || '' })) : null,
+        l.type === 'seller' ? f('قیمت درخواستی', moneyField({ car: true, 'data-k': 'o.price', value: o.price || '' })) : null,
         l.type === 'seller' ? f('وضعیت ماشین', sel('o.status', o.status || 'available', [['available', 'آمادهٔ فروش'], ['reserved', 'رزرو'], ['sold', 'فروخته شد'], ['withdrawn', 'پس گرفته شد']])) : null)] : null,
     f('متن درخواست اصلی', h('textarea', { 'data-k': 'request', rows: 3, value: l.request || '' }), 'wide'),
     h('div', { class: 'ld-edit-a' },
@@ -652,7 +652,9 @@ async function ldMakeSearch(l, model) {
   const label = model ? model.label : `بودجهٔ ${formatPrice(w.priceMin || 0)} تا ${formatPrice(w.priceMax || 0)}`;
   const cityName = (w.visitCity || l.city || '').split('،')[0].trim();
   const city = (CITIES.find(([, n]) => n === cityName) || ['tehran'])[0];
-  if (!confirm(`جستجوی «${label}» در ${CITY_NAME[city] || city} ساخته و ربات برایش فرستاده شود؟`)) return;
+  const known = !model || P.marketAlias(model.label) || catalogItems().some((x) => P.normalizeText(x.fa).includes(P.normalizeText(model.label.replace(/\s*\(.*\)$/, ''))));
+  const warn = known ? '' : `\n\nهشدار: «${model.label}» در فهرست خودروها نیست؛ دیوار فقط جستجوی متنی می‌کند و باما، همراه مکانیک و خودرو۴۵ آن را پیدا نمی‌کنند.`;
+  if (!confirm(`جستجوی «${label}» در ${CITY_NAME[city] || city} ساخته و ربات برایش فرستاده شود؟${warn}`)) return;
   try {
     // the exact address Divar takes for the model (its catalog), when the catalog has it; else the name as text
     const item = model ? catalogItems().find((x) => !x.brand && P.normalizeText(x.fa) === P.normalizeText(model.label)) : null;

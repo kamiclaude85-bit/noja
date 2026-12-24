@@ -165,12 +165,18 @@ function createServer({ scanner, store, context, notifier, cloud, story = null, 
       if (p === '/api/scan-batch' && req.method === 'POST' && cloud) {
         const items = (await readBody(req)).items;
         if (!Array.isArray(items) || !items.length || items.length > 20) return send(res, 400, { error: 'فهرست جستجو نامعتبر است.' });
-        const n = cloud.enqueue(items.map(cleanCriteria));
+        const list = items.map(cleanCriteria);
+        const bad = list.map(P.priceError).find(Boolean);
+        if (bad) return send(res, 400, { error: bad });
+        const n = cloud.enqueue(list);
         return send(res, 200, { queued: true, count: n });
       }
       // Daily automatic check of a saved search: { key, on, hour, full }.
       if (p === '/api/search-auto' && req.method === 'POST') {
         const b = await readBody(req);
+        const saved = store.db.searches[String(b.key || '')];
+        const bad = b.on && saved && P.priceError(saved.criteria);
+        if (bad) return send(res, 400, { error: bad });
         try {
           const s = store.setAuto(String(b.key || ''), cleanAuto(b));
           return send(res, 200, { ok: true, auto: s.auto });
@@ -223,6 +229,8 @@ function createServer({ scanner, store, context, notifier, cloud, story = null, 
       if (p === '/api/queue' && req.method === 'DELETE' && cloud) { cloud.clearQueue(); return send(res, 200, { ok: true }); }
       if (p === '/api/scan' && req.method === 'POST') {
         const criteria = cleanCriteria(await readBody(req));
+        const bad = P.priceError(criteria);
+        if (bad) return send(res, 400, { error: bad });
         if (!criteria.query && !criteria.searchUrl && !criteria.priceMin && !criteria.priceMax) {
           return send(res, 400, { error: 'نام خودرو یا محدودهٔ قیمت (یا لینک جستجوی آگهی‌ها) را وارد کنید.' });
         }

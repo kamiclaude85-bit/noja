@@ -243,7 +243,7 @@ function cpEditor(view) {
   const name = inp(fill.name); const nid = inp(fill.nationalId, { dir: 'ltr', inputmode: 'numeric' }); const addr = inp(fill.address);
   const models = inp(fill.car, { placeholder: 'پژو ۲۰۶، دنا' });
   const mil = (v) => (v ? Math.round(v / 1e6) : '');
-  const pMin = moneyField({ value: (l.want || {}).priceMin || '' }); const pMax = moneyField({ value: (l.want || {}).priceMax || '' });
+  const pMin = moneyField({ car: true, value: (l.want || {}).priceMin || '' }); const pMax = moneyField({ car: true, value: (l.want || {}).priceMax || '' });
   const svc = fill.services.map((x) => ({ ...x }));
   const svcBox = h('div', { class: 'ld-svc' });
   const preview = h('div', { class: 'cp-prev' });

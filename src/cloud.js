@@ -13,6 +13,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { cleanCriteria } = require('./server');
+const P = require('./parser');
 
 const SYNC_EVERY = 20000;
 const BATCH = 150; // ads per request, so the first full upload is sent in parts
@@ -483,6 +484,8 @@ class Cloud {
   enqueue(list) {
     for (const c of list) {
       if (c.fill) { this.enqueueFill(c); continue; }
+      const bad = P.priceError(c); // old saved, daily and lead searches too
+      if (bad) { this.log(`search not queued «${c.query || ''}»: ${bad}`); continue; }
       if (c.lead) {
         // a lead's search goes ahead of the daily automatic price-check items
         const i = this.pending.findIndex((x) => x.auto);

@@ -393,6 +393,16 @@ function queue_order(array $rows): array {
     return $rows;
 }
 
+/** A price floor or ceiling no car has (under 50 million toman): the message, else null. Same rule as priceError (parser.js). */
+function car_price_error(array $c): ?string {
+    parse_str((string) parse_url((string) ($c['searchUrl'] ?? ''), PHP_URL_QUERY), $q);
+    $vals = array_merge([$c['priceMin'] ?? null, $c['priceMax'] ?? null, $c['budget']['min'] ?? null, $c['budget']['max'] ?? null], explode('-', (string) ($q['price'] ?? '')));
+    foreach ($vals as $v) {
+        if (is_numeric($v) && $v > 0 && $v < 50000000) return 'قیمت ' . number_format((float) $v) . ' تومان برای خودرو خیلی کم است (کمتر از ۵۰ میلیون). مبلغ را دوباره وارد کنید؛ مثلاً برای ۶ میلیارد بنویسید ۶.';
+    }
+    return null;
+}
+
 function queue_add(string $kind, array $body): string {
     $id = rand_id(4);
     db()->prepare('INSERT INTO radyab_queue (id, kind, body, created, taken) VALUES (?, ?, ?, ?, 0)')->execute([$id, $kind, jenc($body), now_ms()]);

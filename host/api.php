@@ -223,6 +223,7 @@ try {
         if (trim((string) ($c['query'] ?? '')) === '' && trim((string) ($c['searchUrl'] ?? '')) === '' && empty($c['priceMin']) && empty($c['priceMax'])) {
             json_out(400, ['error' => 'نام خودرو یا محدودهٔ قیمت (یا لینک جستجوی آگهی‌ها) را وارد کنید.']);
         }
+        if ($bad = car_price_error($c)) json_out(400, ['error' => $bad]);
         $id = queue_add('scan', $c);
         act_log('search_add', (string) ($c['query'] ?? ''), '');
         json_out(200, ['queued' => true, 'id' => $id]);
@@ -230,6 +231,7 @@ try {
     if ($path === '/scan-batch' && $method === 'POST') {
         $items = body_json(200000)['items'] ?? null;
         if (!is_array($items) || !$items || count($items) > 20) json_out(400, ['error' => 'فهرست جستجو نامعتبر است.']);
+        foreach ($items as $c) if (is_array($c) && ($bad = car_price_error($c))) json_out(400, ['error' => $bad]);
         foreach ($items as $c) if (is_array($c)) queue_add('scan', $c);
         act_log('search_add', count($items) . ' جستجو', '');
         json_out(200, ['queued' => true, 'count' => count($items)]);
@@ -280,6 +282,7 @@ try {
         if ($key === '' || !isset($searches[$key])) json_out(404, ['error' => 'این جستجو پیدا نشد']);
         $hour = (int) ($b['hour'] ?? 9);
         $auto = ['on' => !empty($b['on']), 'hour' => ($hour >= 0 && $hour <= 23) ? $hour : 9, 'full' => !empty($b['full'])];
+        if ($auto['on'] && ($bad = car_price_error((array) ($searches[$key]['criteria'] ?? [])))) json_out(400, ['error' => $bad]);
         $searches[$key]['auto'] = $auto;
         searches_put($searches);
         next_seq();

@@ -214,6 +214,7 @@ async function main() {
     await cloud.sync();
     assert.equal(started.length, 1, 'cancelled search never reached the bot');
     await assert.rejects(api('/api/scan', { method: 'POST', body: {} }), /400/);
+    await assert.rejects(api('/api/scan', { method: 'POST', body: { query: 'دنا', priceMax: 6e6 } }), /400/); // the price guard of the server
 
     // ---- «تکمیل آمار این مدل» from the online panel: one slow, marked search; the equal one is not made twice ----
     {

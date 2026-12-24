@@ -144,6 +144,8 @@ function renderBudget(view, params) {
   const pickOf = (k) => byKey.get(k) || (/^t:./.test(k) ? { key: k, fa: k.slice(2), text: true } : null);
   // A typed text (any case, spacing, Persian or Latin letters) → every make, model and trim of Divar's list whose name has it.
   const matching = (text) => {
+    const alias = P.marketAlias(text); // a market name («سراتو YD») → its catalog models
+    if (alias) return items.filter((i) => i.kind === 'model' && alias.some((a) => P.normalizeText(i.fa) === P.normalizeText(a)));
     const qs = foldQueries(text);
     if (!qs.length) return [];
     const rank = { brand: 0, model: 1, trim: 2 };
@@ -191,8 +193,8 @@ function renderBudget(view, params) {
   search.addEventListener('keydown', (e) => { if (e.key === 'Enter' && search.value.trim()) { e.preventDefault(); takeTyped(); } });
 
   // ---- 2. budget, model year, mileage ----
-  const fromIn = moneyField({ store: 'million', placeholder: 'مثلاً ۱۰۰۰', value: s.from });
-  const toIn = moneyField({ store: 'million', placeholder: 'مثلاً ۲۰۰۰', value: s.to });
+  const fromIn = moneyField({ car: true, store: 'million', placeholder: 'مثلاً ۱۰۰۰', value: s.from });
+  const toIn = moneyField({ car: true, store: 'million', placeholder: 'مثلاً ۲۰۰۰', value: s.to });
   const yMinIn = h('input', { inputmode: 'numeric', placeholder: 'مثلاً ۹۵', value: s.yearMin });
   const yMaxIn = h('input', { inputmode: 'numeric', placeholder: 'مثلاً ۱۴۰۲', value: s.yearMax });
   const km = unitField({ suffix: 'کیلومتر', placeholder: 'مثلاً ۱۵۰٬۰۰۰', value: s.kmMax });
@@ -254,7 +256,7 @@ function renderBudget(view, params) {
   const form = h('form', { class: 'search-card budget-form', autocomplete: 'off', novalidate: true },
     h('div', { class: 'field-label' }, 'چه ماشینی؟', h('small', null, ' (خالی بگذارید یعنی همه)')),
     chips, h('label', { class: 'pick-search' }, icon('search'), search), sugg, originSeg,
-    h('div', { class: 'field-label' }, 'بودجه (میلیون تومان)'),
+    h('div', { class: 'field-label' }, 'بودجه (میلیون تومان؛ عدد زیر ۱۰۰ یعنی میلیارد)'),
     h('div', { class: 'search-row two' },
       h('label', { class: 'field' }, h('span', null, 'از'), fromIn),
       h('label', { class: 'field' }, h('span', null, 'تا'), toIn)),
@@ -304,7 +306,39 @@ function renderBudget(view, params) {
     const found = (models.length ? models : list).slice(0, 12).map((x) => ({ path: x.path, name: x.fa }));
     return found.length ? found : [{ path: '', q: i.fa, name: i.fa }];
   };
+  // A typed name no catalog model or alias has: say which sources will miss it, offer the closest models.
+  const nameWarn = h('div', { class: 'notice', role: 'alert', hidden: true });
+  let acceptedNames = '';
+  const bigrams = (t) => { const x = P.normalizeText(t).replace(/\s+/g, ''); return new Set(Array.from({ length: Math.max(x.length - 1, 0) }, (_, i) => x.slice(i, i + 2))); };
+  const closest = (text) => {
+    const a = bigrams(text);
+    const score = (name) => { const b = bigrams(name); let n = 0; for (const g of a) if (b.has(g)) n++; return a.size && b.size ? (2 * n) / (a.size + b.size) : 0; };
+    return items.filter((i) => i.kind === 'model').map((i) => ({ i, s: Math.max(score(i.fa), score(i.fa.split(' ').slice(1).join(' '))) }))
+      .filter((x) => x.s > 0.2).sort((x, y) => y.s - x.s).slice(0, 4).map((x) => x.i);
+  };
+  const namesKnown = (L, btn) => {
+    const unknown = pickItems().filter((i) => i.text && !matching(i.fa).length);
+    const key = unknown.map((i) => i.key).join('|');
+    nameWarn.hidden = true;
+    if (!unknown.length || key === acceptedNames) return true;
+    const sites = siteList();
+    const fail = sites.filter((x) => x !== 'divar' && !(s.personal && (x === 'hamrah' || x === 'k45'))).map((x) => SITE_FA[x]);
+    nameWarn.replaceChildren(icon('alert'), h('div', { class: 'grow' },
+      h('b', null, `«${unknown.map((i) => i.fa).join('»، «')}» در فهرست خودروها نیست.`),
+      h('div', null, [fail.length ? `${fail.join('، ')} آن را پیدا نمی‌کنند.` : '', sites.includes('divar') ? 'دیوار فقط با همین نوشته جستجوی متنی می‌کند.' : ''].filter(Boolean).join(' ')),
+      h('div', { class: 'quick' },
+        unknown.flatMap((u) => closest(u.fa).map((c) => h('button', { class: 'chip-btn', type: 'button', onclick: () => {
+          picks = picks.map((k) => (k === u.key ? c.key : k)).filter((k, n, all) => all.indexOf(k) === n);
+          save({ picks }); drawPicks(); drawSugg(); nameWarn.hidden = true;
+        } }, c.fa))),
+        h('button', { class: 'btn sm', type: 'button', onclick: () => { acceptedNames = key; nameWarn.hidden = true; searchDivar(L, btn); } }, 'با همین نوشته ادامه بده'))));
+    err.after(nameWarn);
+    nameWarn.hidden = false;
+    nameWarn.scrollIntoView({ block: 'nearest' });
+    return false;
+  };
   const searchDivar = async (L, btn) => {
+    if (!s.link && !namesKnown(L, btn)) return;
     const o = { city: s.city || 'tehran', min: L.min, max: L.max, yearMin: L.yMin, yearMax: L.yMax, kmMax: L.kmMax, origin: s.origin, gearbox: s.gearbox, personal: s.personal, bodyOk: s.bodyOk, chassisOk: s.chassisOk };
     const base = { city: s.city || 'tehran', maxAgeDays: reviewPeriod(), maxAds: P.parseNumber(s.maxAds) || 100, speed: s.speed || 'slow', recheckAll: recheck.checked,
       priceMin: L.min || null, priceMax: L.max || null, yearMin: L.yMin, yearMax: L.yMax, mileageMax: L.kmMax };
@@ -370,7 +404,8 @@ function renderBudget(view, params) {
   const wanted = (p) => {
     if (!picked.length) return true;
     const name = P.normalizeText(`${p.brand || ''} ${p.title || ''}`);
-    return picked.some((i) => (i.text ? P.normalizeText(i.fa).split(' ').every((w) => name.includes(w)) : false) || name.includes(P.normalizeText(i.fa.replace(/^(?:خودرو\s*)/, ''))));
+    return picked.some((i) => (i.text ? P.normalizeText(i.fa).split(' ').every((w) => name.includes(w)) : false) || name.includes(P.normalizeText(i.fa.replace(/^(?:خودرو\s*)/, '')))
+      || (P.marketAlias(i.fa) || []).some((a) => name.includes(P.normalizeText(a))));
   };
   const posts = allAds().filter((a) => inCity(a) && inPeriod(a) && stageOf(a) !== 'rejected' && lifeOfAd(a).status === 'active').map((a) => NojaDeals.marketPost(a, App.meta.activeStages))
     .filter(wanted)

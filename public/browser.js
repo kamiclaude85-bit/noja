@@ -154,7 +154,7 @@ function renderFilters(force) {
     const money = key === 'priceMin' || key === 'priceMax' || key === 'kmMax';
     let t = null;
     const set = (v) => { clearTimeout(t); t = setTimeout(() => { B.filters[key] = v; saveFilters(); renderResults(); }, 300); };
-    if (money) return key === 'kmMax' ? unitField({ placeholder: ph, value: f[key], 'aria-label': ph, suffix: 'کیلومتر' }, set) : moneyField({ placeholder: ph, value: f[key], 'aria-label': ph, store: 'million' }, set);
+    if (money) return key === 'kmMax' ? unitField({ placeholder: ph, value: f[key], 'aria-label': ph, suffix: 'کیلومتر' }, set) : moneyField({ placeholder: ph, value: f[key], 'aria-label': ph, store: 'million', car: true }, set);
     const input = h('input', { inputmode: 'numeric', placeholder: ph, value: f[key], 'aria-label': ph });
     input.addEventListener('input', () => set(input.value));
     return input;

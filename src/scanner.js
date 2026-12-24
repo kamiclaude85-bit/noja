@@ -735,13 +735,14 @@ class Scanner {
     await this.gotoChecked(run, page, B.HOST + '/car');
     await this.idle(H.natural(1200, 2600));
     let target = B.HOST + '/car';
-    if (c.query) {
-      const make = B.pickLink(await page.evaluate(S.collectBamaLinks).catch(() => []), c.query);
+    const query = c.query && (P.marketAlias(c.query) || [c.query])[0];
+    if (query) {
+      const make = B.pickLink(await page.evaluate(S.collectBamaLinks).catch(() => []), query);
       if (!make) throw new Error('«' + c.query + '» در فهرست برندهای باما پیدا نشد.');
       await this.clickTo(run, page, make.href);
       target = make.href;
       const models = (await page.evaluate(S.collectBamaLinks).catch(() => [])).filter((l) => l.href.startsWith(make.href + '-'));
-      const model = B.pickLink(models, c.query);
+      const model = B.pickLink(models, query);
       if (model) { await this.clickTo(run, page, model.href); target = model.href; }
     }
     // Bama has no price filter in its address: with a budget ceiling, cheapest first, so the ads
@@ -772,19 +773,20 @@ class Scanner {
     await this.gotoChecked(run, page, s.host + s.start);
     await this.idle(H.natural(1500, 3200));
     let path = s.start;
-    if (c.query) {
+    const query = c.query && (P.marketAlias(c.query) || [c.query])[0];
+    if (query) {
       let pick = null;
       if (site === 'k45') {
-        pick = CO.pickModel(await page.evaluate(S.k45Catalog).catch(() => []), c.query);
+        pick = CO.pickModel(await page.evaluate(S.k45Catalog).catch(() => []), query);
       } else {
         const { brands } = await page.evaluate(S.hamrahCatalog).catch(() => ({ brands: [] }));
-        for (const [slug, name] of CO.hamrahMakes(brands, c.query)) {
+        for (const [slug, name] of CO.hamrahMakes(brands, query)) {
           await this.clickTo(run, page, `${s.host}/cars-for-sale/${slug}/`);
           await this.idle(H.natural(1200, 2600));
           const { models } = await page.evaluate(S.hamrahCatalog).catch(() => ({ models: [] }));
           const cat = [{ brand: name, model: '', path: `/cars-for-sale/${slug}/` },
             ...models.map(([m, mName]) => ({ brand: name, model: mName, path: `/cars-for-sale/${slug}/${encodeURIComponent(m)}/` }))];
-          pick = CO.pickModel(cat, c.query);
+          pick = CO.pickModel(cat, query);
           if (pick) break;
         }
       }

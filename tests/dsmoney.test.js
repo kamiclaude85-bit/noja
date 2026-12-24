@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { tomanToMillion, millionToToman, moneyWords } = require('../public/ds-money.js');
+const { tomanToMillion, millionToToman, moneyWords, carToman } = require('../public/ds-money.js');
 
 test('money field conversions: full toman <-> million text, exact, and words', () => {
   // store = toman: typed million (decimals up to 6) -> exact toman, and back
@@ -19,4 +19,10 @@ test('money field conversions: full toman <-> million text, exact, and words', (
   assert.strictEqual(moneyWords('1500000000'), 'یک میلیارد و پانصد میلیون تومان');
   assert.strictEqual(moneyWords('0'), 'صفر تومان');
   assert.strictEqual(moneyWords(''), '');
+});
+
+test('car price: a typed number under 100 is billion toman, from 100 on million', () => {
+  for (const [typed, toman] of [['6', '6000000000'], ['1.5', '1500000000'], ['۱٫۵', '1500000000'], ['99', '99000000000'], ['100', '100000000'], ['800', '800000000'], ['4,000', '4000000000'], ['', '']]) {
+    assert.strictEqual(carToman(typed), toman, typed);
+  }
 });

@@ -31,6 +31,13 @@
     return stripZeros(`${int}${frac.padEnd(6, '0')}`) || '0';
   }
 
+  /** Car prices only: a TYPED number under 100 means billion toman (6 → 6,000,000,000), else million. */
+  const isBillion = (s) => { const n = Number(EN(s).replace(/[^0-9.]/g, '')); return n > 0 && n < 100; };
+  function carToman(s) {
+    const t = millionToToman(s);
+    return t && isBillion(s) ? String(Number(t) * 1000) : t;
+  }
+
   const ONES = ['', 'یک', 'دو', 'سه', 'چهار', 'پنج', 'شش', 'هفت', 'هشت', 'نه', 'ده', 'یازده', 'دوازده', 'سیزده', 'چهارده', 'پانزده', 'شانزده', 'هفده', 'هجده', 'نوزده'];
   const TENS = ['', '', 'بیست', 'سی', 'چهل', 'پنجاه', 'شصت', 'هفتاد', 'هشتاد', 'نود'];
   const HUND = ['', 'صد', 'دویست', 'سیصد', 'چهارصد', 'پانصد', 'ششصد', 'هفتصد', 'هشتصد', 'نهصد'];
@@ -68,23 +75,27 @@
     attrs = { ...(attrs || {}) };
     const store = kind === 'money' ? (attrs.store === 'million' ? 'million' : 'toman') : 'plain';
     const suffix = attrs.suffix || (kind === 'money' ? 'میلیون تومان' : '');
-    const decimals = kind === 'money' && store === 'toman';
+    // `car: true` = a car price (carToman). It applies to what is typed, never to a value the code put there.
+    const car = kind === 'money' && !!attrs.car;
+    const decimals = car || (kind === 'money' && store === 'toman');
+    let typed = false;
     const initial = attrs.value;
     const wrapAttrs = {};
     for (const k of ['style', 'class', 'hidden', 'id']) if (k in attrs) { wrapAttrs[k] = attrs[k]; }
     for (const k of Object.keys(attrs)) if (k.startsWith('data-')) wrapAttrs[k] = attrs[k];
-    for (const k of ['store', 'suffix', 'value', 'style', 'class', 'hidden', 'id']) delete attrs[k];
+    for (const k of ['car', 'store', 'suffix', 'value', 'style', 'class', 'hidden', 'id']) delete attrs[k];
     for (const k of Object.keys(attrs)) if (k.startsWith('data-')) delete attrs[k];
 
     const input = h('input', { dir: 'ltr', inputmode: decimals ? 'decimal' : 'numeric', autocomplete: 'off', ...attrs });
     const words = kind === 'money' ? h('div', { class: 'words', 'aria-live': 'polite' }) : null;
     // a whole-number field never takes a decimal point silently: the key is refused and this line says why
     const hint = decimals ? null : h('div', { class: 'mf-hint', role: 'status', hidden: true }, kind === 'money' ? 'فقط میلیون کامل' : 'فقط عدد صحیح');
+    const unit = suffix ? h('em', null, suffix) : null;
     const wrap = h('div', { ...wrapAttrs, class: `money-field${wrapAttrs.class ? ` ${wrapAttrs.class}` : ''}` },
-      h('div', { class: 'money' }, input, suffix ? h('em', null, suffix) : null), words, hint);
+      h('div', { class: 'money' }, input, unit), words, hint);
     let hintT = null; let fracRefused = false;
     const flashHint = () => { if (!hint) return; hint.hidden = false; clearTimeout(hintT); hintT = setTimeout(() => { hint.hidden = true; }, 3000); };
-    if (suffix) input.style.setProperty('--sfx', String(Array.from(suffix).length));
+    if (suffix) input.style.setProperty('--sfx', String(Array.from(car ? 'میلیارد تومان' : suffix).length));
 
     const raw = (el) => realValue.get.call(el);
     const setRaw = (el, v) => realValue.set.call(el, v);
@@ -102,13 +113,21 @@
     const stored = () => {
       const t = raw(input);
       if (kind !== 'money') return digitsOf(t);
+      if (car && typed) {
+        const toman = carToman(t);
+        return store === 'toman' || !toman ? toman : String(Math.round(Number(toman) / 1e6));
+      }
       if (store === 'toman') return millionToToman(t);
       return digitsOf(t);
     };
     const tomanForWords = () => { const d = stored(); return store === 'million' && d ? `${d}000000` : d; };
-    const paintWords = () => { if (words) { const w = moneyWords(tomanForWords()); words.textContent = w; words.hidden = !w; } };
+    const paintWords = () => {
+      if (words) { const w = moneyWords(tomanForWords()); words.textContent = w; words.hidden = !w; }
+      if (car && unit) unit.textContent = typed && isBillion(raw(input)) ? 'میلیارد تومان' : suffix;
+    };
     /** a stored value in → the display out (what a call site sets with el.value = …) */
     const show = (v) => {
+      typed = false;
       const d = digitsOf(v);
       if (kind !== 'money') setRaw(input, group(d));
       else if (store === 'toman') setRaw(input, d ? tomanDisplay(d) : '');
@@ -138,6 +157,7 @@
       const left = EN(text.slice(0, pos)).replace(/[^0-9.]/g, '').length;
       const next = fmt(text);
       setRaw(input, next);
+      typed = true;
       let i = 0;
       if (left > 0) { let n = 0; for (; i < next.length; i++) { if (/[0-9.]/.test(next[i]) && ++n === left) { i++; break; } } }
       try { input.setSelectionRange(i, i); } catch (_) { /* the caret stays at the end */ }
@@ -147,6 +167,8 @@
     input.addEventListener('blur', () => { // «24.50» → «24.5», «24.» → «24»
       fracRefused = false;
       if (!decimals) return;
+      if (car && typed) { setRaw(input, raw(input).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')); return; }
+      if (car && store !== 'toman') return;
       const d = stored();
       if (d) setRaw(input, tomanDisplay(d));
     });
@@ -156,7 +178,7 @@
   const moneyField = (attrs, onValue) => build('money', attrs, onValue);
   const unitField = (attrs, onValue) => build('unit', attrs, onValue);
 
-  const api = { moneyField, unitField, moneyWords, tomanToMillion, millionToToman };
+  const api = { moneyField, unitField, carToman, moneyWords, tomanToMillion, millionToToman };
   Object.assign(root, api);
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : window);

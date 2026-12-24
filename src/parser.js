@@ -447,6 +447,25 @@
     'بنز', 'بی‌ام‌و', 'ب‌ام‌و', 'فولکس', 'فولکس‌واگن', 'شورولت', 'فورد', 'لکسوس', 'جک', 'چری', 'ام‌وی‌ام', 'هایما', 'لیفان', 'جیلی', 'بسترن',
     'دانگ‌فنگ', 'دنگ‌فنگ', 'بایک', 'کی‌ام‌سی', 'فیدلیتی', 'دیگنیتی', 'سانگ‌یانگ', 'تارا', 'آریسان', 'زامیاد', 'مدیران', 'کرمان', 'لاماری', 'جیپ', 'لندرور', 'پورشه', 'آئودی', 'ولوو', 'سیتروئن'];
 
+  // Common market names → the catalog models they mean (matched against the whole typed name).
+  const MARKET_ALIASES = [
+    { re: /^(?:کیا )?سراتو (?:yd|وای ?دی)$/i, models: ['کیا سراتو', 'کیا سراتو مونتاژ'] },
+  ];
+  /** «سراتو YD» → ['کیا سراتو', 'کیا سراتو مونتاژ']; null when the name is not a market name. */
+  function marketAlias(name) {
+    const n = normalizeText(name).replace(/\u200c/g, ' ').replace(/\s+/g, ' ').trim();
+    const hit = MARKET_ALIASES.find((a) => a.re.test(n));
+    return hit ? hit.models.slice() : null;
+  }
+
+  /** A price floor or ceiling no car has (a billion typed as «6»): the message to show, else ''. */
+  const MIN_CAR_PRICE = 50e6;
+  function priceError(c) {
+    const l = limitsOf(c);
+    const bad = [l.priceMin, l.priceMax].find((v) => v != null && v < MIN_CAR_PRICE);
+    return bad == null ? '' : `قیمت ${toFaDigits(bad.toLocaleString('en-US'))} تومان برای خودرو خیلی کم است (کمتر از ۵۰ میلیون). مبلغ را دوباره وارد کنید؛ مثلاً برای ۶ میلیارد بنویسید ۶.`;
+  }
+
   // Model names Bama writes differently from Divar (normalized Bama name → Divar's).
   const MODEL_ALIASES = {
     'پژو 207': 'پژو 207i',
@@ -1145,7 +1164,7 @@
     doorsOf,
     searchRule,
     offReason,
-    limitsOf,
+    limitsOf, marketAlias, priceError,
     outOfLimits,
     matchesCriteria,
     buildSearchUrl,
