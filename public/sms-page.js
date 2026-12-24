@@ -3,7 +3,7 @@
  * settings (test mode, low-credit threshold, a button that asks sms.ir for the credit — only when the owner presses it).
  * Online panel only. Host: GET /api/smslog (status, type, from, to, before), GET/POST /api/smslog/settings,
  * GET/POST /api/smslog/blacklist, POST /api/smslog/credit. Phones come masked (last 4 visible) unless leads.phone_full;
- * no message text and no key are ever stored or shown.
+ * the message text is kept and shown; sign-in codes and keys are never stored.
  */
 'use strict';
 
@@ -50,7 +50,7 @@ function smDraw() {
     smDraw();
   } }, label);
   view.replaceChildren(h('div', { class: 'page sms-page' },
-    pageHead('گزارش پیامک', 'هر پیامکی که رفت، رد شد، خطا داد یا فقط آزمایشی بود. متن پیام و کلید هرگز ذخیره نمی‌شود.'),
+    pageHead('گزارش پیامک', 'هر پیامکی که رفت، رد شد، خطا داد یا فقط آزمایشی بود. کد ورود و کلید هرگز ذخیره نمی‌شوند.'),
     smBanner(),
     h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, tab('log', 'گزارش'), tab('black', 'لیست سیاه'), can('sms.manage') ? tab('settings', 'تنظیمات') : null),
     SM.tab === 'log' ? smLogTab() : SM.tab === 'black' ? smBlackTab() : smSettingsTab()));
@@ -94,8 +94,9 @@ function smDrawer(r) {
         dl('دلیل', r.reason),
         dl('کد پاسخ sms.ir', r.code ? h('span', { dir: 'ltr' }, String(r.code)) : null),
         dl('پترن / خط', r.tpl ? h('span', { dir: 'ltr' }, r.tpl) : null),
-        dl('مربوط به', link)),
-      h('p', { class: 'muted' }, 'متن پیام و کلید sms.ir در گزارش ذخیره نمی‌شوند.')));
+        dl('مربوط به', link),
+        dl('متن پیام', r.body ? h('span', { style: 'white-space:pre-wrap; overflow-wrap:anywhere' }, r.body) : null)),
+      h('p', { class: 'muted' }, r.type === 'otp' ? 'متن کد ورود ذخیره نمی‌شود.' : r.body ? '' : 'متن این پیام ذخیره نشده (پیش از این نسخه).')));
   openOverlay([h('div', { class: 'scrim', onclick: closeOverlay }), panel], null, { kind: 'sms', id: r.id });
 }
 
@@ -139,7 +140,7 @@ function smSettingsTab() {
       s.low ? h('div', { class: 'notice warn' }, icon('alert', 'sm'), h('div', null, 'اعتبار از حد تعیین‌شده کمتر است.')) : null,
       h('div', { class: 'sms-add' }, low, h('span', { class: 'muted' }, 'اگر اعتبار کمتر از این شد هشدار بده'), h('button', { class: 'btn primary sm', type: 'button', onclick: () => save({ lowCredit: low.value }) }, 'ذخیره')),
       h('div', { class: 'sms-add' }, check, out),
-      h('p', { class: 'muted' }, `فقط با کلیک شما از sms.ir پرسیده می‌شود. کلید: ${s.hasKey ? s.key : 'تنظیم نشده'}`)));
+      h('p', { class: 'muted' }, `خودکار روزی یک بار (و هر وقت بخواهید) پرسیده می‌شود؛ اگر کم باشد در پنل و با یک پیامک خبر داده می‌شود. کلید: ${s.hasKey ? s.key : 'تنظیم نشده'}`)));
 }
 
 /** The dashboard's test-mode bar, only for those who may see the SMS log. */
@@ -147,8 +148,10 @@ async function mountSmsBanner(view) {
   if (!App.host || !can('sms.view')) return;
   try {
     const s = await api('/api/smslog/settings');
-    if (!s.testMode || !view.isConnected || view.querySelector('.sms-bar')) return;
+    if (!view.isConnected) return;
     const page = view.querySelector('.page');
+    if (page && s.low && !view.querySelector('.sms-low')) page.prepend(h('a', { class: 'notice warn sms-low', href: '#/sms-log' }, icon('alert', 'sm'), h('div', null, 'اعتبار پیامک کم است؛ از sms.ir شارژ کنید.')));
+    if (!s.testMode || view.querySelector('.sms-bar')) return;
     if (page) page.prepend(h('a', { class: 'notice warn sms-bar', href: '#/sms-log' }, icon('alert', 'sm'), h('div', null, 'حالت آزمایشی پیامک روشن است؛ هیچ پیامکی نمی‌رود.')));
   } catch (_) { /* a banner is a courtesy */ }
 }

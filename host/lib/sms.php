@@ -16,7 +16,8 @@ declare(strict_types=1);
 
 if (!defined('RADYAB')) { http_response_code(403); exit('Forbidden'); }
 
-const SMS_TYPES = ['otp' => 'کد ورود', 'alert' => 'هشدار مالک', 'lead_na' => 'جواب نداد', 'lead_msg' => 'پیام مشتری', 'bulk' => 'گروهی', 'case_alert' => 'آگهی تازهٔ پرونده', 'other' => 'سایر'];
+const SMS_LOW_CREDIT = 100000; // the default warning line, in the unit sms.ir returns
+const SMS_TYPES = ['otp' => 'کد ورود', 'alert' => 'هشدار مالک', 'reminder' => 'یادآوری کارشناس', 'lead_na' => 'جواب نداد', 'lead_msg' => 'پیام مشتری', 'bulk' => 'گروهی', 'case_alert' => 'آگهی تازهٔ پرونده', 'other' => 'سایر'];
 const SMS_STATES = ['sent', 'skipped', 'failed', 'test'];
 
 function sms_tables(bool $force = false): void {
@@ -25,9 +26,9 @@ function sms_tables(bool $force = false): void {
     $sqlite = RADYAB_DB_DRIVER === 'sqlite';
     $engine = $sqlite ? '' : ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4';
     $pdo = db();
-    $pdo->exec("CREATE TABLE IF NOT EXISTS radyab_sms_out (id BIGINT PRIMARY KEY, at BIGINT NOT NULL, phone VARCHAR(24) NOT NULL DEFAULT '', type VARCHAR(16) NOT NULL DEFAULT '', lead_id VARCHAR(32) NOT NULL DEFAULT '', case_id VARCHAR(32) NOT NULL DEFAULT '', status VARCHAR(10) NOT NULL, reason VARCHAR(200) NOT NULL DEFAULT '', code INT NOT NULL DEFAULT 0, tpl VARCHAR(40) NOT NULL DEFAULT ''" . ($sqlite ? '' : ', KEY radyab_sms_out_at (at)') . ")$engine");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS radyab_sms_out (id BIGINT PRIMARY KEY, at BIGINT NOT NULL, phone VARCHAR(24) NOT NULL DEFAULT '', type VARCHAR(16) NOT NULL DEFAULT '', lead_id VARCHAR(32) NOT NULL DEFAULT '', case_id VARCHAR(32) NOT NULL DEFAULT '', status VARCHAR(10) NOT NULL, reason VARCHAR(200) NOT NULL DEFAULT '', code INT NOT NULL DEFAULT 0, tpl VARCHAR(40) NOT NULL DEFAULT '', body TEXT" . ($sqlite ? '' : ', KEY radyab_sms_out_at (at)') . ")$engine");
     sms_columns($pdo, $sqlite, 'radyab_sms_out', ['at' => 'BIGINT NOT NULL DEFAULT 0', 'phone' => "VARCHAR(24) NOT NULL DEFAULT ''", 'type' => "VARCHAR(16) NOT NULL DEFAULT ''", 'lead_id' => "VARCHAR(32) NOT NULL DEFAULT ''",
-        'case_id' => "VARCHAR(32) NOT NULL DEFAULT ''", 'status' => "VARCHAR(10) NOT NULL DEFAULT ''", 'reason' => "VARCHAR(200) NOT NULL DEFAULT ''", 'code' => 'INT NOT NULL DEFAULT 0', 'tpl' => "VARCHAR(40) NOT NULL DEFAULT ''"]);
+        'case_id' => "VARCHAR(32) NOT NULL DEFAULT ''", 'status' => "VARCHAR(10) NOT NULL DEFAULT ''", 'reason' => "VARCHAR(200) NOT NULL DEFAULT ''", 'code' => 'INT NOT NULL DEFAULT 0', 'tpl' => "VARCHAR(40) NOT NULL DEFAULT ''", 'body' => 'TEXT']);
     $pdo->exec("CREATE TABLE IF NOT EXISTS radyab_sms_black (phone VARCHAR(24) PRIMARY KEY, at BIGINT NOT NULL, by_id VARCHAR(32) NOT NULL DEFAULT '', by_name VARCHAR(80) NOT NULL DEFAULT '', note VARCHAR(120) NOT NULL DEFAULT '')$engine");
     $pdo->exec("CREATE TABLE IF NOT EXISTS radyab_sms_black_log (id BIGINT PRIMARY KEY, at BIGINT NOT NULL, phone VARCHAR(24) NOT NULL, action VARCHAR(8) NOT NULL, by_id VARCHAR(32) NOT NULL DEFAULT '', by_name VARCHAR(80) NOT NULL DEFAULT '')$engine");
     $done = true;
@@ -59,7 +60,10 @@ function sms_ctl(): array {
         $v = kv_get('sms_ctl', []);
         $v = is_array($v) ? $v : [];
     } catch (Throwable $e) { $v = []; }
-    return ['testMode' => !empty($v['testMode']), 'lowCredit' => max(0.0, (float) ($v['lowCredit'] ?? 0))];
+    // never chosen (or only the old 0 written by the test-mode switch): the default line
+    $low = max(0.0, (float) ($v['lowCredit'] ?? 0));
+    if (empty($v['lowSet']) && $low <= 0) $low = (float) SMS_LOW_CREDIT;
+    return ['testMode' => !empty($v['testMode']), 'lowCredit' => $low, 'lowSet' => !empty($v['lowSet'])];
 }
 
 function sms_ctl_public(): array {
@@ -79,6 +83,7 @@ function sms_ctl_save(array $p): array {
         $v = trim(en_digits((string) $p['lowCredit']));
         if ($v !== '' && (!is_numeric($v) || (float) $v < 0 || (float) $v > 1e12)) throw new CrmError('حد اعتبار درست نیست.');
         $c['lowCredit'] = $v === '' ? 0.0 : (float) $v;
+        $c['lowSet'] = true;
     }
     kv_set('sms_ctl', $c);
     act_log('sms_settings', 'تنظیمات پیامک', ($c['testMode'] ? 'حالت آزمایشی روشن' : 'حالت آزمایشی خاموش') . '، حد اعتبار ' . $c['lowCredit']);
@@ -86,7 +91,7 @@ function sms_ctl_save(array $p): array {
 }
 
 // ---------- credit (official sms.ir docs: GET https://api.sms.ir/v1/credit, header X-API-KEY, { status, message, data: number }) ----------
-/** Asks sms.ir for the credit and remembers it. Never called on its own: only from a button the owner presses. { ok, value, error } */
+/** Asks sms.ir for the credit and remembers it (the owner's button, and once a day below). { ok, value, error } */
 function sms_credit_fetch(): array {
     $key = (string) (notify_settings()['sms']['apiKey'] ?? '');
     if ($key === '') return ['ok' => false, 'value' => null, 'error' => 'کلید sms.ir تنظیم نشده'];
@@ -107,6 +112,28 @@ function sms_credit_fetch(): array {
     if ((int) ($d['status'] ?? 0) !== 1 || !is_numeric($d['data'] ?? null)) return ['ok' => false, 'value' => null, 'error' => 'پاسخ sms.ir: ' . mb_substr((string) ($d['message'] ?? 'نامعتبر'), 0, 80)];
     kv_set('sms_credit', ['value' => (float) $d['data'], 'at' => now_ms()]);
     return ['ok' => true, 'value' => (float) $d['data'], 'error' => ''];
+}
+
+/** At most once a day, outside the quiet hours: a low credit is told to the owner in the panel and by one SMS. */
+function sms_credit_daily(int $now): void {
+    try {
+        $n = notify_settings();
+        $key = (string) ($n['sms']['apiKey'] ?? '');
+        if ($key === '' || notify_is_quiet($n, $now)) return;
+        if ((string) getenv('RADYAB_SMS_STUB') !== '' && !isset($GLOBALS['sms_http_get'])) return; // tests never reach the network
+        $day = date('Y-m-d', intdiv($now, 1000));
+        if (kv_get('sms_credit_day') === $day) return;
+        kv_set('sms_credit_day', $day); // a failed try counts too: no asking every minute
+        $r = sms_credit_fetch();
+        $low = sms_ctl()['lowCredit'];
+        if (!$r['ok'] || $low <= 0 || $r['value'] >= $low) return;
+        $text = 'اعتبار پیامک کم است: ' . fa_num(floor($r['value'])) . ' (حد هشدار ' . fa_num($low) . '). از sms.ir شارژ کنید.';
+        if (function_exists('alerts_to_owner')) alerts_to_owner('system', 'sms-low-' . $day, '⚠️ اعتبار پیامک کم است', $text, '#/sms-log');
+        if ($n['sms']['line'] !== '' && $n['sms']['mobile'] !== '') {
+            sms_send(['type' => 'alert', 'exempt' => true, 'phone' => $n['sms']['mobile'], 'key' => $key, 'tpl' => 'line:' . (int) $n['sms']['line'],
+                'bulk' => ['line' => (int) $n['sms']['line'], 'text' => '⚠️ ردیاب: ' . $text]]);
+        }
+    } catch (Throwable $e) { /* tomorrow again */ }
 }
 
 // ---------- blacklist ----------
@@ -156,15 +183,31 @@ function sms_black_change(array $b): array {
 }
 
 // ---------- the log ----------
+/** What the log keeps of a message: its text, or the pattern's values. Never a sign-in code, never a key. */
+function sms_body(string $type, array $q): string {
+    if ($type === 'otp') return '';
+    $text = '';
+    if (is_array($q['verify'] ?? null)) {
+        $parts = [];
+        foreach ((array) ($q['verify']['parameters'] ?? []) as $p) if (is_array($p) && strtoupper((string) ($p['name'] ?? '')) !== 'CODE') $parts[] = (string) ($p['name'] ?? '') . ': ' . (string) ($p['value'] ?? '');
+        $text = 'پترن ' . (int) ($q['verify']['templateId'] ?? 0) . ($parts ? ' — ' . implode('، ', $parts) : '');
+    } elseif (is_array($q['bulk'] ?? null)) {
+        $text = (string) ($q['bulk']['text'] ?? '');
+    }
+    if ((string) ($q['key'] ?? '') !== '') $text = str_replace((string) $q['key'], '••••', $text);
+    $text = (string) preg_replace('/rk_[a-f0-9]{40}|\b\d{6,}:[A-Za-z0-9_-]{30,}/', '••••', $text);
+    return mb_substr($text, 0, 1000);
+}
+
 /** One row. Never throws and never needs to succeed. */
 function sms_log(string $status, string $type, string $phone, array $q, string $reason = '', int $code = 0): void {
     try {
         if (!empty($GLOBALS['sms_log_throw'])) throw new RuntimeException('log down (test)');
         sms_tables();
         $ref = is_array($q['ref'] ?? null) ? $q['ref'] : [];
-        db()->prepare('INSERT INTO radyab_sms_out (id, at, phone, type, lead_id, case_id, status, reason, code, tpl) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        db()->prepare('INSERT INTO radyab_sms_out (id, at, phone, type, lead_id, case_id, status, reason, code, tpl, body) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
             ->execute([next_seq(), now_ms(), mb_substr($phone, 0, 24), mb_substr($type, 0, 16), mb_substr((string) ($ref['lead'] ?? ''), 0, 32), mb_substr((string) ($ref['case'] ?? ''), 0, 32),
-                $status, mb_substr($reason, 0, 200), $code, mb_substr((string) ($q['tpl'] ?? ''), 0, 40)]);
+                $status, mb_substr($reason, 0, 200), $code, mb_substr((string) ($q['tpl'] ?? ''), 0, 40), sms_body($type, $q)]);
     } catch (Throwable $e) { /* the log is a courtesy: the message must not depend on it */ }
 }
 
@@ -222,7 +265,7 @@ function sms_log_list(array $f): array {
     if (is_numeric($f['to'] ?? null)) { $w[] = 'at < ?'; $a[] = (int) $f['to']; }
     if (is_numeric($f['before'] ?? null)) { $w[] = 'id < ?'; $a[] = (int) $f['before']; }
     $lim = max(1, min(200, (int) ($f['limit'] ?? 50)));
-    $st = db()->prepare('SELECT id, at, phone, type, lead_id, case_id, status, reason, code, tpl FROM radyab_sms_out' . ($w ? ' WHERE ' . implode(' AND ', $w) : '') . ' ORDER BY id DESC LIMIT ' . ($lim + 1));
+    $st = db()->prepare('SELECT id, at, phone, type, lead_id, case_id, status, reason, code, tpl, body FROM radyab_sms_out' . ($w ? ' WHERE ' . implode(' AND ', $w) : '') . ' ORDER BY id DESC LIMIT ' . ($lim + 1));
     $st->execute($a);
     $rows = $st->fetchAll() ?: [];
     $more = count($rows) > $lim;
@@ -230,7 +273,9 @@ function sms_log_list(array $f): array {
     $full = radyab_can('leads.phone_full');
     return ['rows' => array_map(function ($r) use ($full) {
         return ['id' => (int) $r['id'], 'at' => (int) $r['at'], 'phone' => $full ? $r['phone'] : sms_mask((string) $r['phone']), 'type' => $r['type'], 'leadId' => $r['lead_id'], 'caseId' => $r['case_id'],
-            'status' => $r['status'], 'reason' => $r['reason'], 'code' => (int) $r['code'], 'tpl' => $r['tpl']];
+            'status' => $r['status'], 'reason' => $r['reason'], 'code' => (int) $r['code'], 'tpl' => $r['tpl'],
+            // numbers written inside the text are cut the same way for who may not see them whole
+            'body' => $full ? (string) $r['body'] : (string) preg_replace('/(?<![0-9۰-۹])((?:09|۰۹)[0-9۰-۹]{2})[0-9۰-۹]{3}([0-9۰-۹]{4})(?![0-9۰-۹])/u', '$1···$2', (string) $r['body'])];
     }, $rows), 'more' => $more, 'types' => SMS_TYPES];
 }
 

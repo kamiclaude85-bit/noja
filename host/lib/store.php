@@ -41,7 +41,10 @@ function apply_crm(string $token, array $body): array {
         $row = $st->fetch(PDO::FETCH_ASSOC);
         $rec = $row ? jdec($row['rec']) : null;
         if (!$rec || empty($rec['post'])) throw new CrmError('آگهی پیدا نشد');
+        $was = [$rec['crm']['nextCallAt'] ?? null, $rec['crm']['visitAt'] ?? null];
         crm_apply($rec, $body);
+        // who set the time of the next call or visit: they get its reminder (notify.php ad_expert_id)
+        if ($was !== [$rec['crm']['nextCallAt'] ?? null, $rec['crm']['visitAt'] ?? null] && function_exists('perm_actor')) $rec['crm']['byId'] = (string) (perm_actor()['id'] ?? '');
         $seq = next_seq();
         $up = db()->prepare('UPDATE radyab_ads SET rec = ?, seq = ?, crm_seq = ? WHERE token = ? AND seq = ?');
         $up->execute([jenc($rec), $seq, $seq, $token, (int) $row['seq']]);

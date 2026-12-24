@@ -229,6 +229,8 @@ function case_matches_save(array $b): array {
         if (case_hour_ok($now) && $now - (int) ($smsAt[$id] ?? 0) >= CASE_SMS_GAP_MS) {
             $n = notify_settings();
             if ($n['sms']['mobile'] !== '' && $n['sms']['apiKey'] !== '') {
+                if (notify_cap_full($n)) { notify_cap_hold($title); $smsAt[$id] = $now; continue; } // the owner's daily cap
+                notify_count_add();
                 $r = sms_send(['type' => 'case_alert', 'phone' => $n['sms']['mobile'], 'key' => $n['sms']['apiKey'], 'tpl' => 'line:' . (int) $n['sms']['line'],
                     'bulk' => ['line' => (int) $n['sms']['line'], 'text' => mb_substr($title . "\nردیاب", 0, 300)]]);
                 $smsAt[$id] = $now; // a refused or test-mode try counts too: no flood

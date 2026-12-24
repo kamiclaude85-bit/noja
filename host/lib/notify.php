@@ -14,7 +14,8 @@ const NOTIFY_DEFAULTS = [
     'bale' => ['token' => '', 'chatId' => '', 'chatName' => ''],
     'telegram' => ['token' => '', 'chatId' => '', 'chatName' => ''],
     'sms' => ['apiKey' => '', 'line' => '', 'mobile' => ''],
-    'events' => ['calls' => true, 'visits' => true, 'runs' => true, 'needsYou' => true],
+    'events' => ['calls' => true, 'visits' => true, 'runs' => false, 'needsYou' => true],
+    'dailyCap' => 15, // the owner's messages in one day; past it they are held and summed up once
     'quiet' => ['enabled' => true, 'from' => 23, 'to' => 8],
 ];
 const NOTIFY_BASES = ['bale' => 'https://tapi.bale.ai', 'telegram' => 'https://api.telegram.org', 'sms' => 'https://api.sms.ir'];
@@ -84,6 +85,7 @@ function notify_public(): array {
         'telegram' => ['hasToken' => $s['telegram']['token'] !== '', 'token' => $mask($s['telegram']['token']), 'chatId' => $s['telegram']['chatId'], 'chatName' => $s['telegram']['chatName']],
         'sms' => ['hasKey' => $s['sms']['apiKey'] !== '', 'apiKey' => $mask($s['sms']['apiKey']), 'line' => $s['sms']['line'], 'mobile' => $s['sms']['mobile']],
         'events' => $s['events'],
+        'dailyCap' => (int) $s['dailyCap'],
         'quiet' => $s['quiet'],
         'ready' => notify_ready($s),
         'lastError' => kv_get('notify_error'),
@@ -116,6 +118,11 @@ function notify_update(array $p): array {
     }
     if (!empty($p['events']) && is_array($p['events'])) {
         foreach (array_keys(NOTIFY_DEFAULTS['events']) as $k) if (array_key_exists($k, $p['events'])) $s['events'][$k] = (bool) $p['events'][$k];
+    }
+    if (array_key_exists('dailyCap', $p)) {
+        $v = trim(en_digits((string) $p['dailyCap']));
+        if (!ctype_digit($v) || (int) $v < 1 || (int) $v > 500) throw new CrmError('سقف روزانه باید عددی از ۱ تا ۵۰۰ باشد.');
+        $s['dailyCap'] = (int) $v;
     }
     if (!empty($p['quiet']) && is_array($p['quiet'])) {
         if (array_key_exists('enabled', $p['quiet'])) $s['quiet']['enabled'] = (bool) $p['quiet']['enabled'];
@@ -201,8 +208,72 @@ function notify_is_quiet(array $s, ?int $t = null): bool {
     return $q['from'] > $q['to'] ? ($h >= $q['from'] || $h < $q['to']) : ($h >= $q['from'] && $h < $q['to']);
 }
 
-/** Send once per key; during quiet hours non-urgent messages wait. Returns true if sent. */
-function notify_send(string $key, string $text, bool $urgent = false): bool {
+// ---------- the owner's daily cap ----------
+const NOTIFY_SUMMARY_HOUR = 21;
+
+function notify_count_today(): int {
+    $c = kv_get('notify_count', []);
+    return ($c['day'] ?? '') === date('Y-m-d', intdiv(now_ms(), 1000)) ? (int) ($c['n'] ?? 0) : 0;
+}
+function notify_count_add(): void { kv_set('notify_count', ['day' => date('Y-m-d', intdiv(now_ms(), 1000)), 'n' => notify_count_today() + 1]); }
+function notify_cap_full(array $s): bool { return notify_count_today() >= (int) $s['dailyCap']; }
+/** A message past the cap: its first line is kept for the one summary. */
+function notify_cap_hold(string $text): void {
+    $o = kv_get('notify_over', []);
+    if (empty($o['lines'])) $o = ['since' => date('Y-m-d', intdiv(now_ms(), 1000)), 'lines' => [], 'n' => 0];
+    $o['n'] = (int) $o['n'] + 1;
+    if (count($o['lines']) < 30) $o['lines'][] = mb_substr((string) strtok($text, "\n"), 0, 80);
+    kv_set('notify_over', $o);
+}
+/** One summary a day: in the evening, or the next morning. */
+function notify_summary(array $s, int $now): void {
+    $o = kv_get('notify_over', []);
+    if (empty($o['lines']) || notify_is_quiet($s, $now)) return;
+    $day = date('Y-m-d', intdiv($now, 1000));
+    if (kv_get('notify_sum_day') === $day) return;
+    if ($o['since'] === $day && (int) date('G', intdiv($now, 1000)) < NOTIFY_SUMMARY_HOUR) return;
+    try { notify_deliver('🔔 ' . fa_num($o['n']) . ' پیام دیگر از سقف روزانه (' . fa_num($s['dailyCap']) . ') گذشت:' . "\n" . implode("\n", $o['lines']), $s); }
+    catch (Throwable $e) { kv_set('notify_error', $e->getMessage()); return; }
+    kv_set('notify_sum_day', $day);
+    kv_set('notify_over', []);
+}
+
+// ---------- the lead's expert gets the call / visit reminder too ----------
+/**
+ * Bell, phone push and one SMS to the expert's own number, once per key. Nothing for an owner (they have the owner's
+ * message already) or for a number equal to the owner's. SMS test mode and blacklist apply.
+ */
+function remind_expert(string $userId, string $key, string $title, string $body, string $url, bool $urgent): void {
+    try {
+        if ($userId === '' || !function_exists('alerts_emit')) return;
+        $u = user_by_id($userId);
+        if (!$u || !$u['active'] || perm_is_owner($u)) return;
+        $s = notify_settings();
+        if ((string) $u['phone'] !== '' && sms_phone((string) $u['phone']) === sms_phone((string) $s['sms']['mobile'])) return;
+        if (!$urgent && notify_is_quiet($s)) return; // asked again next minute
+        $as = alerts_settings();
+        $as['quiet'] = ['enabled' => false, 'from' => 0, 'to' => 0];
+        alerts_emit($u, 'reminder', $key, $title, $body, $url, $as);
+    } catch (Throwable $e) { /* the owner's reminder must not depend on this one */ }
+}
+
+/** Who follows an ad: the expert of a visit booked on it, else whoever set its call or visit time. */
+function ad_expert_id(string $token, array $crm): string {
+    try {
+        if (function_exists('visit_rows')) {
+            foreach (visit_rows("status = 'planned'") as $v) {
+                if ((string) ($v['adToken'] ?? '') !== $token) continue;
+                if ((string) ($v['expertId'] ?? '') !== '') return (string) $v['expertId'];
+                $l = lead_load((string) $v['leadId']);
+                if ($l && !empty($l['assignedTo'])) return (string) $l['assignedTo'];
+            }
+        }
+    } catch (Throwable $e) { /* the one who set the time */ }
+    return (string) ($crm['byId'] ?? '');
+}
+
+/** Send once per key; during quiet hours non-urgent messages wait; past the daily cap they are held for the summary ($free: never held). Returns true if handled. */
+function notify_send(string $key, string $text, bool $urgent = false, bool $free = false): bool {
     $s = notify_settings();
     if (!notify_ready($s)) return false;
     $sent = kv_get('notify_sent', []);
@@ -213,11 +284,17 @@ function notify_send(string $key, string $text, bool $urgent = false): bool {
         kv_set('notify_held', $held);
         return false;
     }
-    try {
-        notify_deliver($text, $s);
-    } catch (Throwable $e) {
-        kv_set('notify_error', $e->getMessage());
-        return false;
+    $over = !$free && notify_cap_full($s);
+    if ($over) {
+        notify_cap_hold($text);
+    } else {
+        try {
+            notify_deliver($text, $s);
+        } catch (Throwable $e) {
+            kv_set('notify_error', $e->getMessage());
+            return false;
+        }
+        if (!$free) notify_count_add();
     }
     $now = now_ms();
     $sent[$key] = $now;
@@ -235,9 +312,11 @@ function notify_tick(bool $force = false): int {
     if (!$force && $now - (int) kv_get('tick_at', 0) < 55000) return 0;
     kv_set('tick_at', $now);
     $s = notify_settings();
-    if (!notify_ready($s)) return 0;
+    sms_credit_daily($now);
+    $ready = notify_ready($s); // the experts' reminders below do not need the owner's channel
     $n = 0;
-    if (!notify_is_quiet($s)) {
+    if ($ready) notify_summary($s, $now);
+    if ($ready && !notify_is_quiet($s)) {
         $held = kv_get('notify_held', []);
         if ($held) {
             kv_set('notify_held', []);
@@ -249,12 +328,12 @@ function notify_tick(bool $force = false): int {
     $bot = kv_get('bot', []) ?: [];
     $last = (int) ($bot['lastSeenAt'] ?? 0);
     $out = (int) (kv_get('bot_outage', 0) ?: 0);
-    if ($last && !$out && $now - $last > BOT_SILENT_MS && $now - $last < 24 * CRM_HOUR) {
+    if ($ready && $last && !$out && $now - $last > BOT_SILENT_MS && $now - $last < 24 * CRM_HOUR) {
         kv_set('bot_outage', $last);
-        if ($s['events']['needsYou']) notify_send("offline:$last", '⚠️ ربات ردیاب از ساعت ' . fa_time($last) . ' به پنل آنلاین وصل نشده. لپ‌تاپ روشن است و اینترنتش وصل است؟');
-    } elseif ($out && $last > $out && $now - $last < 5 * 60000) {
+        if ($s['events']['needsYou']) notify_send("offline:$last", '⚠️ ربات ردیاب از ساعت ' . fa_time($last) . ' به پنل آنلاین وصل نشده. لپ‌تاپ روشن است و اینترنتش وصل است؟', false, true);
+    } elseif ($ready && $out && $last > $out && $now - $last < 5 * 60000) {
         kv_set('bot_outage', 0);
-        if ($s['events']['needsYou']) notify_send("online:$out", '✅ ربات ردیاب دوباره به پنل وصل شد.');
+        if ($s['events']['needsYou']) notify_send("online:$out", '✅ ربات ردیاب دوباره به پنل وصل شد.', false, true);
     }
     $ev = $s['events'];
     // only ads that carry follow-up data, a page at a time (never the whole table in memory)
@@ -279,6 +358,7 @@ function notify_tick(bool $force = false): int {
         $next = $c['nextCallAt'] ?? null;
         if ($ev['calls'] && $next && $next <= $now && $now - $next < 12 * CRM_HOUR) {
             $missed = !empty($c['missed']) ? "\n(" . fa_num($c['missed']) . ' بار جواب نداده)' : '';
+            remind_expert(ad_expert_id($token, $c), "call:$token:$next", '📞 وقت تماس', "{$p['title']}$phone", '#/ads?open=' . $token, false);
             if (notify_send("call:$token:$next", "📞 وقت تماس: {$p['title']}\n" . fa_price($p['price'] ?? null) . " تومان$phone$missed$link")) $n++;
         }
         $visitAt = $c['visitAt'] ?? null;
@@ -286,8 +366,10 @@ function notify_tick(bool $force = false): int {
             $until = $visitAt - $now;
             if ($until > 0 && $until <= CRM_HOUR) {
                 $sub = !empty($p['subtitle']) ? "\n{$p['subtitle']}" : '';
+                remind_expert(ad_expert_id($token, $c), "visit1h:$token:$visitAt", '🚗 بازدید ساعت ' . fa_time((int) $visitAt), "{$p['title']}$sub$phone", '#/ads?open=' . $token, true);
                 if (notify_send("visit1h:$token:$visitAt", '🚗 بازدید ساعت ' . fa_time((int) $visitAt) . ": {$p['title']}$sub$phone$link", true)) $n++;
             } elseif ($until < -2 * CRM_HOUR && $until > -36 * CRM_HOUR) {
+                remind_expert(ad_expert_id($token, $c), "visitover:$token:$visitAt", '📝 نتیجهٔ بازدید', "«{$p['title']}» را ثبت کنید", '#/ads?open=' . $token, false);
                 if (notify_send("visitover:$token:$visitAt", "📝 نتیجهٔ بازدید «{$p['title']}» را در ردیاب ثبت کنید.")) $n++;
             }
         }
@@ -302,6 +384,6 @@ function notify_bot_events(array $events): void {
         $kind = (string) ($e['kind'] ?? '');
         if ($kind === 'runs' && !$s['events']['runs']) continue;
         if ($kind === 'needsYou' && !$s['events']['needsYou']) continue;
-        if (!empty($e['key']) && !empty($e['text'])) notify_send((string) $e['key'], (string) $e['text'], !empty($e['urgent']));
+        if (!empty($e['key']) && !empty($e['text'])) notify_send((string) $e['key'], (string) $e['text'], !empty($e['urgent']), $kind === 'needsYou');
     }
 }

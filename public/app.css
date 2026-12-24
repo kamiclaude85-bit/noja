@@ -136,8 +136,11 @@ button { cursor: pointer; }
 .seg button { border: 0; background: transparent; border-radius: 6px; min-height: 34px; font-size: 13.5px; color: var(--text-2); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.3; padding: 4px 2px; }
 .seg button small { font-size: 11.5px; color: var(--text-3); }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); font-weight: 700; box-shadow: var(--shadow-sm); }
-.range { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.range { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.range.stack { grid-template-columns: minmax(0, 1fr); }
+.fgroup, .fgroup > *, .range > * { min-width: 0; }
 .range input, .fgroup > input { width: 100%; }
+.range .money-field { min-width: 0; width: 100%; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip-btn { border: 1px solid var(--line-strong); background: var(--surface); border-radius: 99px; padding: 4px 12px; font-size: 13px; color: var(--text-2); min-height: 32px; display: inline-flex; align-items: center; gap: 6px; }
 .chip-btn small { color: var(--text-3); font-size: 11.5px; }

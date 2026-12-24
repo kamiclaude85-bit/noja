@@ -205,8 +205,9 @@ function renderFilters(force) {
     h('div', { class: 'fgroup' }, h('span', { class: 'label' }, 'فروشنده'),
       h('div', { class: 'seg', id: 'sellerSeg' }, [['all', 'همه'], ['personal', 'شخصی'], ['dealer', 'نمایشگاهی'], ['hamrah', 'همراه مکانیک'], ['k45', 'خودرو۴۵']].map(([v, t]) =>
         h('button', { type: 'button', 'data-v': v, 'aria-pressed': String(f.seller === v), onclick: () => setFilter({ seller: v }) }, t, h('small', null, ''))))),
-    h('div', { class: 'fgroup' }, h('span', { class: 'label' }, 'قیمت (میلیون تومان)'),
-      h('div', { class: 'range' }, rangeInput('priceMin', 'از'), rangeInput('priceMax', 'تا'))),
+    h('div', { class: 'fgroup' }, h('span', { class: 'label' }, 'قیمت (تومان)'),
+      h('div', { class: 'range stack' }, rangeInput('priceMin', 'از'), rangeInput('priceMax', 'تا')),
+      h('small', { class: 'muted' }, '۶ یعنی ۶ میلیارد تومان؛ ۸۵۰ یعنی ۸۵۰ میلیون')),
     h('div', { class: 'fgroup' }, h('span', { class: 'label' }, 'سال مدل'),
       h('div', { class: 'range' }, rangeInput('yearMin', 'از'), rangeInput('yearMax', 'تا')),
       // a Western year takes only Western-year ads; both bounds in one calendar (parser.js yearBounds)

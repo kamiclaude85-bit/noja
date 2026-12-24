@@ -83,7 +83,7 @@ unset($GLOBALS['sms_log_throw']);
 $out['otpLogUp'] = otp_sms('09120001234', 5, '1234');
 $row = $pdo->query("SELECT type, status, phone, tpl FROM radyab_sms_out")->fetchAll(PDO::FETCH_ASSOC);
 $out['otpLogRows'] = [count($row), $row[0]['type'] ?? '', $row[0]['status'] ?? '', strpos(json_encode($row), 'test-key-not-real') === false];
-// 8. blacklist, test mode and the log for an ordinary message (not exempt): skipped / test / sent, one row each, no key and no text in the log
+// 8. blacklist, test mode and the log for an ordinary message (not exempt): skipped / test / sent, one row each, no key in the log
 $pdo->prepare("INSERT INTO radyab_sms_black (phone, at) VALUES ('09120005555', 1)")->execute();
 $hits = 0; $GLOBALS['sms_http'] = function ($q) use (&$hits) { $hits++; return [200, ['status' => 1]]; };
 $mk = function ($p) { return ['type' => 'lead_msg', 'phone' => $p, 'key' => 'test-key-not-real', 'tpl' => 'x:1', 'bulk' => ['line' => 1, 'text' => 'SECRET-BODY'], 'ref' => ['lead' => 'L1']]; };
@@ -95,7 +95,7 @@ kv_set('sms_ctl', ['testMode' => false]);
 $c = sms_send($mk('09120006666'));
 $rows = $pdo->query("SELECT status, type, lead_id FROM radyab_sms_out WHERE id > (SELECT MAX(id) - 4 FROM radyab_sms_out) ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
 $out['smsGate'] = [$a['state'], $b['state'], $o['state'], $c['state'], $hits, array_column($rows, 'status'), $rows[0]['lead_id'] ?? '',
-    strpos(json_encode($pdo->query('SELECT * FROM radyab_sms_out')->fetchAll(PDO::FETCH_ASSOC)), 'SECRET-BODY') === false];
+    strpos(json_encode($pdo->query('SELECT * FROM radyab_sms_out')->fetchAll(PDO::FETCH_ASSOC)), 'test-key-not-real') === false];
 // 9. the credit check (the owner's button): the number comes back and is kept; an answer with an error is told, the key is never in it
 $GLOBALS['sms_http_get'] = function () { return json_encode(['status' => 1, 'message' => 'موفق', 'data' => 165.3]); };
 $c1 = sms_credit_fetch();

@@ -20,10 +20,10 @@ declare(strict_types=1);
 
 if (!defined('RADYAB')) { http_response_code(403); exit('Forbidden'); }
 
-const ALERT_EVENTS = ['ad_match' => 'آگهی تازهٔ جورشده', 'special' => 'پیشنهاد ویژه', 'price_drop' => 'کاهش قیمت', 'sold' => 'آگهی فروخته شد', 'new_lead' => 'لید جدید', 'case_ad' => 'آگهی تازه برای پرونده', 'case_new' => 'پروندهٔ تازه', 'uncalled' => 'لید بی‌تماس', 'digest' => 'خلاصهٔ روزانه', 'system' => 'هشدار سیستم'];
+const ALERT_EVENTS = ['ad_match' => 'آگهی تازهٔ جورشده', 'special' => 'پیشنهاد ویژه', 'price_drop' => 'کاهش قیمت', 'sold' => 'آگهی فروخته شد', 'new_lead' => 'لید جدید', 'case_ad' => 'آگهی تازه برای پرونده', 'case_new' => 'پروندهٔ تازه', 'uncalled' => 'لید بی‌تماس', 'digest' => 'خلاصهٔ روزانه', 'system' => 'هشدار سیستم', 'reminder' => 'یادآوری تماس و بازدید'];
 const ALERT_DEFAULTS = ['dryRun' => true, 'quiet' => ['enabled' => true, 'from' => 22, 'to' => 8], 'pushCap' => 20, 'smsCap' => 3, 'specialPct' => 10, 'relay' => ['url' => '', 'key' => '']];
 /** These replace a message that was always sent (the owner's phone channel): the dry run does not hold them back, and they never push or text. */
-const ALERT_LIVE_KINDS = ['uncalled', 'digest', 'system'];
+const ALERT_LIVE_KINDS = ['uncalled', 'digest', 'system', 'reminder'];
 const ALERT_KEEP_MS = 60 * 86400000;
 const ALERT_HELD_MAX_MS = 20 * 3600000;
 
@@ -179,7 +179,7 @@ function alerts_push_count_today(string $userId): int {
 }
 
 function alerts_sms_count_today(string $userId): int {
-    $st = db()->prepare("SELECT COUNT(*) FROM radyab_alerts WHERE user_id = ? AND created >= ? AND sms_state = 'sent'");
+    $st = db()->prepare("SELECT COUNT(*) FROM radyab_alerts WHERE user_id = ? AND created >= ? AND sms_state = 'sent' AND kind <> 'reminder'");
     $st->execute([$userId, alerts_day_start()]);
     return (int) $st->fetchColumn();
 }
@@ -193,13 +193,19 @@ function alerts_do_push(array $row, array $s): string {
 }
 
 function alerts_do_sms(array $row, array $user): string {
-    $r = ct_sms_send((string) $user['phone'], mb_substr($row['title'] . ' - ' . $row['body'], 0, 180) . "\nردیاب");
+    $text = mb_substr($row['title'] . ' - ' . $row['body'], 0, 180) . "\nردیاب";
+    if ($row['kind'] === 'reminder') {
+        $n = notify_settings();
+        $r = sms_send(['type' => 'reminder', 'phone' => (string) $user['phone'], 'key' => $n['sms']['apiKey'], 'tpl' => 'line:' . (int) $n['sms']['line'], 'bulk' => ['line' => (int) $n['sms']['line'], 'text' => $text]]);
+        return $r['ok'] ? 'sent' : 'failed';
+    }
+    $r = ct_sms_send((string) $user['phone'], $text);
     return !empty($r['ok']) ? 'sent' : 'failed';
 }
 
 /** Which channels this row wants (per the user's choices); the quiet hours and the caps are applied by the caller. */
 function alerts_channels(string $kind, array $prefs, array $user): array {
-    return ['push' => $prefs['push'] && !in_array($kind, ['digest', 'system'], true) && push_subs_of((string) $user['id']) !== [], 'sms' => $kind === 'special' && $prefs['sms'] && (string) $user['phone'] !== '' && ct_sms_ready()];
+    return ['push' => $prefs['push'] && !in_array($kind, ['digest', 'system'], true) && push_subs_of((string) $user['id']) !== [], 'sms' => (($kind === 'special' && $prefs['sms']) || $kind === 'reminder') && (string) $user['phone'] !== '' && ct_sms_ready()];
 }
 
 /**
@@ -220,7 +226,7 @@ function alerts_emit(array $user, string $kind, string $dedupe, string $title, s
     $quiet = alerts_is_quiet($s);
     if (!$dry) {
         if ($ch['push']) $row['push_state'] = ($quiet && !$force) ? 'held' : (alerts_push_count_today($uid) >= $s['pushCap'] ? 'cap' : 'todo');
-        if ($ch['sms']) $row['sms_state'] = $quiet ? 'held' : (alerts_sms_count_today($uid) >= $s['smsCap'] ? 'cap' : 'todo');
+        if ($ch['sms']) $row['sms_state'] = $quiet ? 'held' : ($kind !== 'reminder' && alerts_sms_count_today($uid) >= $s['smsCap'] ? 'cap' : 'todo');
     }
     $st = db()->prepare('INSERT INTO radyab_alerts (id, user_id, kind, dedupe, title, body, url, created, read_at, status, push_state, sms_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     try {

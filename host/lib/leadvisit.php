@@ -138,6 +138,7 @@ function visits_tick(int $now): void
             if (!$lead) continue;
             $ex = !empty($v['expertId']) ? user_by_id((string) $v['expertId']) : null;
             $when = fa_digits(jalali_date((int) $v['at'])) . ' ساعت ' . fa_digits(jalali_time((int) $v['at']));
+            remind_expert((string) (($v['expertId'] ?? '') ?: ($lead['assignedTo'] ?? '')), 'visit-' . $v['id'], '🚗 بازدید ' . $when, ($lead['name'] ?? '') . ' — ' . $v['carTitle'] . ($v['place'] !== '' ? ' (' . $v['place'] . ')' : ''), '#/visits', true);
             notify_send('visit-' . $v['id'], '🚗 بازدید ' . $when . ': ' . ($lead['name'] ?? '') . ' — ' . $v['carTitle'] . ($v['place'] !== '' ? ' (' . $v['place'] . ')' : '') . ($ex ? ' · کارشناس: ' . $ex['name'] : ''), true);
             $r = lead_msg_send('visit_reminder', $lead, ['date' => fa_digits(jalali_date((int) $v['at'])), 'time' => fa_digits(jalali_time((int) $v['at'])), 'place' => (string) $v['place'],
                 'expert' => $ex ? (string) $ex['name'] : '', 'expertPhone' => $ex ? fa_digits((string) ($ex['phone'] ?? '')) : ''], true);
