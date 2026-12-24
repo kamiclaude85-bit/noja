@@ -4,7 +4,7 @@
  * his own work, his cases and his own account. Every number comes from what the server already cut for that user.
  */
 
-const DASH = { at: 0, busy: false, leads: null, cases: null, visits: [], rep: null, mine: null };
+const DASH = { at: 0, busy: false, feed: null, cases: null, visits: [], rep: null, mine: null };
 
 const dashIsExpert = () => !!(App.perms && !App.perms.includes('*') && App.perms.includes('leads.own_only'));
 const dashJm = (t) => L.jd(t).split(' ').slice(1).join(' ');
@@ -30,13 +30,13 @@ function dashRow(n, title, sub, label, href, cls) {
 
 /** What the leads say about today. */
 function dashNumbers(now) {
-  const leads = (DASH.leads.leads || []).filter((l) => !l.deleted);
+  const leads = (DASH.feed.leads || []).filter((l) => !l.deleted);
   const plans = L.buildPlans(leads, now);
   const q = L.queue(leads, plans, now);
   const open = leads.filter((l) => L.isQueued(l));
   const urgent = open.filter((l) => plans.get(l.id) && plans.get(l.id).kind === 'urgent');
   const fresh = open.filter(dashNewLead);
-  const late = fresh.filter((l) => !l.imported && L.workMs(Number(l.createdAt) || now, now, DASH.leads.work || undefined) >= L.ALERT_HOURS * 3600000);
+  const late = fresh.filter((l) => !l.imported && L.workMs(Number(l.createdAt) || now, now, DASH.feed.work || undefined) >= L.ALERT_HOURS * 3600000);
   const behind = open.filter((l) => { const p = plans.get(l.id); return p && L.queueGroup(p, L.dayOf(now)) === 'behind'; });
   const visits = DASH.visits.filter((v) => v.status === 'planned' && dashSameDay(v.at, now)).sort((a, b) => a.at - b.at);
   return { leads, plans, q, open, urgent, fresh, late, behind, visits };
@@ -147,7 +147,7 @@ function dashBot() {
 }
 
 function dashOwner(now) {
-  const x = DASH.leads ? dashNumbers(now) : null;
+  const x = DASH.feed ? dashNumbers(now) : null;
   const main = h('div', { class: 'db-col first' }); const side = h('div', { class: 'db-col extra' });
   if (x) {
     main.append(h('section', { class: 'card dash-card db-tasks', 'data-card': 'today' }, h('div', { class: 'card-h' }, h('h2', null, 'کارهای امروز')), dashTasks(x, false)));
@@ -163,7 +163,7 @@ function dashOwner(now) {
 }
 
 function dashExpert(now) {
-  if (!DASH.leads) return [];
+  if (!DASH.feed) return [];
   const x = dashNumbers(now);
   const next = x.q.due[0];
   const done = x.leads.reduce((s, l) => s + L.callsOf(l).filter((c) => dashSameDay(c.t, now)).length, 0);
@@ -189,7 +189,7 @@ async function dashLoad() {
   const [leads, home, visits, rep, mine] = await Promise.all([
     get('/api/leads', can('leads.view')), get('/api/dashboard', true), get('/api/leads/visits', can('leads.view')),
     get('/api/finance/report', can('finance.view') && !dashIsExpert()), get('/api/finance/mine', dashIsExpert() && can('account.own'))]);
-  DASH.leads = leads; DASH.cases = home ? home.cases : null; DASH.stages = home ? home.stages : {}; DASH.visits = (visits && visits.visits) || []; DASH.rep = rep; DASH.mine = mine;
+  DASH.feed = leads; DASH.cases = home ? home.cases : null; DASH.stages = home ? home.stages : {}; DASH.visits = (visits && visits.visits) || []; DASH.rep = rep; DASH.mine = mine;
   DASH.at = Date.now();
 }
 
