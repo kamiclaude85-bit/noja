@@ -74,7 +74,7 @@
   function build(kind, attrs, onValue) {
     attrs = { ...(attrs || {}) };
     const store = kind === 'money' ? (attrs.store === 'million' ? 'million' : 'toman') : 'plain';
-    const suffix = attrs.suffix || (kind === 'money' ? 'میلیون تومان' : '');
+    const suffix = attrs.suffix || (kind === 'money' ? (attrs.car ? 'میلیون' : 'میلیون تومان') : ''); // car fields: the words line says «تومان»
     // `car: true` = a car price (carToman). It applies to what is typed, never to a value the code put there.
     const car = kind === 'money' && !!attrs.car;
     const decimals = car || (kind === 'money' && store === 'toman');
@@ -95,7 +95,7 @@
       h('div', { class: 'money' }, input, unit), words, hint);
     let hintT = null; let fracRefused = false;
     const flashHint = () => { if (!hint) return; hint.hidden = false; clearTimeout(hintT); hintT = setTimeout(() => { hint.hidden = true; }, 3000); };
-    if (suffix) input.style.setProperty('--sfx', String(Array.from(car ? 'میلیارد تومان' : suffix).length));
+    if (suffix) input.style.setProperty('--sfx', String(Array.from(car ? 'میلیارد' : suffix).length));
 
     const raw = (el) => realValue.get.call(el);
     const setRaw = (el, v) => realValue.set.call(el, v);
@@ -123,7 +123,7 @@
     const tomanForWords = () => { const d = stored(); return store === 'million' && d ? `${d}000000` : d; };
     const paintWords = () => {
       if (words) { const w = moneyWords(tomanForWords()); words.textContent = w; words.hidden = !w; }
-      if (car && unit) unit.textContent = typed && isBillion(raw(input)) ? 'میلیارد تومان' : suffix;
+      if (car && unit) unit.textContent = typed && isBillion(raw(input)) ? 'میلیارد' : suffix;
     };
     /** a stored value in → the display out (what a call site sets with el.value = …) */
     const show = (v) => {
