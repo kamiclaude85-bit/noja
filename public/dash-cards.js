@@ -148,7 +148,7 @@ function dashBot() {
 
 function dashOwner(now) {
   const x = DASH.leads ? dashNumbers(now) : null;
-  const main = h('div', { class: 'db-col main' }); const side = h('div', { class: 'db-col side' });
+  const main = h('div', { class: 'db-col first' }); const side = h('div', { class: 'db-col extra' });
   if (x) {
     main.append(h('section', { class: 'card dash-card db-tasks', 'data-card': 'today' }, h('div', { class: 'card-h' }, h('h2', null, 'کارهای امروز')), dashTasks(x, false)));
     if (canAny(['dash.manager', 'reports.view'])) main.append(dashCard('experts', 'کارشناس‌ها', can('finance.view') ? ['گزارش کامل', '#/experts-acc'] : null, dashExperts(x, now)));

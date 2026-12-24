@@ -3,6 +3,19 @@
    Pages: dashboard, ads (follow-up), search, runs, live run, backup
    ========================================================= */
 
+/** A long list in pages: `size` rows and «نمایش بیشتر»; the count shown is remembered by `key` across redraws. */
+const PAGED = {};
+function pagedList(cls, items, render, size, key) {
+  const box = h('div');
+  const draw = () => {
+    const n = Math.max(size, PAGED[key] || size);
+    box.replaceChildren(h('ul', { class: cls }, items.slice(0, n).map(render)),
+      items.length > n ? h('button', { class: 'btn sm ghost', type: 'button', onclick: () => { PAGED[key] = n + size; draw(); } }, `نمایش بیشتر (${fa(items.length - n)})`) : document.createDocumentFragment());
+  };
+  draw();
+  return box;
+}
+
 function pageHead(title, sub, actions) {
   // The page title is already in the top bar; here only the description and actions.
   void title;
@@ -516,7 +529,7 @@ function carPicker({ ads, sel, go, noun = 'آگهی', extra }) {
     body = [
       classRow('origin', 'ساخت', ['ایرانی', 'مونتاژ', 'وارداتی']),
       classRow('body', 'بدنه', ['سدان', 'هاچبک', 'شاسی‌بلند', 'وانت', 'ون']),
-      h('div', { class: 'cp-grid' }, shown.map((b) => h('button', { type: 'button', class: 'cp-tile', onclick: () => go(b.models.size === 1 ? toModel(Array.from(b.models.keys())[0]) : { ...NONE, brand: b.key }) },
+      h('div', { class: 'cp-grid cp-brands' }, shown.map((b) => h('button', { type: 'button', class: 'cp-tile', onclick: () => go(b.models.size === 1 ? toModel(Array.from(b.models.keys())[0]) : { ...NONE, brand: b.key }) },
       h('b', null, b.label), count(b.n)))),
     list.length > shown.length ? h('button', { type: 'button', class: 'cp-more', onclick: () => { pickerAllBrands = true; if (refreshModelStrip) refreshModelStrip(); } }, `+ ${fa(list.length - shown.length)} برند دیگر`) : null];
   } else if (!model) {
@@ -1123,6 +1136,19 @@ function adStats() {
   return box;
 }
 
+/** «تماس‌های امروز»: the lead calls of today's queue, above the seller calls of the ads. */
+function leadCallsCard() {
+  const card = h('section', { class: 'card', 'data-card': 'lead-calls' }, h('div', { class: 'card-h' }, h('h2', null, 'تماس با لیدها'), h('a', { class: 'link', href: '#/leads' }, 'صف کامل')), h('div', { class: 'skeleton' }));
+  api('/api/leads').then((r) => {
+    const leads = (r.leads || []).filter((l) => !l.deleted);
+    const due = L.queue(leads, L.buildPlans(leads, Date.now()), Date.now()).due;
+    card.lastChild.replaceWith(due.length
+      ? pagedList('items', due, (l) => h('li', { class: 'item' }, h('a', { class: 'item-main', href: `#/leads?id=${encodeURIComponent(l.id)}` }, h('b', null, l.name || l.phone || 'بی‌نام'), h('small', null, l.urgentWhy || L.stageLabel(l)))), 8, 'leadCalls')
+      : h('p', { class: 'muted empty-line' }, 'برای امروز تماس لیدی نمانده.'));
+  }).catch((e) => card.lastChild.replaceWith(h('p', { class: 'muted' }, e.message)));
+  return card;
+}
+
 function renderAds(view, params) {
   const rawView = params.get('view') === 'sold' ? 'archive' : params.get('view'); // «حذف‌شده از سایت» is now inside the archive
   const viewName = AD_VIEWS[rawView] ? rawView : null;
@@ -1170,7 +1196,7 @@ function renderAds(view, params) {
   view.replaceChildren(h('div', { class: 'page wide' },
     pageHead('پیگیری آگهی‌ها', 'هر آگهی را مثل یک لید پیگیری کنید: تماس، قرار بازدید، یادداشت.', [citySelect(() => render()), periodSelect(() => render()), searchSel,
       h('a', { class: 'btn', href: '#/search' }, icon('plus', 'sm'), 'جستجوی جدید')]),
-    App.host ? adStats() : null, tabs, quick, strip, box));
+    App.host ? adStats() : null, viewName === 'calls' && App.host && can('leads.view') ? leadCallsCard() : null, tabs, quick, strip, box));
   drawStrip();
 
   const title = viewName ? AD_VIEWS[viewName] : (AD_TABS.find((t) => t[0] === tab) || [null, ''])[1];
@@ -1401,7 +1427,7 @@ function renderRuns(view) {
     nowCard = h('section', { class: 'card run-now idle' },
       h('div', { class: 'run-now-h' }, h('span', { class: 'live-pulse off', 'aria-hidden': 'true' }), h('b', null, off ? 'ربات خاموش است' : 'ربات بیکار است')),
       h('p', { class: 'muted' }, off ? 'کامپیوتر ربات روشن نیست؛ جستجوهای نوبت با روشن شدنش شروع می‌شوند.' : queue.length ? 'جستجوی بعدی نوبت تا چند ثانیهٔ دیگر شروع می‌شود.' : 'جستجویی در نوبت نیست.'),
-      h('a', { class: 'btn primary', href: '#/search' }, icon('plus', 'sm'), 'جستجوی جدید'));
+      null);
   }
 
   // ---- 2. waiting, in order ----
@@ -1422,9 +1448,9 @@ function renderRuns(view) {
 
   // ---- 3. done ----
   const STATUS = { done: ['تمام شد', 'ok'], stopped: ['متوقف شد', 'muted'], error: ['خطا', 'bad'] };
-  const past = runs.filter((r) => !ids.includes(r.id) && !ACTIVE_RUN.includes(r.status)).slice(0, 15);
+  const past = runs.filter((r) => !ids.includes(r.id) && !ACTIVE_RUN.includes(r.status));
   const historyCard = h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, icon('history', 'sm'), 'انجام‌شده')),
-    past.length ? h('ul', { class: 'items run-history' }, past.map((r) => {
+    past.length ? pagedList('items run-history', past, (r) => {
       const [label, cls] = STATUS[r.status] || [r.status, 'muted'];
       return h('li', { class: 'item' },
         h('a', { class: 'item-main', href: `#/run/${encodeURIComponent(r.id)}` },
@@ -1432,12 +1458,12 @@ function renderRuns(view) {
           h('small', null, site(r.criteria), ` ${agoFa(r.createdAt)} · ${fa(r.read)} آگهی خوانده شد${r.newCount != null ? ` · ${fa(r.newCount)} جدید` : ''}${r.criteria && r.criteria.auto ? ' · خودکار' : ''}`)),
         h('div', { class: 'item-actions' }, h('span', { class: `run-pill ${cls}` }, label),
           r.criteria ? h('button', { class: 'btn sm', type: 'button', title: 'همین جستجو دوباره', onclick: () => rerunSearch(r.criteria) }, icon('refresh', 'sm'), 'دوباره') : null));
-    })) : h('p', { class: 'muted empty-line' }, 'هنوز جستجویی تمام نشده.'));
+    }, 10, 'runs') : h('p', { class: 'muted empty-line' }, 'هنوز جستجویی تمام نشده.'));
 
   // ---- 4. saved searches ----
   const savedCard = App.searches.length ? h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, icon('search', 'sm'), 'جستجوهای ذخیره‌شده'),
     h('div', { class: 'card-actions' }, fillSearches().length ? h('button', { class: 'btn sm', type: 'button', onclick: () => deleteFillSearches(() => { if (PAGE.name === 'runs') renderRuns(view); }) }, icon('trash', 'sm'), 'حذف جستجوهای «تکمیل آمار»') : null, deleteAllSearchesButton(() => { if (PAGE.name === 'runs') renderRuns(view); }))),
-    h('ul', { class: 'items saved-list' }, App.searches.map((s) => h('li', { class: 'item' },
+    pagedList('items saved-list', App.searches, (s) => h('li', { class: 'item' },
       h('a', { class: 'item-main', href: `#/ads?search=${encodeURIComponent(s.key)}` }, h('b', null, describeCriteria(s.criteria), s.criteria && s.criteria.fill ? h('span', { class: 'search-tag' }, 'تکمیل آمار') : null),
         h('small', null, `${fa(s.count)} آگهی${s.lastRunAt ? ` · آخرین بررسی ${agoFa(s.lastRunAt)}` : ''}`),
         s.auto && s.auto.on ? h('small', { class: 'auto-line' }, icon('clock', 'sm'), autoLabel(s.auto)) : null),
@@ -1445,7 +1471,7 @@ function renderRuns(view) {
         icon('clock', 'sm'), 'خودکار') : null, s.criteria ? h('button', { class: 'btn sm', type: 'button', onclick: () => rerunSearch(s.criteria) },
         icon('refresh', 'sm'), 'بررسی جدیدها') : null,
       h('button', { class: 'btn danger-ghost sm', type: 'button', 'aria-label': 'حذف جستجو', title: 'حذف جستجو', onclick: () => deleteSearchDialog(s, () => renderRuns(view)) },
-        icon('trash', 'sm'))))))) : null;
+        icon('trash', 'sm')))), 10, 'saved')) : null;
 
   view.replaceChildren(h('div', { class: 'page' },
     pageHead('جستجوهای من', 'کاری که ربات الان می‌کند، جستجوهایی که در نوبت‌اند، و آن‌هایی که تمام شده‌اند.', h('a', { class: 'btn primary', href: '#/search' }, icon('plus', 'sm'), 'جستجوی جدید')),
@@ -1582,7 +1608,7 @@ function renderRunStatus() {
       break;
     case 'done': case 'stopped':
       ic = 'check'; cls = 'done'; pulse = false; pct = 1;
-      sub = 'آگهی‌ها در «پیگیری آگهی‌ها» هم هستند؛ آنجا تماس و بازدید را ثبت کنید.';
+      sub = 'آگهی‌ها در صفحهٔ «آگهی‌ها» هم هستند؛ آنجا تماس و بازدید را ثبت کنید.';
       actions = [h('a', { class: 'btn sm primary', href: '#/ads?stage=new' }, icon('list', 'sm'), 'رفتن به پیگیری')];
       break;
     case 'error':
@@ -1947,10 +1973,9 @@ function storyNotes(day, s) {
   return h('div', { class: 'story-notes' },
     m.stale ? h('div', { class: 'crm-alert' }, icon('alert'), `داده کهنه است: آخرین آگهی خوانده‌شده ${at} است (بیش از ۲ روز پیش)؛ تا ربات داده تازه نیاورد، استوری ساخته نمی‌شود.`) : null,
     h('small', { class: 'muted' }, `داده تا: ${at} — از ${src}`),
-    (m.cars || []).length ? h('div', { class: 'story-cars' }, m.cars.map((c) => h('span', { class: 'chip', title: c.file ? `فایل: media/cars/${c.file}` : '' }, c.name, c.kind === 'fresh' ? ' · تازه' : '', c.approx ? ' · تقریبی' : '', c.hasPhoto ? ` · عکس: ${{ maker: 'سازنده', commons: 'ویکی‌مدیا', ad: 'آگهی' }[c.source] || 'سازنده'}` : ' · بی‌عکس'))) : null,
-    (m.cars || []).some((c) => c.source === 'ad' || c.source === 'commons') ? h('small', { class: 'muted' }, 'عکس بد بود؟ یک عکس دلخواه را با همان نام فایل (با زدن روی نام ماشین دیده می‌شود) در پوشهٔ media/cars بگذارید تا جایگزین شود.') : null,
-    (m.noPhoto || []).length ? h('details', null, h('summary', null, `بی‌عکس‌ها (${fa(m.noPhoto.length)}) — عکس را در پوشهٔ media/cars با نام مدل بگذارید`),
-      h('ul', { class: 'items' }, m.noPhoto.map((x) => h('li', { class: 'item' }, h('div', { class: 'item-main' }, h('b', null, x.name), h('small', null, `${x.file} · ${fa(x.n)} آگهی`)))))) : null);
+    (m.cars || []).length ? h('div', { class: 'story-cars' }, m.cars.map((c) => h('span', { class: 'chip' }, c.name, c.kind === 'fresh' ? ' · تازه' : '', c.approx ? ' · تقریبی' : '', c.hasPhoto ? ` · عکس: ${{ maker: 'سازنده', commons: 'ویکی‌مدیا', ad: 'آگهی' }[c.source] || 'سازنده'}` : ' · بی‌عکس'))) : null,
+    (m.noPhoto || []).length ? h('details', null, h('summary', null, `بی‌عکس‌ها (${fa(m.noPhoto.length)})`),
+      h('ul', { class: 'items' }, m.noPhoto.map((x) => h('li', { class: 'item' }, h('div', { class: 'item-main' }, h('b', null, x.name), h('small', null, `${fa(x.n)} آگهی`)))))) : null);
 }
 
 /** «استوری روزانه»: a page of its own in the menu. PC panel only. */
@@ -1965,13 +1990,13 @@ function renderErrors(view) {
   const when = (t) => new Date(t).toLocaleString('fa-IR', { dateStyle: 'short', timeStyle: 'short' });
   const load = async () => {
     try {
-      const r = await api(`/api/errors?${new URLSearchParams({ source: sel.value, q: q.value.trim() })}`);
+      const r = await api(`/api/errors?${new URLSearchParams({ limit: 500, source: sel.value, q: q.value.trim() })}`);
       note.textContent = `${fa(r.total)} خطا (گروه‌بندی‌شده)؛ ${fa(r.keepDays)} روز اخیر نگه داشته می‌شود. شماره، توکن آگهی و کلیدها در لاگ ذخیره نمی‌شوند.`;
-      list.replaceChildren(...(r.errors.length ? r.errors.map((e) => h('div', { class: 'item err-row' },
+      list.replaceChildren(r.errors.length ? pagedList('items', r.errors, (e) => h('li', { class: 'item err-row' },
         h('div', { class: 'item-main' },
           h('b', { dir: 'auto' }, e.message),
           h('small', null, `${SRC[e.source] || e.source}${e.path ? ` · ${e.path}${e.line ? `:${fa(e.line)}` : ''}` : ''}${e.user ? ` · ${e.user}` : ''} · اولین: ${when(e.first_at)} · آخرین: ${when(e.last_at)}`)),
-        h('span', { class: 'run-pill' }, `${fa(e.n)} بار`))) : [h('p', { class: 'muted empty-line' }, 'خطایی ثبت نشده.')]));
+        h('span', { class: 'run-pill' }, `${fa(e.n)} بار`)), 30, 'errors') : h('p', { class: 'muted empty-line' }, 'خطایی ثبت نشده.'));
     } catch (e) { note.textContent = e.message; list.replaceChildren(); }
   };
   sel.addEventListener('change', load);
@@ -2004,8 +2029,7 @@ const SETTINGS_SECTIONS = [
   ['funds', 'صندوق‌ها', 'gauge', ['finance.settings'], 'host'],
   ['sources', 'منبع‌های لید', 'user', ['finance.settings'], 'host'],
   ['sms', 'پیامک', 'phone', ['settings.manage']],
-  ['notify', 'یادآور گوشی', 'bell', ['settings.manage']],
-  ['alerts', 'اعلان‌های من', 'bell', [], 'host'],
+  ['alerts', 'اعلان‌ها و یادآور', 'bell', []],
   ['bot', 'ربات و جستجو', 'sliders', ['market.bot']],
   ['cloud', 'پنل آنلاین', 'refresh', [], 'pc'],
   ['users', 'کاربران و نقش‌ها', 'user', ['users.manage'], 'host', '#/users'],
@@ -2017,7 +2041,7 @@ async function renderSettings(view, params = new URLSearchParams()) {
   // the online panel has no bot of its own (no «پنل آنلاین»); the PC has no users and no leads
   const sections = SETTINGS_SECTIONS.filter(([, , , perms, where]) => !(where === 'pc' && App.host) && !(where === 'host' && !App.host) && (!perms.length || canAny(perms)));
   if (!sections.length) { renderNoAccess(view); return; }
-  const want = params.get('tab');
+  const want = params.get('tab') === 'notify' ? 'alerts' : params.get('tab');
   const tab = (sections.find((x) => x[0] === want && !x[5]) || sections.find((x) => x[0] === 'bot') || sections.find((x) => !x[5]))[0];
   const body = h('div', { class: 'settings-body' });
   view.replaceChildren(h('div', { class: 'page set-hub' },
@@ -2030,8 +2054,12 @@ async function renderSettings(view, params = new URLSearchParams()) {
   else if (tab === 'funds') drawFunds(body);
   else if (tab === 'sources') drawSources(body);
   else if (tab === 'sms') renderNotify(body, 'sms');
-  else if (tab === 'notify') renderNotify(body);
-  else if (tab === 'alerts') renderAlertsSettings(body);
+  else if (tab === 'alerts') {
+    const mine = h('div'); const phone = h('div');
+    body.replaceChildren(mine, phone);
+    if (App.host) renderAlertsSettings(mine);
+    if (!App.host || can('settings.manage')) renderNotify(phone);
+  }
   else if (tab === 'bot') {
     body.replaceChildren(capsCard(), lifeCard(), dailyCheckCard(allAds().map((a) => ({ a, f: adFlags(a) }))) || '',
       botVersionCard(), savedSearchesCard(() => renderSettings(view, params)), App.host ? '' : siteLoginCard(), App.host ? '' : quitCard());

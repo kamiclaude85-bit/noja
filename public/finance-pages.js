@@ -308,7 +308,7 @@ function ldTradeBlock(l) {
     if (rc) kids.push(h('div', { class: `ld-refund${rc.late ? ' bad' : ''}` }, h('span', null, rc.late ? 'طلب (عقب‌افتاده)' : 'طلب'), h('b', null, fnT(rc.remaining))));
     if (d.kind) kids.push(h('small', { class: 'muted' }, `پول رسیده تا امروز: درآمد ${fnT(d.events.reduce((a, e) => a + e.income, 0))} · سهم کارشناس کل ${fnT(d.expert)} · هزینهٔ مستقیم ${fnT(d.cost)} · سود ${fnT(d.profit)}`));
     if (edit) {
-      const fp = moneyField({ value: t.finalPrice || '', placeholder: 'مثلاً ۱۵۰۰' });
+      const fp = moneyField({ car: true, value: t.finalPrice || '', placeholder: 'مثلاً ۱۵۰۰' });
       const ra = moneyField({ value: t.reducedAmount || '', placeholder: 'مثلاً ۱۰' });
       const sd = fnDateField(t.saleDate || '', { placeholder: 'خالی = امروز', empty: true });
       const costs = (t.directCosts || []).map((c) => ({ ...c }));

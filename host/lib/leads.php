@@ -561,6 +561,7 @@ function lead_patch(string $id, array $b): array {
 
 /** What changed in a lead, for the activity log: one row per field (edits in a row merge into one); the phone number itself never goes in. */
 function lead_log_change(array $old, array $new): void {
+    if (empty($old['parsed']) && !empty($new['parsed'])) return; // the panel read the lead's text by itself: nobody edited anything
     $label = trim((string) ($new['name'] ?? '')) !== '' ? (string) $new['name'] : 'لید';
     foreach (['stage' => 'مرحله', 'type' => 'نوع', 'name' => 'نام', 'city' => 'شهر', 'source' => 'منبع', 'urgent' => 'فوری'] as $f => $fa) {
         $a = $old[$f] ?? null; $b = $new[$f] ?? null;

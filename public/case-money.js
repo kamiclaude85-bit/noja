@@ -50,7 +50,7 @@ function cmStepAction(it) {
 }
 
 function cmPriceDialog(it) {
-  const price = moneyField({ store: 'toman', value: it.p.price ? String(it.p.price) : '', placeholder: 'قیمت توافقی' });
+  const price = moneyField({ car: true, store: 'toman', value: it.p.price ? String(it.p.price) : '', placeholder: 'قیمت توافقی' });
   const err = h('p', { class: 'form-error', role: 'alert' });
   const hint = h('p', { class: 'muted' }, `کارمزد ۱٫۵٪ از همین قیمت محاسبه می‌شود و برای تأیید مالک به دفتر می‌رود.`);
   openDialog(`خریده شد: «${it.p.title || 'آگهی'}»`, dsDialogBody([dsSection('قیمت توافقی', [dsWide(cmField('قیمت توافقی (میلیون تومان)', price)), dsWide(hint)])], err), (close) => [

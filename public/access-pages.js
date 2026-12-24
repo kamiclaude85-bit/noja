@@ -213,15 +213,15 @@ async function renderActivity(view) {
   let first = true;
   const load = async () => {
     try {
-      const r = await api(`/api/activity?${new URLSearchParams({ actor: actor.value, action: action.value, q: q.value.trim() })}`);
+      const r = await api(`/api/activity?${new URLSearchParams({ limit: 500, actor: actor.value, action: action.value, q: q.value.trim() })}`);
       if (first) { actor.replaceChildren(h('option', { value: '' }, 'همهٔ کاربران'), ...r.users.map((u) => h('option', { value: u.id }, u.name))); first = false; }
       const on = r.users.filter((u) => u.online);
       online.textContent = on.length ? `آنلاین: ${on.map((u) => u.name).join('، ')}` : 'الان کسی آنلاین نیست.';
       note.textContent = `${fa(r.log.length)} مورد؛ ${fa(r.keepDays)} روز اخیر نگه داشته می‌شود. شمارهٔ تلفن در لاگ ذخیره نمی‌شود.`;
-      list.replaceChildren(...(r.log.length ? r.log.map((e) => h('div', { class: 'item act-row' },
+      list.replaceChildren(r.log.length ? pagedList('items', r.log, (e) => h('li', { class: 'item act-row' },
         h('div', { class: 'item-main' },
           h('b', null, `${ACT_LABEL[e.action] || e.action}${e.target ? ` — ${e.target}` : ''}`),
-          h('small', null, `${e.actor_name || 'ناشناس'} · ${whenShort(e.at)} · ${e.device || ''}${e.detail ? ` · ${e.detail}` : ''}`)))) : [h('p', { class: 'muted empty-line' }, 'موردی نیست.')]));
+          h('small', null, `${e.actor_name || 'ناشناس'} · ${whenShort(e.at)} · ${e.device || ''}${e.detail ? ` · ${e.detail}` : ''}`))), 30, 'activity') : h('p', { class: 'muted empty-line' }, 'موردی نیست.'));
     } catch (e) { note.textContent = e.message; list.replaceChildren(); }
   };
   for (const el of [actor, action]) el.addEventListener('change', load);

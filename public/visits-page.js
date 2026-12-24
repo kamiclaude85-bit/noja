@@ -50,7 +50,7 @@ function ldVisitDialog(l, visit, preset) {
   const items = m && m.items ? m.items.slice(0, 12) : [];
   const title = h('input', { value: v.carTitle || '', placeholder: 'مثلاً پژو ۲۰۶ تیپ ۲ مدل ۱۳۹۷' });
   const url = h('input', { dir: 'ltr', value: v.carUrl || '', placeholder: 'لینک آگهی (اختیاری)' });
-  const price = moneyField({ value: v.price || '', placeholder: 'قیمت' });
+  const price = moneyField({ car: true, value: v.price || '', placeholder: 'قیمت' });
   let token = v.adToken || '';
   const pick = items.length ? h('select', { 'aria-label': 'خودرو از آگهی‌های جورشده' }, h('option', { value: '' }, 'یکی از آگهی‌های جورشده…'),
     items.map((x, i) => h('option', { value: i }, `${x.post.title} — ${ldFaPrice(x.post.price)}`))) : null;

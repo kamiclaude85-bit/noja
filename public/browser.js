@@ -693,7 +693,7 @@ function crmSection(p) {
     onchange: (e) => act({ action: 'set', phone: e.target.value }) });
   const tel = c.phone ? `tel:${P.toEnDigits(c.phone).replace(/[^\d+]/g, '')}` : null;
 
-  const offer = moneyField({ placeholder: 'مثلاً ۱۵۰۰', value: c.offer ? String(Math.round(c.offer)) : '', 'aria-label': 'قیمت پیشنهادی من',
+  const offer = moneyField({ car: true, placeholder: 'مثلاً ۱۵۰۰', value: c.offer ? String(Math.round(c.offer)) : '', 'aria-label': 'قیمت پیشنهادی من',
     onchange: (e) => { const n = numIn(moneyDigits(e.target.value)); act({ action: 'set', offer: n == null ? null : n }); } });
 
   const noteBox = h('textarea', { rows: 2, placeholder: 'یادداشت: چه گفت؟ چه چیزی را باید بپرسم؟' });

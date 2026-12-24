@@ -493,8 +493,8 @@ textarea { font: inherit; color: inherit; }
 .db .card { margin: 0; min-width: 0; }
 .db-cols { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-4); }
 .db-col { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
-.db-col.main { flex: 3 1 520px; }
-.db-col.side { flex: 2 1 340px; }
+.db-col.first { flex: 3 1 520px; }
+.db-col.extra { flex: 2 1 340px; }
 .db-rows { list-style: none; margin: 0; padding: 0; }
 .db-rows > li + li { border-top: 1px solid var(--line); }
 .db-row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) 0; }
@@ -529,7 +529,18 @@ textarea { font: inherit; color: inherit; }
 .ad-stats > summary { display: inline-flex; list-style: none; cursor: pointer; }
 .ad-stats[open] > summary { margin-bottom: var(--sp-3); }
 @media (max-width: 640px) {
-  .db-col.main, .db-col.side { flex-basis: 100%; }
+  .db-col.first, .db-col.extra { flex-basis: 100%; }
   .db [data-card="experts"] { display: none; } /* the approved phone design has no experts table */
   .db-row .btn { padding-inline: var(--sp-3); }
 }
+
+/* brands as small chips, not tiles */
+.cp-grid.cp-brands { display: flex; flex-wrap: wrap; }
+.cp-grid.cp-brands .cp-tile { flex-direction: row; align-items: center; gap: 6px; min-height: 36px; padding: 4px 12px; }
+.story-cars { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-block: var(--sp-2); }
+.story-notes small, .story-notes details { display: block; margin-top: var(--sp-2); }
+/* the two budget fields of the search form keep a gap on a 360px phone */
+.budget-form .search-row.two { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--sp-3); }
+.budget-form .search-row.two .money-field { min-width: 0; width: 100%; }
+/* payment-gateway rows wrap instead of pushing their delete button off a phone */
+.settings-body .ld-svc .crm-row { flex-wrap: wrap; }

@@ -57,13 +57,13 @@ function csDraw() {
   const done = qn ? doneAll.filter((c) => P.normalizeText(`${c.name || ''} ${c.phone || ''} ${cars(c)}`).includes(qn)) : doneAll;
   const list = CS.tab === 'deleted' ? CS.deleted : CS.tab === 'done' ? done : all.filter((c) => CS.stage === 'all' || c.stage === CS.stage);
   view.replaceChildren(h('div', { class: 'page cs-page' },
-    pageHead('پرونده‌های فعال', 'خریدارانی که پیش‌پرداختشان تأیید شده و به پرونده تحویل شده‌اند.'),
+    pageHead('پرونده‌های فعال', 'خریدارانی که پیش‌پرداختشان تأیید شده و به پرونده تحویل شده‌اند.',
+      App.perms && App.perms.includes('*') ? h('button', { class: 'btn ghost sm', type: 'button', onclick: csTestCreate }, icon('plus', 'sm'), 'پروندهٔ آزمایشی') : null),
     h('div', { class: 'kpis cs-kpis' },
       kpi('فعال', fa(n('active')), 'در جست‌وجوی خودرو'),
       kpi('بازدید و کارشناسی', fa(n('visit', 'inspect'))),
       kpi('مبایعه تا انتقال', fa(n('sale', 'transfer'))),
       kpi('مجموع دریافتی', csMoney(received), 'پیش‌پرداخت و کارمزد منهای بازپرداخت')),
-    App.perms && App.perms.includes('*') ? h('div', { class: 'cs-test' }, h('button', { class: 'btn', type: 'button', onclick: csTestCreate }, 'پروندهٔ آزمایشی')) : null,
     csUndoBar(),
     csPendingBox(),
     h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, tab('live', 'فعال', all.length), tab('done', 'پرونده مشتریان', doneAll.length), tab('deleted', 'حذف‌شده‌ها', CS.tab === 'deleted' ? CS.deleted.length : null)),
