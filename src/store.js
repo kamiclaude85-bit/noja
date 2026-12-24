@@ -54,6 +54,7 @@ class Store {
     this.adsFile = path.join(dataDir, 'ads.json');
     this.db = { ads: {}, searches: {}, version: 0 };
     try { this.db = { ads: {}, searches: {}, version: 0, ...JSON.parse(fs.readFileSync(this.adsFile, 'utf8')) }; } catch (_) { /* empty */ }
+    require('./parser').setMarketNames(this.marketNames());
     this.reclassifyAll();
     this.migrateSeen();
     this.fillNewCarHistory();
@@ -141,6 +142,34 @@ class Store {
   life() {
     const s = this.db.searches[LIFE_KEY];
     return require('./deals').cleanLife(s && s.criteria && s.criteria.life);
+  }
+
+  /** The market names in use: the online panel's (synced) and this PC's own; a deleted one is kept but left out. */
+  marketNames() {
+    return (this.db.hostMarketNames || []).concat((this.db.marketNames || []).filter((x) => !x.deleted));
+  }
+
+  saveMarketName(body) {
+    const P = require('./parser');
+    const item = P.cleanMarketName({ ...body, id: `M${Date.now().toString(36)}` });
+    if (!item) return null;
+    this.db.marketNames = [...(this.db.marketNames || []), item];
+    P.setMarketNames(this.marketNames());
+    this.scheduleFlush();
+    return item;
+  }
+
+  deleteMarketName(id) {
+    for (const x of this.db.marketNames || []) if (x.id === id) x.deleted = Date.now();
+    require('./parser').setMarketNames(this.marketNames());
+    this.scheduleFlush();
+  }
+
+  setHostMarketNames(list) {
+    if (JSON.stringify(list) === JSON.stringify(this.db.hostMarketNames || [])) return;
+    this.db.hostMarketNames = list;
+    require('./parser').setMarketNames(this.marketNames());
+    this.scheduleFlush();
   }
 
   setLife(life) {
@@ -433,7 +462,7 @@ class Store {
     }
     this.backupNow(true);
     // the mark of the last «حذف همهٔ جستجوها» stays: the searches brought back are wanted again
-    this.db = { ads: db.ads, searches: db.searches, version: (this.db.version || 0) + 1, wipedAt: this.db.wipedAt || 0 };
+    this.db = { ads: db.ads, searches: db.searches, version: (this.db.version || 0) + 1, wipedAt: this.db.wipedAt || 0, marketNames: this.db.marketNames, hostMarketNames: this.db.hostMarketNames };
     this.reclassifyAll();
     this.markAllChanged();
     this.flush();

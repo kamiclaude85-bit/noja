@@ -316,6 +316,34 @@ function delete_all_searches(bool $withRuns, string $by): array {
     return ['removed' => $removed, 'removedRuns' => $runs, 'droppedQueue' => $q->rowCount(), 'backup' => $backup, 'at' => $at];
 }
 
+// ---------- market names («سراتو YD») saved by users; deleting only marks ----------
+function market_names(): array {
+    return array_values(array_filter(kv_get('market_names', []) ?: [], function ($x) { return empty($x['deleted']); }));
+}
+
+function market_name_save(array $b): ?array {
+    $text = function ($v) { return mb_substr(trim((string) preg_replace('/\s+/u', ' ', (string) (is_scalar($v) ? $v : ''))), 0, 60); };
+    $name = $text($b['name'] ?? '');
+    $models = array_slice(array_values(array_filter(array_map($text, (array) ($b['models'] ?? [])), 'strlen')), 0, 3);
+    $min = (int) ($b['yearMin'] ?? 0);
+    $max = (int) ($b['yearMax'] ?? 0);
+    $year = function (int $y) { return ($y >= 1300 && $y <= 1500) || ($y >= 1950 && $y <= 2100); };
+    if (mb_strlen($name) < 2 || !$models || !$year($min) || !$year($max) || $min > $max || ($min > 1700) !== ($max > 1700)) return null;
+    $item = ['id' => 'M' . bin2hex(random_bytes(6)), 'name' => $name, 'models' => $models, 'yearMin' => $min, 'yearMax' => $max, 'at' => now_ms()];
+    $all = kv_get('market_names', []) ?: [];
+    if (count($all) >= 500) return null;
+    $all[] = $item;
+    kv_set('market_names', $all);
+    return $item;
+}
+
+function market_name_delete(string $id): void {
+    $all = kv_get('market_names', []) ?: [];
+    foreach ($all as &$x) if ($x['id'] === $id) $x['deleted'] = now_ms();
+    unset($x);
+    kv_set('market_names', $all);
+}
+
 // ---------- bot runs ----------
 function save_run(array $run): void {
     if (empty($run['id']) || !preg_match('/^[A-Za-z0-9_-]{1,64}$/', (string) $run['id'])) return;
@@ -534,7 +562,7 @@ function bot_sync(array $in): array {
 
     notify_tick();
     backup_now(false);
-    return ['ok' => true, 'accepted' => $accepted, 'gone' => $goneDone, 'cursor' => (int) kv_get('seq', 0), 'crm' => $crm, 'queue' => $queue, 'wipedAt' => $wiped];
+    return ['ok' => true, 'accepted' => $accepted, 'gone' => $goneDone, 'cursor' => (int) kv_get('seq', 0), 'crm' => $crm, 'queue' => $queue, 'wipedAt' => $wiped, 'marketNames' => market_names()];
 }
 
 // ---------- backups (one per day, kept 30 days; outside the web via .htaccess) ----------

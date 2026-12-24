@@ -499,7 +499,11 @@ const ldList = (s) => String(s || '').split(/[،,]/).map((x) => x.trim()).filter
 const ldNum = (s) => { const n = P.parseNumber(s); return n == null ? null : n; };
 /** Model names typed by hand → catalog keys (the same names the ads have), via the request reader. */
 function ldModels(s) {
-  return ldList(s).map((name) => { const f = LP.findModels(LP.norm(name)); return f.models[0] ? { label: name, keys: f.models[0].keys } : { label: name, keys: [] }; });
+  return ldList(s).map((name) => {
+    const market = P.marketName(name); // «سراتو YD»: that model and its years
+    if (market) return LP.marketItem(market);
+    const f = LP.findModels(LP.norm(name)); return f.models[0] ? { label: name, keys: f.models[0].keys } : { label: name, keys: [] };
+  });
 }
 async function ldSaveEdit(l, form) {
   const v = (k) => { const el = form.querySelector(`[data-k="${k}"]`); return el ? (el.type === 'checkbox' ? el.checked : el.value) : undefined; };
@@ -652,15 +656,21 @@ async function ldMakeSearch(l, model) {
   const label = model ? model.label : `بودجهٔ ${formatPrice(w.priceMin || 0)} تا ${formatPrice(w.priceMax || 0)}`;
   const cityName = (w.visitCity || l.city || '').split('،')[0].trim();
   const city = (CITIES.find(([, n]) => n === cityName) || ['tehran'])[0];
-  const known = !model || P.marketAlias(model.label) || catalogItems().some((x) => P.normalizeText(x.fa).includes(P.normalizeText(model.label.replace(/\s*\(.*\)$/, ''))));
+  const market = model && P.marketName(model.label);
+  const known = !model || market || catalogItems().some((x) => P.normalizeText(x.fa).includes(P.normalizeText(model.label.replace(/\s*\(.*\)$/, ''))));
   const warn = known ? '' : `\n\nهشدار: «${model.label}» در فهرست خودروها نیست؛ دیوار فقط جستجوی متنی می‌کند و باما، همراه مکانیک و خودرو۴۵ آن را پیدا نمی‌کنند.`;
   if (!confirm(`جستجوی «${label}» در ${CITY_NAME[city] || city} ساخته و ربات برایش فرستاده شود؟${warn}`)) return;
   try {
     // the exact address Divar takes for the model (its catalog), when the catalog has it; else the name as text
-    const item = model ? catalogItems().find((x) => !x.brand && P.normalizeText(x.fa) === P.normalizeText(model.label)) : null;
+    const name = market ? market.models[0] : model ? model.label : '';
+    const item = model ? catalogItems().find((x) => !x.brand && P.normalizeText(x.fa) === P.normalizeText(name)) : null;
+    // the name's years, narrowed by the lead's own
+    let years = { min: w.yearMin || null, max: w.yearMax || null };
+    if (market) years = P.marketYears(market, w.yearMin, w.yearMax) || { min: market.yearMin, max: market.yearMax };
+    const only = market ? { models: market.models, yearMin: years.min, yearMax: years.max, not: market.not } : undefined;
     const top = w.priceMax ? Math.round(w.priceMax * (model ? 1.1 : 1)) : '';
-    const searchUrl = item ? divarBudgetUrl(item.path, { city, max: top, yearMin: w.yearMin || '', yearMax: w.yearMax || '' }) : '';
-    await startScan({ searchUrl: searchUrl || undefined, query: model ? model.label.replace(/\s*\(.*\)$/, '') : '', city, yearMin: w.yearMin || null, yearMax: w.yearMax || null, priceMin: model ? null : w.priceMin || null, priceMax: w.priceMax ? Math.round(w.priceMax * (model ? 1.1 : 1)) : null, maxAgeDays: 10, maxAds: 60 });
+    const searchUrl = item ? divarBudgetUrl(item.path, { city, max: top, yearMin: years.min || '', yearMax: years.max || '' }) : '';
+    await startScan({ searchUrl: searchUrl || undefined, query: model ? name.replace(/\s*\(.*\)$/, '') : '', only, city, yearMin: years.min, yearMax: years.max, priceMin: model ? null : w.priceMin || null, priceMax: w.priceMax ? Math.round(w.priceMax * (model ? 1.1 : 1)) : null, maxAgeDays: 10, maxAds: 60 });
   } catch (e) { toast(e.message, 'err'); }
 }
 

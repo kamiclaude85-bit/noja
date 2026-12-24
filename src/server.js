@@ -61,6 +61,8 @@ function cleanCriteria(b) {
     keyword: String(b.keyword || '').trim().slice(0, 50),
     yearMin: year(b.yearMin),
     yearMax: year(b.yearMax),
+    // a market name picked in the car search («سراتو YD»): that model and its years only
+    only: b.only ? P.cleanMarketName({ name: 'only', ...b.only }) : null,
     priceMin: num(b.priceMin),
     priceMax: num(b.priceMax),
     mileageMax: num(b.mileageMax),
@@ -183,6 +185,14 @@ function createServer({ scanner, store, context, notifier, cloud, story = null, 
         } catch (e) { return send(res, 404, { error: e.message }); }
       }
       // How long an ad stays «فعال» / «قدیمی»: { activeDays: 3, oldDays: 10 }.
+      // market names saved by users: this PC's own and, read-only, the online panel's
+      if (p === '/api/market-names' && req.method === 'GET') return send(res, 200, { items: store.marketNames() });
+      if (p === '/api/market-names' && req.method === 'POST') {
+        const item = store.saveMarketName(await readBody(req));
+        return item ? send(res, 200, { item, items: store.marketNames() }) : send(res, 400, { error: 'نام، مدل و بازهٔ سال را درست وارد کنید.' });
+      }
+      const nameId = /^\/api\/market-names\/(M[a-z0-9]+)$/.exec(p);
+      if (nameId && req.method === 'DELETE') { store.deleteMarketName(nameId[1]); return send(res, 200, { items: store.marketNames() }); }
       if (p === '/api/life' && req.method === 'POST') {
         const life = store.setLife(await readBody(req));
         if (cloud) cloud.syncSoon();

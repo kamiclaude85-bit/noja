@@ -13,6 +13,8 @@
 (function (root) {
   'use strict';
 
+  const P = root.NojaParser || (typeof require === 'function' ? require('./parser') : null);
+
   const en = (s) => String(s == null ? '' : s).replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d));
 
   /** Lower-case, English digits, one kind of «ی» and «ک», ZWNJ as a space, thousands written together. */
@@ -72,6 +74,7 @@
     A(/لاماری\s*اکو/, 'لاماری اکو'),
     A(/لاماری/, ['لاماری اکو', 'لاماری ایما', 'لاماری نئو', 'لاماری هیرکانی']),
     A(/اسپورتیج/, 'کیا اسپورتیج'),
+    A(/سراتو\s*(yd|وای\s*دی)/, 'کیا سراتو'), // a market name: parser.js gives its years
     A(/سراتو\s*(وارداتی|خارجی)/, 'کیا سراتو'),
     A(/سراتو\s*(سایپایی|سایپا|مونتاژ)/, 'کیا سراتو مونتاژ'),
     A(/سراتو/, ['کیا سراتو', 'کیا سراتو مونتاژ']),
@@ -105,6 +108,9 @@
   /** Pieces of the text: sentences and parts between «،؛:()» — a model's own piece decides «حذف». */
   const clauses = (t) => t.split(/[.؛;،,:()\n]|\s-\s|—/).map((s) => s.trim()).filter(Boolean);
 
+  /** A market name as a wanted model: its catalog models, its years and the words it leaves out. */
+  const marketItem = (e) => ({ label: P.marketLabel(e), keys: e.models.slice(), yearMin: e.yearMin, yearMax: e.yearMax, ...(e.not ? { not: e.not.slice() } : {}) });
+
   /** Models named in a text: { models: [{label, keys}], exclude: [{label, keys}], rest } (rest = text without the names). */
   function findModels(t) {
     const models = [];
@@ -125,7 +131,8 @@
           // «سراتو وارداتی با فیس جدیدتر از سراتو سایپایی»: a comparison, not a wish
           const compared = /(تر|بهتر)\s*از\s*$/.test(c.slice(0, m.index));
           const label = names.length === 1 ? names[0] : names[0].replace(/\s*(وارداتی|مونتاژ|صندوق دار|تک دیفرانسیل)$/, '');
-          const item = { label, keys: names };
+          const market = P && P.marketName(m[0]);
+          const item = market ? marketItem(market) : { label, keys: names };
           const id = names.join('|');
           const aboutStory = story && /درباره\s*$/.test(c.slice(0, m.index));
           if (!aboutStory && !compared && !seen.has(id)) { seen.add(id); (NEG.test(cl) ? exclude : models).push(item); }
@@ -475,7 +482,7 @@
     };
   }
 
-  const api = { parseRequest, wantLine, norm, findModels, moneyIn, MODELS, fieldsOf, importRow };
+  const api = { parseRequest, wantLine, norm, findModels, marketItem, moneyIn, MODELS, fieldsOf, importRow };
   root.NojaLeadParse = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

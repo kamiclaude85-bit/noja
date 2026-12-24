@@ -373,6 +373,20 @@ try {
     if ($path === '/market-snapshot' && $method === 'GET') json_out(200, market_snap_get());
     if ($path === '/market-snapshot' && $method === 'POST') json_out(200, market_snap_put());
 
+    if ($path === '/market-names' && $method === 'GET') json_out(200, ['items' => market_names()]);
+    if ($path === '/market-names' && $method === 'POST') {
+        $item = market_name_save(body_json(5000));
+        if (!$item) json_out(400, ['error' => 'نام، مدل و بازهٔ سال را درست وارد کنید.']);
+        act_log('settings_change', 'نام بازار', $item['name']);
+        json_out(200, ['item' => $item, 'items' => market_names()]);
+    }
+    if (preg_match('#^/market-names/(M[a-f0-9]{12})$#', $path, $m) && $method === 'DELETE') {
+        if (!perm_is_owner()) json_out(403, ['error' => 'حذف نام فقط با مالک است.']);
+        market_name_delete($m[1]);
+        act_log('settings_change', 'حذف نام بازار', '');
+        json_out(200, ['items' => market_names()]);
+    }
+
     // ---------- the daily story (sent by the bot, see /bot/story) ----------
     if ($path === '/story' && $method === 'GET') json_out(200, story_info());
     if (preg_match('#^/story/(\d{4}-\d{2}-\d{2})/([\w.-]+)$#', $path, $m) && $method === 'GET') {

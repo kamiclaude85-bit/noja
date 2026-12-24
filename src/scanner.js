@@ -735,7 +735,7 @@ class Scanner {
     await this.gotoChecked(run, page, B.HOST + '/car');
     await this.idle(H.natural(1200, 2600));
     let target = B.HOST + '/car';
-    const query = c.query && (P.marketAlias(c.query) || [c.query])[0];
+    const query = c.query && ((P.marketName(c.query) || {}).models || [c.query])[0];
     if (query) {
       const make = B.pickLink(await page.evaluate(S.collectBamaLinks).catch(() => []), query);
       if (!make) throw new Error('«' + c.query + '» در فهرست برندهای باما پیدا نشد.');
@@ -773,7 +773,7 @@ class Scanner {
     await this.gotoChecked(run, page, s.host + s.start);
     await this.idle(H.natural(1500, 3200));
     let path = s.start;
-    const query = c.query && (P.marketAlias(c.query) || [c.query])[0];
+    const query = c.query && ((P.marketName(c.query) || {}).models || [c.query])[0];
     if (query) {
       let pick = null;
       if (site === 'k45') {

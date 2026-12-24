@@ -447,15 +447,73 @@
     'بنز', 'بی‌ام‌و', 'ب‌ام‌و', 'فولکس', 'فولکس‌واگن', 'شورولت', 'فورد', 'لکسوس', 'جک', 'چری', 'ام‌وی‌ام', 'هایما', 'لیفان', 'جیلی', 'بسترن',
     'دانگ‌فنگ', 'دنگ‌فنگ', 'بایک', 'کی‌ام‌سی', 'فیدلیتی', 'دیگنیتی', 'سانگ‌یانگ', 'تارا', 'آریسان', 'زامیاد', 'مدیران', 'کرمان', 'لاماری', 'جیپ', 'لندرور', 'پورشه', 'آئودی', 'ولوو', 'سیتروئن'];
 
-  // Common market names → the catalog models they mean (matched against the whole typed name).
-  const MARKET_ALIASES = [
-    { re: /^(?:کیا )?سراتو (?:yd|وای ?دی)$/i, models: ['کیا سراتو', 'کیا سراتو مونتاژ'] },
+  // ---------- market names ----------
+  // What people call a car → the catalog models and model years it means. One small table:
+  // these built-in rows, plus the rows users saved («یادت بماند», kept on the server).
+  const MARKET_SEED = [
+    // imported third generation; Saipa's «مونتاژ» is another generation (TD) and is not included
+    { name: 'سراتو YD', also: ['سراتو وای دی'], label: 'کیا سراتو YD', models: ['کیا سراتو'], yearMin: 2014, yearMax: 2018, not: ['کوپه'] },
   ];
-  /** «سراتو YD» → ['کیا سراتو', 'کیا سراتو مونتاژ']; null when the name is not a market name. */
-  function marketAlias(name) {
-    const n = normalizeText(name).replace(/\u200c/g, ' ').replace(/\s+/g, ' ').trim();
-    const hit = MARKET_ALIASES.find((a) => a.re.test(n));
-    return hit ? hit.models.slice() : null;
+  let savedNames = [];
+  /** The rows saved by users; a row that is not well formed is left out. */
+  function setMarketNames(list) { savedNames = (list || []).map(cleanMarketName).filter(Boolean); }
+  const marketList = () => MARKET_SEED.concat(savedNames);
+  /** A row as it may be kept: { id?, name, label?, models, yearMin, yearMax, not? } or null. */
+  function cleanMarketName(e) {
+    if (!e || typeof e !== 'object') return null;
+    const text = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, 60);
+    const models = (Array.isArray(e.models) ? e.models : []).map(text).filter(Boolean).slice(0, 3);
+    const name = text(e.name);
+    const yearMin = normalizeYear(e.yearMin);
+    const yearMax = normalizeYear(e.yearMax);
+    if (name.length < 2 || !models.length || !yearMin || !yearMax || (yearMin > 1700) !== (yearMax > 1700) || yearMin > yearMax) return null;
+    const out = { name, models, yearMin, yearMax };
+    if (e.id) out.id = text(e.id);
+    if (e.label) out.label = text(e.label);
+    if (Array.isArray(e.not) && e.not.length) out.not = e.not.map(text).filter(Boolean).slice(0, 5);
+    return out;
+  }
+  const marketFold = (t) => normalizeText(String(t || '').replace(/\([^)]*\)/g, ' ')).toLowerCase().replace(/\u200c/g, ' ')
+    .replace(/وای ?دی/g, 'yd').replace(/[\s\-_./،,+]+/g, '');
+  // the name as typed, and with the make in front («کیا سراتو YD»)
+  const marketForms = (e) => {
+    const make = e.models[0].split(' ')[0];
+    return [e.name, ...(e.also || [])].flatMap((n) => [n, `${make} ${n}`]).concat(e.label || []).map(marketFold);
+  };
+  /** The row a whole typed name (or a chip's label) means, or null. */
+  function marketName(text) {
+    const q = marketFold(text);
+    return (q && marketList().find((e) => marketForms(e).includes(q))) || null;
+  }
+  /** Rows to suggest while a name is being typed («سراتو» → «سراتو YD»). */
+  function marketSuggest(text) {
+    const q = marketFold(text);
+    if (q.length < 3) return [];
+    return marketList().filter((e) => q !== marketFold(e.models[0].split(' ')[0]) && marketForms(e).some((f) => f.startsWith(q)));
+  }
+  const marketLabel = (e) => `${e.label || e.name} (${toFaDigits(e.yearMin)}–${toFaDigits(e.yearMax)})`;
+  const westYear = (y) => (y > 1700 ? y : y + 621);
+  /** The years to search: the row's, narrowed by what the user typed; null when the two do not meet. */
+  function marketYears(e, userMin, userMax) {
+    const own = (v) => (v == null ? null : e.yearMin > 1700 ? westYear(v) : shamsiYear(v));
+    const min = Math.max(e.yearMin, own(userMin) || e.yearMin);
+    const max = Math.min(e.yearMax, own(userMax) || e.yearMax);
+    return min > max ? null : { min, max };
+  }
+  /**
+   * Is the ad this car? Its model must be one of the row's, without the words the row leaves out,
+   * and its year (when the row has years) inside them; an ad with no year passes unless `strict`.
+   */
+  function marketMatch(post, e, strict) {
+    if (!post || !e) return false;
+    const key = modelOf(post).key;
+    if (!e.models.some((m) => modelOf({ brand: m }).key === key)) return false;
+    const hay = normalizeText(`${post.brand || ''} ${post.title || ''}`);
+    if ((e.not || []).some((w) => hay.includes(normalizeText(w)))) return false;
+    if (!e.yearMin && !e.yearMax) return true;
+    if (post.year == null) return !strict;
+    const y = westYear(post.year);
+    return (!e.yearMin || y >= westYear(e.yearMin)) && (!e.yearMax || y <= westYear(e.yearMax));
   }
 
   /** A price floor or ceiling no car has (a billion typed as «6»): the message to show, else ''. */
@@ -1049,6 +1107,13 @@
     out.yearMin = (c.yearMin ? normalizeYear(c.yearMin) : null) || year[0];
     out.yearMax = (c.yearMax ? normalizeYear(c.yearMax) : null) || year[1];
     out.mileageMax = num(c.mileageMax) || km[1];
+    // a market name picked (c.only), or typed as the query of an older saved search: that car only
+    const only = c.only ? cleanMarketName({ name: 'only', ...c.only }) : c.query ? marketName(c.query) : null;
+    if (only) {
+      out.only = { models: only.models, not: only.not };
+      out.yearMin = out.yearMin || only.yearMin;
+      out.yearMax = out.yearMax || only.yearMax;
+    }
     return out;
   }
 
@@ -1071,6 +1136,7 @@
     if (!post) return null;
     if (fakePrice(post.price)) return 'price';
     if (lim && outOfLimits(post, lim)) return 'range';
+    if (lim && lim.only && post.brand && !marketMatch(post, lim.only)) return 'model';
     if (!rule) return null;
     if (rule.doors) {
       const d = doorsOf(post.brand) || doorsOf(post.title);
@@ -1164,7 +1230,7 @@
     doorsOf,
     searchRule,
     offReason,
-    limitsOf, marketAlias, priceError,
+    limitsOf, setMarketNames, cleanMarketName, marketName, marketSuggest, marketLabel, marketYears, marketMatch, priceError,
     outOfLimits,
     matchesCriteria,
     buildSearchUrl,

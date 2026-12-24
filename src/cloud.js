@@ -459,6 +459,7 @@ class Cloud {
       if (this.errq && sent.errors) this.errq.drop(sent.errors);
       if (!ch.ads.size && !ch.crm.size && !this.st.uploaded) this.saveState({ uploaded: true });
 
+      if (Array.isArray(body.marketNames)) this.store.setHostMarketNames(body.marketNames);
       for (const { token, crm } of body.crm || []) this.store.setCrmFromHost(token, crm);
       for (const q of body.queue || []) this.take(q);
       // a deletion of all searches in the online panel whose command did not reach us (lost reply)

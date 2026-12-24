@@ -115,6 +115,8 @@ function route_rules(): array {
         [['GET'], '#^/story$#', 'perm', 'market.ads'],
         [['GET'], '#^/story/(\d{4}-\d{2}-\d{2})/([\w.-]+)$#', 'perm', 'market.ads'],
         // settings, backups and the bot package
+        [['GET', 'POST'], '#^/market-names$#', 'any', ['market.searches', 'market.bot', 'leads.edit']],
+        [['DELETE'], '#^/market-names/(M[a-f0-9]{12})$#', 'user', null], // the handler lets only the owner
         [['GET', 'POST'], '#^/settings/notify$#', 'perm', 'settings.manage'],
         [['POST'], '#^/notify/(find-chat|test)$#', 'perm', 'settings.manage'],
         [['GET', 'POST'], '#^/smslogin$#', 'perm', 'settings.manage'],

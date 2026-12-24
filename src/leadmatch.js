@@ -85,6 +85,13 @@
   const keysOf = (list) => new Set((list || []).flatMap((m) => m.keys || []));
   const CITY_NAMES = ['تهران', 'کرج', 'مشهد', 'اصفهان', 'شیراز', 'تبریز', 'اهواز', 'قم', 'رشت', 'کرمانشاه', 'ارومیه', 'کرمان', 'یزد', 'همدان', 'قزوین', 'اراک', 'ساری', 'گرگان', 'زنجان', 'اردبیل', 'بندرعباس', 'زاهدان'];
 
+  /** A model asked for by a market name («سراتو YD») also has that name's years. */
+  const wantedCar = (p, w) => {
+    const k = P.modelOf(p).key;
+    return (w.models || []).some((m) => (m.keys || []).includes(k)
+      && (!m.yearMin || P.marketMatch(p, { models: m.keys, yearMin: m.yearMin, yearMax: m.yearMax, not: m.not }, true)));
+  };
+
   /** Does an ad meet the lead's conditions (all but model and price)? */
   function fits(p, w) {
     const ys = p.year ? shamsi(p.year) : null;
@@ -161,7 +168,7 @@
     let mode;
     if (keys.size) {
       mode = 'models';
-      cand = active.filter((p) => keys.has(P.modelOf(p).key) && (!max || p.price <= max) && p.price >= min);
+      cand = active.filter((p) => keys.has(P.modelOf(p).key) && wantedCar(p, w) && (!max || p.price <= max) && p.price >= min);
     } else {
       // no model: «خرید با بودجه» over the active ads
       mode = 'budget';
@@ -187,7 +194,7 @@
     let usual = null;
     if (mode === 'models' && max) {
       // the usual price of the model in the years asked for (deals.js «قیمت‌یاب»)
-      const g = (guide || D.priceGuide(posts, { now, life })).filter((x) => keys.has(x.modelKey) && x.enough && x.market
+      const g = (guide || D.priceGuide(posts, { now, life })).filter((x) => keys.has(x.modelKey) && wantedCar({ brand: x.modelKey, year: x.year }, w) && x.enough && x.market
         && (!w.yearMin || shamsi(x.year) >= shamsi(w.yearMin)) && (!w.yearMax || shamsi(x.year) <= shamsi(w.yearMax)));
       if (g.length) {
         const lo = g.reduce((a, b) => (b.market < a.market ? b : a));

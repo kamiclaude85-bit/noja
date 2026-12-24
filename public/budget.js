@@ -12,8 +12,11 @@ function loadCatalog() {
   if (CATALOG.brands) return Promise.resolve(CATALOG.brands);
   if (!CATALOG.loading) {
     // the trims of each model (j.trims) come with it, for the car picker's trim step
-    CATALOG.loading = fetch('divar-cars.json').then((r) => r.json()).then((j) => { CATALOG.trims = j.trims || {}; CATALOG.brands = j.brands || []; return CATALOG.brands; })
-      .catch(() => { CATALOG.trims = {}; CATALOG.brands = []; return CATALOG.brands; });
+    CATALOG.loading = Promise.all([
+      fetch('divar-cars.json').then((r) => r.json()).catch(() => ({})),
+      // the market names users saved («یادت بماند»)
+      api('/api/market-names').then((r) => P.setMarketNames(r.items)).catch(() => {}),
+    ]).then(([j]) => { CATALOG.trims = j.trims || {}; CATALOG.brands = j.brands || []; return CATALOG.brands; });
   }
   return CATALOG.loading;
 }
@@ -81,7 +84,7 @@ const BUDGET_OPEN = {};
 let BUDGET_TYPED = ''; // words in the model box, kept while the page redraws itself
 // The bot settings are kept on this device; the car, budget and filters only while you stay on
 // the page (a search opened again starts empty).
-const BUDGET_KEEP = ['speed', 'maxAds', 'sites', 'city'];
+const BUDGET_KEEP = ['speed', 'maxAds', 'sites', 'city', 'once']; // once: names given without «یادت بماند»
 let BUDGET_MEM = {};
 function budgetPrefs() {
   const saved = prefs.get(BUDGET_PREF, {});
@@ -141,11 +144,11 @@ function renderBudget(view, params) {
 
   // ---- 1. which cars ----
   // A pick is one of Divar's makes or models, or just the words typed («پاترول»: every ad that says so).
-  const pickOf = (k) => byKey.get(k) || (/^t:./.test(k) ? { key: k, fa: k.slice(2), text: true } : null);
+  const marketPick = (e) => ({ key: `m:${e.name}`, fa: P.marketLabel(e), market: e });
+  const nameRow = (name) => P.marketName(name) || (s.once || []).find((e) => e.name === name) || null;
+  const pickOf = (k) => byKey.get(k) || (/^t:./.test(k) ? { key: k, fa: k.slice(2), text: true } : /^m:./.test(k) && nameRow(k.slice(2)) ? marketPick(nameRow(k.slice(2))) : null);
   // A typed text (any case, spacing, Persian or Latin letters) → every make, model and trim of Divar's list whose name has it.
   const matching = (text) => {
-    const alias = P.marketAlias(text); // a market name («سراتو YD») → its catalog models
-    if (alias) return items.filter((i) => i.kind === 'model' && alias.some((a) => P.normalizeText(i.fa) === P.normalizeText(a)));
     const qs = foldQueries(text);
     if (!qs.length) return [];
     const rank = { brand: 0, model: 1, trim: 2 };
@@ -170,6 +173,8 @@ function renderBudget(view, params) {
     const text = search.value.replace(/\s+/g, ' ').trim();
     const q = P.normalizeText(text);
     if (!q) return;
+    const market = P.marketName(text);
+    if (market) return addPick(`m:${market.name}`);
     const list = matching(text);
     const one = list.find((i) => foldQueries(text).includes(i.n)) || (list.length === 1 ? list[0] : null);
     addPick(one ? one.key : `t:${text}`);
@@ -184,10 +189,20 @@ function renderBudget(view, params) {
       list = picks.length ? [] : POPULAR.slice(0, 8).map((k) => byKey.get(k)).filter(Boolean);
     }
     list = list.filter((i) => !picks.includes(i.key));
+    const names = (q ? P.marketSuggest(search.value) : []).map(marketPick).filter((i) => !picks.includes(i.key));
+    // a saved name can be removed by the owner
+    const owner = !App.perms || App.perms.includes('*');
+    const named = names.flatMap((i) => [
+      h('button', { class: 'chip-btn', type: 'button', role: 'option', onclick: () => { addPick(i.key); search.focus(); } }, i.fa),
+      owner && i.market.id ? h('button', { class: 'chip-btn', type: 'button', title: `حذف نام «${i.market.name}»`, 'aria-label': `حذف نام ${i.market.name}`, onclick: async () => {
+        if (!confirm(`نام «${i.market.name}» برای همه حذف شود؟`)) return;
+        try { P.setMarketNames((await api(`/api/market-names/${i.market.id}`, { method: 'DELETE' })).items); drawSugg(); } catch (e) { toast(e.message, 'err'); }
+      } }, icon('x', 'sm')) : null,
+    ]);
     const all = q && list.length > 1 && !picks.includes(`t:${search.value.trim()}`) ? [h('button', { class: 'chip-btn', type: 'button', role: 'option', onclick: () => { takeTyped(); search.focus(); } }, h('b', null, `همهٔ «${search.value.trim()}»ها`))] : [];
-    sugg.replaceChildren(...all, ...list.map((i) => h('button', { class: 'chip-btn', type: 'button', role: 'option', onclick: () => { addPick(i.key); search.focus(); } },
+    sugg.replaceChildren(...named.filter(Boolean), ...all, ...list.map((i) => h('button', { class: 'chip-btn', type: 'button', role: 'option', onclick: () => { addPick(i.key); search.focus(); } },
       i.brand ? h('b', null, i.fa) : i.fa, i.brand ? h('small', null, 'همهٔ مدل‌ها') : null)),
-    ...(q && !list.length ? [h('span', { class: 'muted' }, 'در فهرست سایت نیست؛ با همین نوشته جستجو می‌شود.')] : []));
+    ...(q && !list.length && !names.length ? [h('span', { class: 'muted' }, 'در فهرست سایت نیست؛ با همین نوشته جستجو می‌شود.')] : []));
   };
   search.addEventListener('input', drawSugg);
   search.addEventListener('keydown', (e) => { if (e.key === 'Enter' && search.value.trim()) { e.preventDefault(); takeTyped(); } });
@@ -300,6 +315,12 @@ function renderBudget(view, params) {
   const pickItems = () => picks.map(pickOf);
   // Where on Divar a pick is searched: its own page; typed words → the models they name, else Divar's text search.
   const divarTargets = (i) => {
+    if (i.market) {
+      return i.market.models.map((m) => {
+        const x = items.find((c) => c.kind === 'model' && P.normalizeText(c.fa) === P.normalizeText(m));
+        return { path: x ? x.path : '', q: x ? undefined : m, name: m, market: i.market };
+      });
+    }
     if (!i.text) return [{ path: i.path, name: i.fa }];
     const list = matching(i.fa);
     const models = list.filter((x) => !x.brand);
@@ -326,16 +347,38 @@ function renderBudget(view, params) {
     nameWarn.replaceChildren(icon('alert'), h('div', { class: 'grow' },
       h('b', null, `«${unknown.map((i) => i.fa).join('»، «')}» در فهرست خودروها نیست.`),
       h('div', null, [fail.length ? `${fail.join('، ')} آن را پیدا نمی‌کنند.` : '', sites.includes('divar') ? 'دیوار فقط با همین نوشته جستجوی متنی می‌کند.' : ''].filter(Boolean).join(' ')),
+      ...unknown.map(nameForm),
       h('div', { class: 'quick' },
-        unknown.flatMap((u) => closest(u.fa).map((c) => h('button', { class: 'chip-btn', type: 'button', onclick: () => {
-          picks = picks.map((k) => (k === u.key ? c.key : k)).filter((k, n, all) => all.indexOf(k) === n);
-          save({ picks }); drawPicks(); drawSugg(); nameWarn.hidden = true;
-        } }, c.fa))),
         h('button', { class: 'btn sm', type: 'button', onclick: () => { acceptedNames = key; nameWarn.hidden = true; searchDivar(L, btn); } }, 'با همین نوشته ادامه بده'))));
     err.after(nameWarn);
     nameWarn.hidden = false;
     nameWarn.scrollIntoView({ block: 'nearest' });
     return false;
+  };
+  // «النترا MD»: the closest base model and the years it means, as the user says; kept for everyone with «یادت بماند».
+  const nameForm = (u) => {
+    const near = closest(u.fa);
+    if (!near.length) return null;
+    const model = h('select', { 'aria-label': 'مدل پایه' }, near.map((c) => h('option', { value: c.fa }, c.fa)));
+    const from = h('input', { inputmode: 'numeric', placeholder: 'مثلاً ۲۰۱۱' });
+    const to = h('input', { inputmode: 'numeric', placeholder: 'مثلاً ۲۰۱۶' });
+    const remember = h('input', { type: 'checkbox' });
+    const msg = h('div', { class: 'muted', role: 'alert' });
+    const add = async () => {
+      let row = P.cleanMarketName({ name: u.fa, models: [model.value], yearMin: from.value, yearMax: to.value });
+      if (!row) { msg.textContent = 'سال «از» و «تا» را از یک تقویم و به ترتیب وارد کنید.'; return; }
+      if (remember.checked) {
+        try { const r = await api('/api/market-names', { method: 'POST', body: row }); P.setMarketNames(r.items); row = r.item; } catch (e) { msg.textContent = e.message; return; }
+      } else save({ once: [...(s.once || []).filter((e) => e.name !== row.name), row].slice(-8) });
+      picks = picks.map((k) => (k === u.key ? `m:${row.name}` : k));
+      save({ picks }); drawPicks(); drawSugg(); nameWarn.hidden = true;
+    };
+    return h('div', { class: 'name-form' },
+      h('div', null, `منظور از «${u.fa}» کدام مدل و چه سال‌هایی است؟`),
+      h('label', { class: 'field' }, h('span', null, 'مدل پایه'), model),
+      h('div', { class: 'search-row two' }, h('label', { class: 'field' }, h('span', null, 'از سال'), from), h('label', { class: 'field' }, h('span', null, 'تا سال'), to)),
+      h('label', { class: 'check' }, remember, 'یادت بماند'),
+      h('button', { class: 'btn primary sm', type: 'button', onclick: add }, 'اضافه کن'), msg);
   };
   const searchDivar = async (L, btn) => {
     if (!s.link && !namesKnown(L, btn)) return;
@@ -351,16 +394,25 @@ function renderBudget(view, params) {
       const seen = new Set();
       const picked = pickItems();
       if (!picked.length && !L.min && !L.max) { err.textContent = 'ماشین یا بودجه را مشخص کنید.'; search.focus(); return; }
-      const targets = (picked.length ? picked.flatMap(divarTargets) : [{ path: '', name: '' }]).filter((t) => !seen.has(t.path + (t.q || '')) && seen.add(t.path + (t.q || ''))).slice(0, 12);
+      const same = (t) => t.path + (t.q || '') + (t.market ? t.market.name : '');
+      const targets = (picked.length ? picked.flatMap(divarTargets) : [{ path: '', name: '' }]).filter((t) => !seen.has(same(t)) && seen.add(same(t))).slice(0, 12);
       const sites = siteList();
       list = [];
       // each car on every chosen site, one after another (so a long list still covers the first cars everywhere)
       for (const t of targets) {
-        if (sites.includes('divar')) list.push({ ...base, query: t.name, searchUrl: divarBudgetUrl(t.path, { ...o, q: t.q }) });
+        // a market name has its own years (a narrower range typed here wins) and its model only
+        let per = base; let opts = o;
+        if (t.market) {
+          const y = P.marketYears(t.market, L.yMin, L.yMax);
+          if (!y) { err.textContent = `سال واردشده با «${P.marketLabel(t.market)}» نمی‌خواند.`; return; }
+          per = { ...base, yearMin: y.min, yearMax: y.max, only: { models: t.market.models, yearMin: y.min, yearMax: y.max, not: t.market.not } };
+          opts = { ...o, yearMin: y.min, yearMax: y.max };
+        }
+        if (sites.includes('divar')) list.push({ ...per, query: t.name, searchUrl: divarBudgetUrl(t.path, { ...opts, q: t.q }) });
         // Bama, Hamrah Mechanic, Khodro45: the same cars, found by name (make → model) on their pages
-        if (sites.includes('bama')) list.push({ ...base, source: 'bama', query: t.name || '', personalOnly: !!s.personal });
+        if (sites.includes('bama')) list.push({ ...per, source: 'bama', query: t.name || '', personalOnly: !!s.personal });
         // the two companies sell their own cars: not with «فقط شخصی»
-        for (const co of ['hamrah', 'k45']) if (sites.includes(co) && !s.personal) list.push({ ...base, source: co, query: t.name || '' });
+        for (const co of ['hamrah', 'k45']) if (sites.includes(co) && !s.personal) list.push({ ...per, source: co, query: t.name || '' });
       }
       list = list.slice(0, 20);
     }
@@ -401,11 +453,12 @@ function renderBudget(view, params) {
   // ---- the best buys among the ads already read ----
   const L = limits();
   const picked = pickItems();
+  // years outside the name's own range leave nothing
+  const yearsOf = (e) => { const y = P.marketYears(e, L.yMin, L.yMax); return y ? { yearMin: y.min, yearMax: y.max } : { yearMin: 9999, yearMax: 9999 }; };
   const wanted = (p) => {
     if (!picked.length) return true;
     const name = P.normalizeText(`${p.brand || ''} ${p.title || ''}`);
-    return picked.some((i) => (i.text ? P.normalizeText(i.fa).split(' ').every((w) => name.includes(w)) : false) || name.includes(P.normalizeText(i.fa.replace(/^(?:خودرو\s*)/, '')))
-      || (P.marketAlias(i.fa) || []).some((a) => name.includes(P.normalizeText(a))));
+    return picked.some((i) => (i.market ? P.marketMatch(p, { ...i.market, ...yearsOf(i.market) }) : i.text ? P.normalizeText(i.fa).split(' ').every((w) => name.includes(w)) : false) || (!i.market && name.includes(P.normalizeText(i.fa.replace(/^(?:خودرو\s*)/, '')))));
   };
   const posts = allAds().filter((a) => inCity(a) && inPeriod(a) && stageOf(a) !== 'rejected' && lifeOfAd(a).status === 'active').map((a) => NojaDeals.marketPost(a, App.meta.activeStages))
     .filter(wanted)

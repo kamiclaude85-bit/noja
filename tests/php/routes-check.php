@@ -23,6 +23,7 @@ foreach ($sources as $f) {
         $s = preg_replace_callback('~\\((?:[^()]|\\([^()]*\\))*\\)~', function ($g) {
             $x = $g[0];
             if (strpos($x, 'L[a-f0-9]{14}') !== false) return 'L0123456789abcd';
+            if (strpos($x, 'M[a-f0-9]{12}') !== false) return 'M0123456789ab';
             if (strpos($x, '[a-f0-9]{8}') !== false) return '01234567';
             if (strpos($x, '\\d{4}-\\d{2}-\\d{2}') !== false) return '2026-01-01';
             if (strpos($x, '|') !== false) return explode('|', trim($x, '()'))[0];

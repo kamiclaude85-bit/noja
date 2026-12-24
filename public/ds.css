@@ -544,3 +544,7 @@ textarea { font: inherit; color: inherit; }
 .budget-form .search-row.two .money-field { min-width: 0; width: 100%; }
 /* payment-gateway rows wrap instead of pushing their delete button off a phone */
 .settings-body .ld-svc .crm-row { flex-wrap: wrap; }
+
+/* an unknown car name: its base model and years */
+.name-form { display: grid; gap: 8px; margin: 8px 0; max-width: 420px; }
+.name-form .btn { justify-self: start; }
