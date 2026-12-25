@@ -260,13 +260,12 @@ function ldInventory() {
   const chip = (k, t) => h('button', { type: 'button', class: `chip${INV.f === k ? ' on' : ''}`, onclick: () => { INV.f = k; ldDraw(); } }, `${t} · ${fa(count(k))}`);
   const th = (t) => h('th', null, t);
   return h('div', { class: 'ld-inv' },
-    ldSortSelect(),
-    h('div', { class: 'chips' }, chip('available', CAR_ST.available), chip('reserved', CAR_ST.reserved), chip('sold', CAR_ST.sold), chip('withdrawn', CAR_ST.withdrawn), chip('all', 'همه')),
+    h('div', { class: 'chips' }, chip('available', CAR_ST.available), chip('reserved', CAR_ST.reserved), chip('sold', CAR_ST.sold), chip('withdrawn', CAR_ST.withdrawn), chip('all', 'همه'), ldSortSelect()),
     list.length ? h('div', { class: 'tablewrap' }, h('table', { class: 'fn-tb' },
-      h('thead', null, h('tr', null, ['ماشین', 'سال', 'کارکرد', 'قیمت درخواستی', 'شهر', 'مسئول', 'وضعیت', 'ثبت', 'تماس', ''].map(th))),
+      h('thead', null, h('tr', null, ['ماشین', 'سال', 'کارکرد', 'قیمت درخواستی', 'شهر', 'مسئول', 'وضعیت', 'ثبت', 'تماس'].map(th))),
       h('tbody', null, rows.map((l) => { const o = l.own || {}; return h('tr', { class: 'ld-inv-row', tabindex: 0, onclick: () => ldDrawer(l.id) },
         h('td', null, o.model || ldName(l)), h('td', { class: 'num' }, o.year ? fa(o.year) : '—'), h('td', { class: 'num' }, o.km ? `${fa(Math.round(o.km / 1000))} هزار` : '—'),
-        h('td', { class: 'num' }, o.price ? ldFaPrice(o.price) : '—'), h('td', null, l.city || '—'), h('td', null, l.assignedToName || '—'), h('td', null, CAR_ST[carStatus(l)] || '—'), h('td', null, Number(l.createdAt) ? L.jd(Number(l.createdAt)) : '—'), h('td', null, callOf(l)), h('td', null, ldReferBtn(l))); })))) : h('p', { class: 'muted' }, 'ماشینی در این وضعیت نیست. «لید تازه» با نوع «فروشنده» و قیمت درخواستی بسازید.'));
+        h('td', { class: 'num' }, o.price ? ldFaPrice(o.price) : '—'), h('td', null, l.city || '—'), h('td', null, l.assignedToName || '—'), h('td', null, CAR_ST[carStatus(l)] || '—'), h('td', null, Number(l.createdAt) ? L.jd(Number(l.createdAt)) : '—'), h('td', null, callOf(l))); })))) : h('p', { class: 'muted' }, 'ماشینی در این وضعیت نیست. «لید تازه» با نوع «فروشنده» و قیمت درخواستی بسازید.'));
 }
 
 /** On a buyer card: the seller cars that fit him (only when his work has started); on a seller card: the buyers that fit the car. */

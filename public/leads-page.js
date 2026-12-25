@@ -47,9 +47,8 @@ async function ldLoad() {
 // the order of the lists, remembered in this browser
 try { LD.sort = localStorage.getItem('radyab.leadSort') || 'new'; } catch (_) { LD.sort = 'new'; }
 function ldSortSelect() {
-  return h('label', { class: 'ld-sort' }, h('span', { class: 'muted' }, 'ترتیب'),
-    h('select', { onchange: (e) => { LD.sort = e.target.value; try { localStorage.setItem('radyab.leadSort', LD.sort); } catch (_) { /* full */ } e.target.blur(); ldDraw(); } },
-      L.SORTS.map(([k, t]) => h('option', { value: k, selected: k === LD.sort || null }, t))));
+  return h('select', { class: 'ld-sort', 'aria-label': 'ترتیب', onchange: (e) => { LD.sort = e.target.value; try { localStorage.setItem('radyab.leadSort', LD.sort); } catch (_) { /* full */ } e.target.blur(); ldDraw(); } },
+    L.SORTS.map(([k, t]) => h('option', { value: k, selected: k === LD.sort || null }, t)));
 }
 const ldSorted = (list) => L.sortLeads(list, LD.sort, LD.plans);
 /** «ثبت: … · تماس: …» under a row. */
@@ -60,11 +59,9 @@ function ldDates(l) {
 
 // ---------- «ارجاع» (host/lib/leads.php lead_refer) ----------
 const ldCanRefer = (l) => !ldRO() && can('leads.assign') && L.isOpen(l);
-function ldReferBtn(l, cls) {
-  return ldCanRefer(l) ? h('button', { type: 'button', class: `btn sm${cls ? ` ${cls}` : ''}`, onclick: (e) => { e.stopPropagation(); ldReferDialog(l); } }, 'ارجاع') : null;
+function ldReferBtn(l) {
+  return ldCanRefer(l) ? h('button', { type: 'button', class: 'btn sm', onclick: () => ldReferDialog(l) }, 'ارجاع') : null;
 }
-/** A list row and its «ارجاع» button (two buttons side by side: one cannot hold the other). */
-const ldRowWrap = (l, row) => h('div', { class: 'ld-rowwrap' }, row, ldReferBtn(l, 'ld-ref'));
 async function ldReferSend(l, body) {
   const r = await api(`/api/leads/${encodeURIComponent(l.id)}`, { method: 'POST', body: { version: l.version, ...body } });
   const i = LD.data.leads.findIndex((x) => x.id === l.id);
@@ -746,9 +743,9 @@ function ldPaidQueueView() {
   const rows = ldSorted(ldPaidQueue());
   if (!rows.length) return h('div', { class: 'empty' }, 'لید پرداخت‌شده‌ای در صف نیست.');
   return h('div', { class: 'ld-rows' }, h('p', { class: 'muted ld-help' }, 'این لیدها پیش‌پرداخت تأییدشده دارند ولی هنوز در صف پیگیری‌اند. با «پرداخت شد» هر کدام پرونده می‌شود و از صف بیرون می‌رود.'),
-    ldSortSelect(), rows.map((l) => h('div', { class: 'ld-row card' }, h('span', { class: 'ld-av' }, ldIni(l)),
+    h('div', { class: 'chips ld-filters' }, ldSortSelect()), rows.map((l) => h('div', { class: 'ld-row card' }, h('span', { class: 'ld-av' }, ldIni(l)),
       h('button', { type: 'button', class: 'ld-row-m', onclick: () => ldDrawer(l.id) }, h('b', null, ldName(l)), h('span', { class: 'muted' }, `${L.stageLabel(l)} · ${l.assignedToName || ''}`), ldDates(l)),
-      ldReferBtn(l), h('button', { class: 'btn sm', type: 'button', onclick: () => ldHandoffDialog(l) }, icon('check', 'sm'), 'پرداخت شد'))));
+      h('button', { class: 'btn sm', type: 'button', onclick: () => ldHandoffDialog(l) }, icon('check', 'sm'), 'پرداخت شد'))));
 }
 function ldHandoffDialog(l) {
   openDialog('پرداخت شد؟', h('div', null, h('p', null, `پروندهٔ «${ldName(l)}» ساخته می‌شود و این لید بسته می‌شود («تحویل پرونده»). پیامک یا اعلانی نمی‌رود و این کار برگشت‌پذیر نیست.`),
@@ -877,13 +874,12 @@ function ldAll() {
   const nxt = (l) => { const pl = LD.plans.get(l.id); if (!pl) return h('span', { class: 'muted' }, '—'); const w = pl.was || pl.at; const late = L.dayOf(w) < L.dayOf(now); return h('span', { class: `ld-nxc${late ? ' late' : ''}` }, late ? `عقب‌افتاده ${L.ago(w, now)}` : L.relDay(pl.day, now)); };
   const stage = (l) => ldChip(L.stageLabel(l), l.stage === 'lost' ? 'lost' : L.DEAL_DONE.includes(l.stage) ? 'done' : l.stage === L.HANDED ? 'done' : '');
   return h('div', null,
-    ldSortSelect(),
     h('div', { class: 'chips ld-filters' }, q ? h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': 'true' }, 'جستجو', h('small', null, fa(total)))
-      : Object.entries(F).map(([k, [t, fn]]) => h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': String(k === LD.filter), onclick: () => { LD.filter = k; LD.limit = 80; ldDrawBody(); } }, t, h('small', null, fa(base.filter(fn).length))))),
-    list.length ? h('div', { class: 'ld-rows' }, list.map((l) => ldRowWrap(l, h('button', { type: 'button', class: 'ld-row card', onclick: () => ldDrawer(l.id) },
+      : Object.entries(F).map(([k, [t, fn]]) => h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': String(k === LD.filter), onclick: () => { LD.filter = k; LD.limit = 80; ldDrawBody(); } }, t, h('small', null, fa(base.filter(fn).length)))), ldSortSelect()),
+    list.length ? h('div', { class: 'ld-rows' }, list.map((l) => h('button', { type: 'button', class: 'ld-row card', onclick: () => ldDrawer(l.id) },
       h('span', { class: 'ld-av' }, ldIni(l)),
       h('span', { class: 'ld-row-m' }, h('b', null, ldName(l), l.urgent ? h('span', { class: 'ld-dot' }) : null), h('span', { class: 'muted' }, LP.wantLine(l.want) || (l.own && l.own.model ? `ماشین خودش: ${l.own.model}` : '') || (l.request || '').slice(0, 70)), ldDates(l)),
-      h('span', { class: 'ld-row-s' }, L.isQueued(l) && (ldMatchOf(l) || {}).insufficient ? ldChip('بودجه ناکافی', 'warn') : null, L.isQueued(l) && (ldMatchOf(l) || {}).noActive ? ldChip('آگهی فعال نداریم') : null, l.matches && l.matches.tokens && l.matches.tokens.length ? ldChip(`${fa(l.matches.tokens.length)} آگهی جور`, 'done') : null, ldChip(L.TYPES[l.type] || 'خریدار', `t-${l.type || 'buyer'}`), stage(l), nxt(l))))))
+      h('span', { class: 'ld-row-s' }, L.isQueued(l) && (ldMatchOf(l) || {}).insufficient ? ldChip('بودجه ناکافی', 'warn') : null, L.isQueued(l) && (ldMatchOf(l) || {}).noActive ? ldChip('آگهی فعال نداریم') : null, l.matches && l.matches.tokens && l.matches.tokens.length ? ldChip(`${fa(l.matches.tokens.length)} آگهی جور`, 'done') : null, ldChip(L.TYPES[l.type] || 'خریدار', `t-${l.type || 'buyer'}`), stage(l), nxt(l)))))
       : h('div', { class: 'empty' }, icon('user'), h('b', null, 'لیدی اینجا نیست'), LD.data.leads.length ? '' : 'از «ورود از اکسل» یا «لید تازه» شروع کن.'),
     total > list.length ? h('button', { class: 'btn ld-more', type: 'button', onclick: () => { LD.limit += 80; ldDrawBody(); } }, `${fa(total - list.length)} لید دیگر`) : null);
 }
@@ -892,11 +888,11 @@ function ldAll() {
 function ldPartners() {
   const list = ldSorted(LD.data.leads.filter((l) => l.type === 'partner'));
   if (!list.length) return h('div', { class: 'empty' }, icon('store'), h('b', null, 'هنوز همکاری ثبت نشده'), 'نمایشگاه‌ها و کسانی که برای همکاری پیام می‌دهند اینجا جدا می‌آیند و در صف تماس نیستند.');
-  return h('div', { class: 'ld-rows' }, ldSortSelect(), list.map((l) => {
+  return h('div', { class: 'ld-rows' }, h('div', { class: 'chips ld-filters' }, ldSortSelect()), list.map((l) => {
     const last = (l.notes || []).slice().sort((a, b) => b.t - a.t)[0];
-    return ldRowWrap(l, h('button', { type: 'button', class: 'ld-row card', onclick: () => ldDrawer(l.id) }, h('span', { class: 'ld-av' }, ldIni(l)),
+    return h('button', { type: 'button', class: 'ld-row card', onclick: () => ldDrawer(l.id) }, h('span', { class: 'ld-av' }, ldIni(l)),
       h('span', { class: 'ld-row-m' }, h('b', null, ldName(l)), h('span', { class: 'muted' }, (last && last.text) || l.request || ''), ldDates(l)),
-      h('span', { class: 'ld-row-s' }, h('span', { class: 'muted num', dir: 'ltr' }, l.phone || ''))));
+      h('span', { class: 'ld-row-s' }, h('span', { class: 'muted num', dir: 'ltr' }, l.phone || '')));
   }));
 }
 

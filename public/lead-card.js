@@ -88,6 +88,7 @@ function ldCard(l) {
       h('div', { class: 'ld-hd-a' },
         tel ? h('a', { class: 'btn primary sm ld-call', href: `tel:${tel}` }, icon('phone', 'sm'), 'تماس') : null,
         tel ? h('a', { class: 'btn sm', href: `sms:${tel}` }, icon('note', 'sm'), 'پیامک') : null,
+        ldReferBtn(l),
         ro ? null : h('button', { class: 'btn sm', type: 'button', onclick: () => { LD.edit[l.id] = !LD.edit[l.id]; ldRefreshCard(l.id); } }, LD.edit[l.id] ? 'بستن ویرایش' : 'ویرایش'),
         ro || !ldCanHandoff(l) ? null : h('button', { class: 'btn sm ld-paid', type: 'button', onclick: () => ldHandoffDialog(l) }, icon('check', 'sm'), 'پرداخت شد'))),
     h('div', { class: 'ld-chips' }, chips, pl ? h('span', { class: `ld-why k-${pl.spread ? 'spread' : pl.kind}` }, ldWhy(pl)) : null),
@@ -233,7 +234,7 @@ function ldTabBody(l, tab, { pl, now, T, nx, created }) {
       ['ثبت', created ? `${L.ago(created, now)} · ${L.jd(created)}` : '—'],
       ['اینستاگرام', l.instagram ? h('span', { class: 'latin', dir: 'ltr' }, l.instagram) : '—'],
       ['شهر', l.city || (l.want && l.want.visitCity) || '—'],
-      ['مسئول', h('span', { class: 'ld-owner' }, l.assignedToName || '—', ldReferBtn(l))],
+      ['مسئول', l.assignedToName || '—'],
       ['قدم بعدی', nx != null ? `${L.relDay(nx, now)}${l.callRetryAt && nx === T ? ` · ساعت ${L.clock(l.callRetryAt)}` : ''}` : (l.type === 'partner' ? 'همکار، بی‌صف' : 'بسته شده')],
     ];
     return [h('div', { class: 'ld-need' }, ldWantBlock(l)),
