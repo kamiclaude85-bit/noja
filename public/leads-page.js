@@ -239,6 +239,7 @@ function ldDraw() {
     h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, tab('today', 'امروز', due.length), tab('all', 'همهٔ لیدها', LD.data.leads.filter((l) => l.type !== 'partner').length), tab('partners', 'همکارها', partners), tab('inventory', 'انبار فروشنده‌ها', LD.data.leads.filter((l) => l.type === 'seller').length), tab('under2b', 'زیر ۲ میلیارد'), ldPaidQueue().length ? tab('paidq', 'پرداخت‌شده‌ها در صف', ldPaidQueue().length) : null, tab('health', 'سلامت')),
     h('div', { class: 'ld-tools' },
       h('label', { class: 'ld-search' }, icon('search', 'sm'), h('input', { type: 'search', placeholder: 'نام، شماره یا مدل', value: LD.q, 'aria-label': 'جستجوی لید', oninput: (e) => { LD.q = e.target.value; if (LD.tab !== 'all') LD.tab = 'all'; ldDrawBody(); } })),
+      ldSortSelect(),
       ro ? null : h('button', { class: 'btn sm', type: 'button', onclick: ldImportDialog }, icon('upload', 'sm'), 'ورود از اکسل'),
       ro ? null : h('button', { class: 'btn primary sm', type: 'button', onclick: ldNewDialog }, icon('plus', 'sm'), 'لید تازه')));
   const offline = ro ? h('div', { class: 'notice ld-offline' }, icon('alert', 'sm'),
@@ -251,6 +252,8 @@ function ldDrawBody(due, wait) {
   const body = $('#ldBody');
   if (!body) return;
   if (!due) ({ due, wait } = L.queue(LD.data.leads, LD.plans, ldNow()));
+  const sort = $('.ld-tools .ld-sort'); // only the lists that follow it; «امروز» has its own order
+  if (sort) sort.hidden = !(['all', 'partners', 'paidq'].includes(LD.tab) || (LD.q.trim() && !['settings', 'inventory', 'under2b', 'health', 'report'].includes(LD.tab)));
   if (LD.tab === 'settings') return ldSettings(body);
   if (LD.tab === 'partners') return body.replaceChildren(ldPartners());
   if (LD.tab === 'inventory') return body.replaceChildren(ldInventory());
@@ -742,8 +745,7 @@ const ldPaidQueue = () => LD.data.leads.filter((l) => !l.deleted && L.PAID_STAGE
 function ldPaidQueueView() {
   const rows = ldSorted(ldPaidQueue());
   if (!rows.length) return h('div', { class: 'empty' }, 'لید پرداخت‌شده‌ای در صف نیست.');
-  return h('div', { class: 'ld-rows' }, h('p', { class: 'muted ld-help' }, 'این لیدها پیش‌پرداخت تأییدشده دارند ولی هنوز در صف پیگیری‌اند. با «پرداخت شد» هر کدام پرونده می‌شود و از صف بیرون می‌رود.'),
-    h('div', { class: 'chips ld-filters' }, ldSortSelect()), rows.map((l) => h('div', { class: 'ld-row card' }, h('span', { class: 'ld-av' }, ldIni(l)),
+  return h('div', { class: 'ld-rows' }, h('p', { class: 'muted ld-help' }, 'این لیدها پیش‌پرداخت تأییدشده دارند ولی هنوز در صف پیگیری‌اند. با «پرداخت شد» هر کدام پرونده می‌شود و از صف بیرون می‌رود.'), rows.map((l) => h('div', { class: 'ld-row card' }, h('span', { class: 'ld-av' }, ldIni(l)),
       h('button', { type: 'button', class: 'ld-row-m', onclick: () => ldDrawer(l.id) }, h('b', null, ldName(l)), h('span', { class: 'muted' }, `${L.stageLabel(l)} · ${l.assignedToName || ''}`), ldDates(l)),
       h('button', { class: 'btn sm', type: 'button', onclick: () => ldHandoffDialog(l) }, icon('check', 'sm'), 'پرداخت شد'))));
 }
@@ -875,7 +877,7 @@ function ldAll() {
   const stage = (l) => ldChip(L.stageLabel(l), l.stage === 'lost' ? 'lost' : L.DEAL_DONE.includes(l.stage) ? 'done' : l.stage === L.HANDED ? 'done' : '');
   return h('div', null,
     h('div', { class: 'chips ld-filters' }, q ? h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': 'true' }, 'جستجو', h('small', null, fa(total)))
-      : Object.entries(F).map(([k, [t, fn]]) => h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': String(k === LD.filter), onclick: () => { LD.filter = k; LD.limit = 80; ldDrawBody(); } }, t, h('small', null, fa(base.filter(fn).length)))), ldSortSelect()),
+      : Object.entries(F).map(([k, [t, fn]]) => h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': String(k === LD.filter), onclick: () => { LD.filter = k; LD.limit = 80; ldDrawBody(); } }, t, h('small', null, fa(base.filter(fn).length))))),
     list.length ? h('div', { class: 'ld-rows' }, list.map((l) => h('button', { type: 'button', class: 'ld-row card', onclick: () => ldDrawer(l.id) },
       h('span', { class: 'ld-av' }, ldIni(l)),
       h('span', { class: 'ld-row-m' }, h('b', null, ldName(l), l.urgent ? h('span', { class: 'ld-dot' }) : null), h('span', { class: 'muted' }, LP.wantLine(l.want) || (l.own && l.own.model ? `ماشین خودش: ${l.own.model}` : '') || (l.request || '').slice(0, 70)), ldDates(l)),
@@ -888,7 +890,7 @@ function ldAll() {
 function ldPartners() {
   const list = ldSorted(LD.data.leads.filter((l) => l.type === 'partner'));
   if (!list.length) return h('div', { class: 'empty' }, icon('store'), h('b', null, 'هنوز همکاری ثبت نشده'), 'نمایشگاه‌ها و کسانی که برای همکاری پیام می‌دهند اینجا جدا می‌آیند و در صف تماس نیستند.');
-  return h('div', { class: 'ld-rows' }, h('div', { class: 'chips ld-filters' }, ldSortSelect()), list.map((l) => {
+  return h('div', { class: 'ld-rows' }, list.map((l) => {
     const last = (l.notes || []).slice().sort((a, b) => b.t - a.t)[0];
     return h('button', { type: 'button', class: 'ld-row card', onclick: () => ldDrawer(l.id) }, h('span', { class: 'ld-av' }, ldIni(l)),
       h('span', { class: 'ld-row-m' }, h('b', null, ldName(l)), h('span', { class: 'muted' }, (last && last.text) || l.request || ''), ldDates(l)),

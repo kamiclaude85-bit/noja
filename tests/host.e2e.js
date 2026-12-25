@@ -93,6 +93,10 @@ async function main() {
     const scanner = { busy: false, current: null, runs: [], runById: () => null, free() { return !this.busy; }, control(id, a) { actions.push(a); return true; }, start: (c) => { started.push(c); return { id: 'x' }; } };
     for (const a of ['stop', 'cancel', 'pause', 'resume', 'continue']) scanner[a] = () => actions.push(a);
     const cloud = new Cloud({ store, scanner, dataDir });
+    // The bot also syncs by itself (syncSoon after a command). sync() does nothing while one is on its way,
+    // so wait for that one first: otherwise a step may check before anything was sent or received.
+    const syncNow = cloud.sync.bind(cloud);
+    cloud.sync = async () => { while (cloud.running) await new Promise((r) => setTimeout(r, 25)); return syncNow(); };
 
     // Wrong key is refused and shown.
     await assert.rejects(cloud.configure({ url: BASE, key: 'nope' }), /کلید ربات درست نیست/);
