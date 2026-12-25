@@ -449,3 +449,7 @@ a.fn-tile:hover { border-color: var(--brand-accent); }
 }
 .drawer.ld-drawer, .ld-drawer .drawer-body { background: var(--surface); }
 @media (max-width: 760px) { .ld2 .stage-tabs.ld-ctabs button { flex: 1 1 auto; justify-content: center; padding-inline: var(--sp-1); font-size: var(--fs-sm); } }
+.ld-rb::before { display: grid; place-items: center; font: 700 16px/1 Arial, sans-serif; color: var(--inf-tx, var(--text-2)); }
+.ld-rb.m-talk::before { content: '\2713'; color: var(--ok-tx); }
+.ld-rb.m-na::before { content: '\2013'; color: var(--wa-tx); }
+.ld-rb.m-lost::before { content: '\2715'; color: var(--er-tx); }
