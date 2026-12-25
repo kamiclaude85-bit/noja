@@ -282,7 +282,7 @@ const shot = async (page, name) => { if (SHOTS) { await page.waitForTimeout(350)
   assert.equal(restored.db.ads[tCall].crm.phone, '0912 345 6789', 'backup contains follow-up data');
 
   // ---- Phone reminders via Bale ----
-  await ui.goto(`${app.panelUrl}#/settings`);
+  await ui.goto(`${app.panelUrl}#/settings?tab=alerts`);
   await ui.waitForSelector('.seg.chan');
   await ui.click('.seg.chan button:has-text("بله")');
   await ui.waitForSelector('.setup-steps');
@@ -361,7 +361,7 @@ const shot = async (page, name) => { if (SHOTS) { await page.waitForTimeout(350)
   await ui.keyboard.press('Escape');
 
   // Sold mark + alerts
-  await ui.goto(`${app.panelUrl}#/ads?view=sold`);
+  await ui.goto(`${app.panelUrl}#/ads?stage=sold`);
   await ui.waitForSelector('#results .row.sold');
   await ui.goto(`${app.panelUrl}#/`);
   await ui.waitForSelector('.kpis');

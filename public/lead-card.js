@@ -62,7 +62,7 @@ function ldBar(l, sell) {
   return h('div', { class: 'ld-bar2' },
     h('div', { class: 'ld-stp', role: 'group', 'aria-label': 'مرحلهٔ لید' }, steps.map(([k, label], i) => h('button', { type: 'button', class: `${i <= ci ? 'on' : ''}${i === ci ? ' cur' : ''}`, disabled: ro || null, title: `بردن به «${label}»`, 'aria-label': `بردن به «${label}»`,
       onclick: async () => { const { patch, msg, blocked } = L.act(l, 'stage', sell ? { stage: k, sell } : { stage: k }, ldNow()); if (blocked) { toast(msg, 'err'); return; } if (await ldSend(l, patch, msg)) ldRefreshCard(l.id); } }, h('i')))),
-    h('div', { class: 'ld-stp-t' }, h('span', null, 'اکنون: ', h('b', null, now)), next ? h('span', { class: 'muted' }, `بعدی: ${next}`) : null));
+    h('div', { class: 'ld-stp-t' }, h('span', null, 'مرحله: ', h('b', null, now)), next ? h('span', { class: 'muted' }, `بعدی: ${next}`) : null));
 }
 /** The stage area of the header. A trade has two paths: one is shown at a time (buying first). */
 function ldStages(l) {
@@ -80,10 +80,24 @@ function ldStages(l) {
 
 /** The lead after this one in today's queue (or the first one that is not this lead). */
 function ldNextId(id) {
-  const { due } = L.queue(LD.data.leads, LD.plans, ldNow());
-  const i = due.findIndex((x) => x.id === id);
-  const nx = i >= 0 ? due[i + 1] : due[0];
-  return nx && nx.id !== id ? nx.id : (due.find((x) => x.id !== id) || {}).id || null;
+  const order = LD.order || L.queue(LD.data.leads, LD.plans, ldNow()).due.map((x) => x.id); // the list on screen
+  const i = order.indexOf(id);
+  return order.slice(i + 1).find((x) => x !== id) || order.find((x) => x !== id) || null;
+}
+
+/** «کار بعدی»: said from the next call date and the stage; nothing new is stored. */
+function ldNextBox(l, pl, now, T) {
+  if (!pl || !L.isOpen(l) || l.type === 'partner') return null;
+  const sell = l.type === 'trade' && LC.path[l.id] === 'sell';
+  const p = ldPath(l, sell);
+  const car = sell ? (l.own && l.own.model) || '' : ldCarOf(l);
+  const verb = l.smsOnly ? 'پیامک بده' : 'زنگ بزن';
+  const title = p.ci <= 0 && !pl.k ? `برای اولین تماس ${verb}` : p.next ? `برای «${p.next}» ${verb}` : `برای پیگیری «${p.now}» ${verb}`;
+  const late = pl.spread || pl.day < T;
+  const when = late ? 'عقب‌افتاده' : l.callRetryAt && pl.day === T ? `امروز ${L.clock(l.callRetryAt)}` : L.relDay(pl.day, now);
+  return h('div', { class: `ld-next${late ? ' late' : ''}` },
+    h('div', null, h('small', null, 'کار بعدی'), h('b', null, car ? `${title} · ${car}` : title), h('span', null, ldWhy(pl))),
+    h('em', null, when));
 }
 
 function ldCard(l) {
@@ -100,39 +114,36 @@ function ldCard(l) {
   // ----- header -----
   const car = ldCarOf(l);
   const budget = ldBudgetOf(l);
+  const meta = [l.phone ? h('span', { class: 'ld-ph', dir: 'ltr' }, l.phone) : null, L.TYPES[l.type], car, budget, l.source, l.assignedToName,
+    l.instagram ? h('span', { class: 'latin', dir: 'ltr' }, '@' + String(l.instagram).replace(/^@/, '')) : null].filter(Boolean);
   const chips = [];
-  if (l.type) chips.push(ldChip(L.TYPES[l.type] || '', `t-${l.type}`));
-  if (car) chips.push(h('span', { class: 'ld-pill car' }, icon('car', 'sm'), car));
-  if (budget) chips.push(h('span', { class: 'ld-pill' }, budget));
-  if (l.source) chips.push(h('span', { class: 'ld-pill' }, l.source));
-  if (l.assignedToName) chips.push(h('span', { class: 'ld-pill' }, icon('user', 'sm'), l.assignedToName));
-  if (l.urgent && !(pl && pl.kind === 'urgent')) chips.push(ldChip(l.urgentWhy ? `فوری · ${l.urgentWhy}` : 'فوری', 'urgent'));
+  if (l.urgent) chips.push(ldChip(l.urgentWhy ? `فوری · ${l.urgentWhy}` : 'فوری', 'urgent'));
   if (l.smsOnly) chips.push(ldChip('فقط پیامک', 'sms'));
   if (l.incomplete && l.incomplete.length) chips.push(ldChip('نیازسنجی ناقص', 'warn'));
   if (!open) chips.push(ldChip(L.stageLabel(l) + (l.stage === 'lost' ? ` · ${l.lostReason || 'ثبت نشده'}` : ''), l.stage === 'lost' ? 'lost' : 'done'));
   if (l.stage === L.HANDED && l.caseId && can('cases.view')) chips.push(h('a', { class: 'ld-pill done', href: `#/cases?id=${encodeURIComponent(l.caseId)}` }, 'باز کردن پرونده'));
   if (L.legacyUnpaid(l)) chips.push(ldChip('پرداخت ثبت نشده', 'warn'));
-  const small = (ic, label, props) => h(props.href ? 'a' : 'button', { class: 'btn sm icon-only', 'aria-label': label, title: label, ...(props.href ? {} : { type: 'button' }), ...props }, icon(ic, 'sm'));
+  const acts = [
+    ldCanRefer(l) ? ldMenuItem('ارجاع', () => ldReferDialog(l)) : null,
+    ro ? null : ldMenuItem(LD.edit[l.id] ? 'بستن ویرایش' : 'ویرایش', () => { LD.edit[l.id] = !LD.edit[l.id]; ldRefreshCard(l.id); }, !!LD.edit[l.id]),
+    ro || !ldCanHandoff(l) ? null : ldMenuItem('پرداخت شد', () => ldHandoffDialog(l))].filter(Boolean);
   const top = h('div', { class: 'ld-top' },
-    h('div', { class: 'ld-hd' }, h('span', { class: 'ld-av' }, ldIni(l)),
-      h('div', { class: 'ld-hd-t' }, h('h2', null, ldName(l)),
-        h('span', { class: 'ld-ph', dir: 'ltr' }, l.phone || ''),
-        l.instagram ? h('span', { class: 'ld-ig latin', dir: 'ltr' }, '@' + String(l.instagram).replace(/^@/, '')) : null)),
-    h('div', { class: 'ld-chips' }, chips, pl ? h('span', { class: `ld-why k-${pl.spread ? 'spread' : pl.kind}` }, ldWhy(pl)) : null),
-    h('div', { class: 'ld-hd-a' },
-      tel ? h('a', { class: 'btn accent ld-call', href: `tel:${tel}` }, icon('phone', 'sm'), 'تماس') : null,
-      tel ? small('note', 'پیامک', { href: `sms:${tel}` }) : null,
-      ldReferBtn(l),
-      ro ? null : small(LD.edit[l.id] ? 'x' : 'sliders', LD.edit[l.id] ? 'بستن ویرایش' : 'ویرایش', { 'aria-pressed': String(!!LD.edit[l.id]), onclick: () => { LD.edit[l.id] = !LD.edit[l.id]; ldRefreshCard(l.id); } }),
-      ro || !ldCanHandoff(l) ? null : h('button', { class: 'btn sm ld-paid', type: 'button', onclick: () => ldHandoffDialog(l) }, icon('check', 'sm'), 'پرداخت شد')),
+    h('div', { class: 'ld-hd' },
+      h('span', { class: 'ld-av big' }, ldIni(l)),
+      h('div', { class: 'ld-hd-t' }, h('h2', null, ldName(l)), h('div', { class: 'ld-meta' }, meta.map((x, i) => [i ? ' · ' : '', x]))),
+      h('div', { class: 'ld-hd-a' },
+        tel ? h('a', { class: 'ld-ic', href: `sms:${tel}`, 'aria-label': 'پیامک', title: 'پیامک' }, icon('note', 'sm')) : null,
+        acts.length ? ldMenu('more', 'ارجاع، ویرایش', acts) : null,
+        tel ? h('a', { class: 'btn accent ld-call', href: `tel:${tel}` }, icon('phone', 'sm'), 'تماس') : null)),
+    chips.length ? h('div', { class: 'ld-chips' }, chips) : null,
     ldStages(l));
 
   // ----- result of the call -----
-  const ta = h('textarea', { rows: 2, maxlength: 1000, 'aria-label': 'یادداشت', placeholder: l.type === 'partner' ? 'یادداشت دربارهٔ این همکار' : 'یادداشت تماس؛ مثلاً: بودجه را ۳ میلیارد کرد، شنبه زنگ بزنم', value: LD.draft[l.id] || '' });
+  const ta = h('textarea', { rows: 1, maxlength: 1000, 'aria-label': 'یادداشت', placeholder: l.type === 'partner' ? 'یادداشت دربارهٔ این همکار' : 'یادداشت تماس…', value: LD.draft[l.id] || '' });
   const resBar = h('div', { class: 'ld-res', role: 'group', 'aria-label': 'نتیجهٔ تماس' });
   const extra = h('div', { class: 'ld-res-x' });
   const sumLine = h('span', { class: 'ld-sum muted' });
-  const saveBtn = h('button', { class: 'btn accent ld-save', type: 'button' }, 'ثبت و بعدی');
+  const saveBtn = h('button', { class: 'btn primary ld-save', type: 'button' }, 'ثبت');
   const MODES = [...(l.smsOnly ? [['sms', 'پیامک فرستادم']] : []), ['talk', 'صحبت شد'], ['na', 'جواب نداد'], ['lost', 'منصرف']];
   const k = pl ? pl.k : 0;
   const path = L.stagesOf(l.type, false);
@@ -244,6 +255,7 @@ function ldCard(l) {
 
   const mid = h('div', { class: 'ld-mid' },
     LD.edit[l.id] && !ro ? ldEditForm(l) : null,
+    ldNextBox(l, pl, now, T),
     callable ? [resBar, extra, h('div', { class: 'ld-note' }, ta, saveBtn), h('div', { class: 'ld-note-x' }, sumLine, noteBtn)] : noteOnly,
     tabBar, panel);
   const card = h('div', { class: `ld-card ld2${LD.edit[l.id] && !ro ? ' ld-editing' : ''}`, 'data-lead': l.id }, top, mid);
