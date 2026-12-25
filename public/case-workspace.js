@@ -7,37 +7,10 @@
  */
 'use strict';
 
-const CW = { id: null, c: null, st: null, items: [], filter: 'all', sort: 'match', view: 'grid', tab: 'opts', cmp: new Set(), counts: {}, root: null, ro: true, gen: 0 };
+const CW = { id: null, c: null, st: null, items: [], seg: 'new', sub: '', sel: null, gi: 0, sort: 'match', tab: 'opts', cmp: new Set(), counts: {}, root: null, ro: true, gen: 0 };
 const cwShamsi = (y) => (y > 1900 ? y - 621 : y);
 const cwMil = (v) => `${formatPrice(Math.round((Number(v) || 0) / 1e6))} میلیون`;
 const cwSteps = ['visited', 'proposed', 'approved', 'inspection_booked', 'inspection_done'];
-
-/** The same card as the ads page. Its handlers need the browser page's state (B), so it is drawn with a small stand-in and cloned without them. */
-function cwAdCard(p, fit) {
-  const prev = B;
-  B = { compare: new Set(), opts: {}, posts: [], median: 0 };
-  let el;
-  try { el = renderRow(p, delta(p)).cloneNode(true); } finally { B = prev; }
-  // one fixed order for every option: title, specs, condition chips, price, deal badges — each in its own slot, so cards align
-  const part = (s) => el.querySelector(s);
-  const slot = (cls, ...kids) => h('div', { class: cls }, kids.filter(Boolean));
-  const conds = part('.conds') || slot('conds');
-  if (fit) conds.append(fit);
-  const price = part('.row-side .price');
-  if (price) price.remove();
-  const rest = [...(part('.row-side') || { children: [] }).children].filter((x) => !x.classList.contains('row-actions'));
-  const chips = [...(part('.row-top') || { children: [] }).children];
-  el.replaceChildren(part('.thumb'), part('h3'), slot('cw-specs', part('.row-main .where'), part('.facts')), conds, price || slot('price'), slot('cw-badges', ...rest));
-  el.cwChips = chips;
-  // the clone lost its handlers: it opens the same details drawer as the ads page (clicks on inner links and buttons keep their own job)
-  const open = () => cwOpenAd(p);
-  el.setAttribute('tabindex', '0');
-  el.setAttribute('role', 'button');
-  el.style.cursor = 'pointer';
-  el.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('a, button, input, select, textarea')) return; open(); });
-  el.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === el) { e.preventDefault(); open(); } });
-  return el;
-}
 
 /** The drawer reads the ads page's state (B): it gets a small one of this page's ads. Without a drawer the ad opens in a new tab. */
 function cwOpenAd(p) {
@@ -196,38 +169,14 @@ function cwActions(it) {
   return row;
 }
 
-function cwCard(it) {
-  const key = it.gone ? 'gone' : cwKeyOf(it);
-  const pill = cwPillOf(key, it.s, cwVisit(it), (t) => `${L.jd(t)} ${L.clock(t)}`);
-  const card = h('div', { class: `cw-card k-${key}${it.gone ? ' gone' : ''}`, 'data-token': it.token });
-  const top = h('div', { class: 'cw-ctop' },
-    it.gone ? h('span', { class: 'pill p-nu' }, 'فروخته‌شد') : pill ? h('span', { class: `pill ${pill[0]}` }, pill[1]) : null,
-    (it.s && it.s.track && it.s.stageIdx) ? h('span', { class: 'cw-tl' }, (CW.st.track || {})[Object.keys(it.s.track).sort((a, b) => (CW.st.order || {})[b] - (CW.st.order || {})[a])[0]] || '') : null,
-    it.score != null && !it.gone ? h('span', { class: `cw-match num${it.score >= 80 ? ' hi' : ''}` }, `${fa(it.score)}٪ تطابق`) : null);
-  const fit = it.fit && it.fit.chips.length && !it.gone ? h('div', { class: 'cw-fit' }, it.fit.chips.map(([w, t]) => h('span', { class: w ? 'warn' : '' }, t))) : null;
-  const rej = it.rejecting ? h('div', { class: 'cw-why' }, h('b', null, 'دلیل رد'), (CW.st.reasons || []).map((r) => h('button', { class: 'chip', type: 'button', onclick: async () => { try { await cwApi(it.token, { state: 'rejected', reason: r }); toast('رد شد'); cwDraw(); } catch (ex) { toast(ex.message, 'err'); } } }, r))) : null;
-  const cmp = it.gone || (it.s && it.s.state === 'rejected') ? null : h('label', { class: 'cw-cmp' }, h('input', { type: 'checkbox', checked: CW.cmp.has(it.token) || null, onchange: (e) => {
-    if (e.target.checked) { if (CW.cmp.size >= 3) { e.target.checked = false; return; } CW.cmp.add(it.token); } else CW.cmp.delete(it.token);
-    cwDrawCmp();
-  } }), 'مقایسه');
-  const ad = cwAdCard(it.p, fit);
-  top.append(...ad.cwChips);
-  card.append(...[top, ad, h('div', { class: 'cw-foot' }, cwActions(it), cmp), rej].filter(Boolean));
-  return card;
-}
-
 const cwMatches = (it, f) => (f === 'all' ? !(it.s && it.s.state === 'rejected') : f === 'rej' ? !!(it.s && it.s.state === 'rejected') : !it.gone && cwKeyOf(it) === f && !(it.s && it.s.state === 'rejected'));
 const cwSortFn = (k) => (a, b) => (k === 'price' ? (a.p.price || 9e15) - (b.p.price || 9e15) : k === 'new' ? ((b.p._ad && b.p._ad.firstSeenAt) || 0) - ((a.p._ad && a.p._ad.firstSeenAt) || 0) : (b.score || 0) - (a.score || 0));
 
+/** The compare table is closed when fewer than two ads are left in it. */
 function cwDrawCmp() {
-  const bar = $('#cwCmpBar'); const tab = $('#cwCmpT');
-  if (!bar) return;
-  $('#cwCmpN').textContent = `${fa(CW.cmp.size)} کارت انتخاب شد`;
-  bar.classList.toggle('on', CW.cmp.size > 0);
-  $('#cwCmpGo').disabled = CW.cmp.size < 2;
-  if (CW.cmp.size < 2) tab.classList.remove('on');
+  const tab = $('#cwCmpT');
+  if (tab && CW.cmp.size < 2) tab.classList.remove('on');
 }
-
 function cwCompare() {
   const list = CW.items.filter((it) => CW.cmp.has(it.token));
   const d = list.map((it) => { const p = it.p; const dl = delta(p); return { t: p.title || 'آگهی', p: p.price || 0, price: p.price ? `${formatPrice(p.price)} تومان` : '—', verdict: dl ? dl.text : '—', year: p.year ? faDigits(p.year) : '—', km: p.mileage != null ? `${formatPrice(p.mileage)} کیلومتر` : '—', city: (globalThis.NojaParse || P).placeOf ? (P.placeOf(p.subtitle) || '—') : '—', cond: it.fit.chips.map((c) => c[1]).join('، ') || '—', score: it.score != null ? `${fa(it.score)}٪` : '—', st: (CW_PILL[cwKeyOf(it)] || ['', ''])[1] }; });
@@ -239,18 +188,178 @@ function cwCompare() {
   $('#cwCmpT').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+// ---------- the review of the options: one ad large, the rest as a strip ----------
+const CW_SEGS = [['new', 'تازه'], ['follow', 'پیگیری'], ['rej', 'رد']];
+const CW_SUBS = [['', 'همه'], ['shown', 'نشان داده شد'], ['visit', 'بازدید'], ['expert', 'کارشناسی'], ['deposit', 'بیعانه']];
+/** rejected | followed (shown, visit, inspection, deposit) | not reviewed yet */
+function cwSegOf(it) {
+  if (it.s && it.s.state === 'rejected') return 'rej';
+  return ['shown', 'visit', 'expert', 'deposit'].includes(cwKeyOf(it)) ? 'follow' : 'new';
+}
+function cwSegList() {
+  const list = CW.items.filter((it) => cwSegOf(it) === CW.seg && (CW.seg !== 'follow' || !CW.sub || cwKeyOf(it) === CW.sub)).sort(cwSortFn(CW.sort));
+  return list.sort((a, b) => (a.gone ? 1 : 0) - (b.gone ? 1 : 0)); // a sold ad goes last
+}
+const cwNum = (v) => fa(v).replace('.', '٫');
+const cwShort = (price) => (!price ? '—' : price >= 1e9 ? cwNum(+(price / 1e9).toFixed(2)) : `${fa(Math.round(price / 1e6))} م`);
+/** How far below (+) or above (-) the usual price, in percent; null when no usual price exists. */
+const cwBelow = (p) => (p._deal && p._deal.expected && !p._deal.uncertain && p.price ? Math.round((1 - p.price / p._deal.expected) * 100) : null);
+const cwPhoneOf = (it) => { const a = App.ads.get(it.token) || it.p._ad; return (a && a.crm && a.crm.phone) || ''; };
+function cwPick(token) { CW.sel = token; CW.gi = 0; cwDraw(); }
+/** The ad after this one in the list on screen (or the one before it, at the end). */
+function cwAfter(token) {
+  const list = cwSegList(); const i = list.findIndex((x) => x.token === token);
+  const n = list[i + 1] || list[i - 1];
+  return n ? n.token : null;
+}
+
+function cwThumbs(list) {
+  return h('div', { class: 'cw-strip', id: 'cwStrip', role: 'listbox', 'aria-label': 'گزینه‌ها' }, list.map((it) => {
+    const img = safeImg((it.p.images || [])[0]);
+    const on = it.token === CW.sel;
+    return h('button', { type: 'button', role: 'option', class: `cw-tn${on ? ' on' : ''}${it.gone ? ' gone' : ''}`, 'data-token': it.token, 'aria-selected': String(on), title: it.p.title || 'آگهی', onclick: () => cwPick(it.token) },
+      h('i', null, img ? h('img', { src: img, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' }) : icon('image', 'sm')),
+      cwShort(it.p.price));
+  }));
+}
+
+function cwPhoto(it) {
+  const p = it.p;
+  // the online panel's lists carry a lighter post: the whole one (every photo) comes when the ad is opened here
+  if (p.thin && !p._loadingFull) {
+    p._loadingFull = true;
+    api(`/api/ads/${encodeURIComponent(it.token)}`).then((r) => { Object.assign(p, r.post); delete p.thin; delete p.imagesN; if (CW.sel === it.token) cwDraw(); }).catch(() => {});
+  }
+  const imgs = (p.images || []).map(safeImg).filter(Boolean);
+  CW.gi = imgs.length ? Math.min(CW.gi, imgs.length - 1) : 0;
+  const below = cwBelow(p);
+  const key = it.gone ? 'gone' : cwKeyOf(it);
+  const pill = it.gone ? ['p-nu', 'فروخته‌شد'] : key === 'new' ? null : cwPillOf(key, it.s, cwVisit(it), (t) => `${L.jd(t)} ${L.clock(t)}`);
+  const step = (d) => (e) => { e.stopPropagation(); CW.gi = (CW.gi + d + imgs.length) % imgs.length; cwDraw(); };
+  const title = p.title || 'آگهی';
+  return h('div', { class: `cw-photo${it.gone ? ' gone' : ''}`, role: 'button', tabindex: '0', 'aria-label': `جزئیات ${title}`, onclick: () => cwOpenAd(p), onkeydown: (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) cwOpenAd(p); } },
+    imgs.length ? h('img', { class: 'main', src: imgs[CW.gi], alt: '', referrerpolicy: 'no-referrer' }) : h('span', { class: 'none' }, icon('image', 'lg'), 'بدون عکس'),
+    below != null && below !== 0 ? h('span', { class: `cw-below${below < 0 ? ' up' : ''}` }, `${fa(Math.abs(below))}٪ ${below > 0 ? 'زیر' : 'بالای'} قیمت معمول`) : null,
+    pill ? h('span', { class: `pill ${pill[0]} cw-state` }, pill[1]) : null,
+    imgs.length > 1 ? [
+      h('button', { type: 'button', class: 'nav prev', 'aria-label': 'عکس قبلی', onclick: step(-1) }, icon('right', 'sm')),
+      h('button', { type: 'button', class: 'nav next', 'aria-label': 'عکس بعدی', onclick: step(1) }, icon('left', 'sm')),
+      h('span', { class: 'cnt num' }, `${fa(CW.gi + 1)} / ${fa(imgs.length)}`)] : null,
+    h('div', { class: 'cw-cap' },
+      h('div', null, h('b', null, title), h('span', null, [P.placeOf(p.subtitle), sellerLabel(p), p.gearbox].filter(Boolean).join(' · '))),
+      h('strong', null, p.price ? ldFaPrice(p.price) : p.priceText || 'بدون قیمت')));
+}
+
+/** «با خواستهٔ مشتری می‌خواند؟»: what is not known says so, and never gets a ✓. */
+function cwChecks(it) {
+  const w = CW.c.want || {}; const p = it.p; const x = it.x;
+  const max = Number(w.priceMax) || 0; const min = Number(w.priceMin) || 0; const kmMax = Number(w.kmMax) || 0;
+  const rows = [];
+  const row = (k, state, text) => rows.push(h('div', { class: 'cw-ck' }, h('span', null, k), h('b', { class: state || 'un' }, state === 'ok' ? `${text} ✓` : state === 'wn' ? `${text} !` : text || 'نامشخص')));
+  const model = globalThis.NojaParser.modelOf(p).label;
+  if (!x) row('مدل', '', ''); else if (x.trimUnknown) row('مدل', 'wn', 'تیپ نامشخص'); else row('مدل', 'ok', model || 'می‌خواند');
+  if (!x || x.paint == null) row('رنگ بدنه', '', ''); else { const mp = w.maxPaintedPanels == null ? 1 : Number(w.maxPaintedPanels); row('رنگ بدنه', x.paint <= mp ? 'ok' : 'wn', x.paint ? `${fa(x.paint)} رنگ‌شده` : 'سالم'); }
+  if (!p.price || !(max || min)) row('بودجه', '', ''); else row('بودجه', max && p.price > max ? 'wn' : 'ok', max && p.price > max ? 'بالاتر از بودجه' : min && p.price < min ? 'زیر بودجه' : 'در بودجه');
+  if (p.mileage == null) row('کارکرد', '', '');
+  else {
+    const km = p.mileage >= 1000 ? `${fa(Math.round(p.mileage / 1000))} هزار` : fa(p.mileage);
+    if (!kmMax) row('کارکرد', 'un', km); else row('کارکرد', p.mileage <= kmMax ? 'ok' : 'wn', p.mileage <= kmMax ? km : `${km} · پرکار`);
+  }
+  for (const [warn, text] of it.fit.chips) if (warn && /^(سال|اشاره)/.test(text)) row(text.startsWith('سال') ? 'سال' : 'توضیح آگهی', 'wn', text.replace(/^اشاره: /, ''));
+  const below = cwBelow(p);
+  return h('div', { class: 'cw-box cw-checks' },
+    h('div', { class: 'cw-ckh' }, h('b', null, 'با خواستهٔ مشتری می‌خواند؟'), it.gone ? null : h('small', { class: 'num' }, `${fa(it.score)}٪ تطابق`)),
+    rows,
+    below == null ? null : [h('div', { class: 'cw-mk-t' }, 'قیمت نسبت به بازار'),
+      h('div', { class: 'cw-mk', role: 'img', 'aria-label': `${fa(Math.abs(below))}٪ ${below >= 0 ? 'زیر' : 'بالای'} قیمت معمول` }, h('span', { style: `right:${Math.max(3, Math.min(97, 50 + below * 1.3))}%` })),
+      h('div', { class: 'cw-mk-l' }, h('span', null, 'گران'), h('span', null, 'ارزان'))]);
+}
+
+/** رد · دیدن آگهی · تماس · the next step (first: «به مشتری نشان دادم»); the rest under «بیشتر». */
+function cwBar(it) {
+  const t = it.token; const s = it.s || {}; const p = it.p;
+  const phone = cwPhoneOf(it);
+  const rejected = s.state === 'rejected';
+  const run = (body, msg, advance) => async (e) => {
+    const b = e.currentTarget; b.disabled = true;
+    const next = advance ? cwAfter(t) : null;
+    try { await cwApi(t, body); if (advance) { CW.sel = next; CW.gi = 0; } toast(msg); cwDraw(); cmRedraw(); } catch (ex) { toast(ex.message, 'err'); b.disabled = false; }
+  };
+  const lead = () => { const l = typeof ldLead === 'function' ? ldLead(CW.c.leadId) : null; if (!l) toast('لید این پرونده بارگذاری نشد؛ از «لیدها» باز کن.', 'err'); return l; };
+  const preset = (extra) => ({ carTitle: p.title || '', carUrl: p.url || '', adToken: t, price: p.price || 0, ...extra });
+  const item = (txt, fn) => h('button', { class: 'ld-mi', type: 'button', onclick: fn }, txt);
+  const live = !it.gone && !rejected && !CW.ro;
+  const first = live && !cwTrackStep(s, 'proposed');
+  const sa = live && !first ? cmStepAction(it) : null;
+  const more = [];
+  if (live) {
+    more.push(...cwVisitBtns(it, item, lead, preset, (body, msg) => run(body, msg, false)).filter((b) => !(sa && sa.key === 'visited' && /^(بازدید شد|نتیجهٔ بازدید)$/.test(b.textContent))));
+    if (!cwTrackStep(s, 'inspection_done') && !(sa && sa.key === 'inspection_done')) more.push(item('کارشناسی', () => { const l = lead(); if (l) ldInspectDialog(l, preset(cwInspectHook(t))); }));
+    const last = cwSteps.slice().reverse().find((k) => cwTrackStep(s, k));
+    if (last) more.push(item('برگرداندن مرحله', run({ step: last, undo: true }, 'برگشت', false)));
+  }
+  if (!it.gone && !rejected) more.push(item(CW.cmp.has(t) ? 'برداشتن از مقایسه' : 'افزودن به مقایسه', () => cwToggleCmp(t)));
+  more.push(item('یادداشت‌ها', () => cwTab('notes')));
+  const body = typeof bodyTagChip === 'function' ? bodyTagChip(p) : null;
+  if (body) more.push(body);
+  const why = it.rejecting && live ? h('div', { class: 'cw-why' }, h('b', null, 'دلیل رد'), (CW.st.reasons || []).map((r) => h('button', { class: 'chip', type: 'button', onclick: run({ state: 'rejected', reason: r }, 'رد شد', true) }, r))) : null;
+  return h('div', { class: 'cw-actbar cw-box' },
+    why,
+    it.gone ? h('small', { class: 'muted cw-note-t' }, 'آگهی از مبدأ برداشته شد؛ سابقه می‌ماند.') : rejected && s.reason ? h('small', { class: 'muted cw-note-t' }, `دلیل رد: ${s.reason}`) : null,
+    live ? h('button', { class: 'cw-b no', type: 'button', 'aria-expanded': String(!!it.rejecting), onclick: () => { it.rejecting = !it.rejecting; cwDraw(); } }, icon('x', 'sm'), 'رد') : null,
+    h('button', { class: 'cw-b', type: 'button', onclick: () => cwOpenAd(p) }, icon('eye', 'sm'), 'دیدن آگهی'),
+    phone ? h('a', { class: 'cw-b', href: `tel:${P.toEnDigits(phone).replace(/[^\d+]/g, '')}` }, icon('phone', 'sm'), 'تماس با فروشنده') : null,
+    ldMenu('more', 'بیشتر', more, 'cw-barmore'),
+    first ? h('button', { class: 'cw-b go', type: 'button', onclick: run({ step: 'proposed' }, 'ثبت شد', true) }, icon('check', 'sm'), 'به مشتری نشان دادم') : null,
+    sa ? h('button', { class: 'cw-b go', type: 'button', onclick: sa.run }, icon('check', 'sm'), sa.label) : null,
+    rejected && !CW.ro && !it.gone ? h('button', { class: 'cw-b go', type: 'button', onclick: run({ state: 'seen' }, 'برگشت به گزینه‌ها', true) }, icon('undo', 'sm'), 'بازگردانی') : null);
+}
+
+function cwToggleCmp(token) {
+  if (CW.cmp.has(token)) CW.cmp.delete(token);
+  else if (CW.cmp.size >= 3) { toast('حداکثر سه آگهی با هم مقایسه می‌شود.', 'err'); return; }
+  else CW.cmp.add(token);
+  toast(`${fa(CW.cmp.size)} آگهی برای مقایسه`);
+  cwDraw();
+}
+
+/** Sort, the stage filter and compare, behind one button. */
+function cwFilterMenu() {
+  const sel = h('select', { 'aria-label': 'مرتب‌سازی', onchange: () => { CW.sort = sel.value; sel.blur(); CW.sel = null; cwDraw(); } },
+    [['match', 'بیشترین تطابق'], ['price', 'ارزان‌ترین'], ['new', 'تازه‌ترین']].map(([k, t]) => h('option', { value: k, selected: CW.sort === k || null }, t)));
+  return ldMenu('funnel', 'فیلتر، ترتیب و مقایسه', [
+    h('label', { class: 'field' }, h('span', null, 'ترتیب'), sel),
+    h('div', { class: 'chips', role: 'group', 'aria-label': 'مرحله' }, CW_SUBS.map(([k, t]) => h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': String(CW.seg === 'follow' && CW.sub === k), onclick: () => { CW.seg = 'follow'; CW.sub = k; CW.sel = null; cwDraw(); } }, t,
+      h('small', null, fa(CW.items.filter((it) => cwSegOf(it) === 'follow' && (!k || cwKeyOf(it) === k)).length))))),
+    h('button', { class: 'btn sm', type: 'button', disabled: CW.cmp.size < 2 || null, onclick: cwCompare }, `مقایسهٔ کنار هم (${fa(CW.cmp.size)})`),
+    CW.cmp.size ? h('button', { class: 'btn ghost sm', type: 'button', onclick: () => { CW.cmp.clear(); cwDraw(); } }, 'پاک کردن مقایسه') : null,
+  ], `cw-filter${CW.sort !== 'match' || (CW.seg === 'follow' && CW.sub) || CW.cmp.size ? ' ld-filtered' : ''}`);
+}
+
 function cwDraw() {
+  cwHeadFill();
   const box = $('#cwAds');
-  if (!box) return;
-  const f = CW.filter;
-  const shown = CW.items.filter((it) => cwMatches(it, f)).sort(cwSortFn(CW.sort));
-  // a muted «sold» card goes last
-  shown.sort((a, b) => (a.gone ? 1 : 0) - (b.gone ? 1 : 0));
-  box.className = `cw-ads${CW.view === 'grid' ? ' grid' : ''}`;
-  box.replaceChildren(...(shown.length ? shown.map(cwCard) : [h('div', { class: 'empty' }, f === 'rej' ? 'آگهی ردشده‌ای نیست.' : !(CW.c.want && CW.c.want.models && CW.c.want.models.length) ? 'مدل و بودجهٔ مشتری را در «اطلاعات ← ویرایش خواسته» پر کن؛ بعد گزینه‌ها پیدا می‌شوند.' : 'گزینه‌ای با این فیلتر نیست.')]));
-  for (const b of $$('#cwFlt [data-f]')) { const n = CW.items.filter((it) => cwMatches(it, b.dataset.f)).length; $('small', b).textContent = fa(n); b.setAttribute('aria-pressed', String(b.dataset.f === f)); }
-  const total = CW.items.filter((it) => cwMatches(it, 'all')).length;
-  const t = $('#cwTabOpts small'); if (t) t.textContent = fa(total);
+  if (!box) { cwNextFill(); return; }
+  const list = cwSegList();
+  if (!list.some((it) => it.token === CW.sel)) { CW.sel = list[0] ? list[0].token : null; CW.gi = 0; }
+  const it = list.find((x) => x.token === CW.sel);
+  const old = $('#cwStrip');
+  const scrolled = old ? old.scrollLeft : 0;
+  const wants = CW.c.want && CW.c.want.models && CW.c.want.models.length;
+  const seg = h('div', { class: 'cw-seg', role: 'tablist' }, CW_SEGS.map(([k, t]) => h('button', { type: 'button', role: 'tab', 'data-s': k, 'aria-selected': String(CW.seg === k), onclick: () => { CW.seg = k; CW.sub = ''; CW.sel = null; cwDraw(); } }, t, h('small', { class: 'num' }, fa(CW.items.filter((x) => cwSegOf(x) === k).length)))));
+  box.replaceChildren(...[
+    h('div', { class: 'cw-segrow' }, seg, cwFilterMenu()),
+    list.length ? cwThumbs(list) : null,
+    it ? h('div', { class: 'cw-review' }, h('div', { class: 'cw-box cw-shot' }, cwPhoto(it)), cwChecks(it)) : null,
+    it ? cwBar(it) : h('div', { class: 'empty' }, CW.seg === 'rej' ? 'آگهی ردشده‌ای نیست.' : CW.seg === 'follow' ? 'هنوز آگهی‌ای در پیگیری نیست.' : !wants ? 'مدل و بودجهٔ مشتری را در «اطلاعات ← ویرایش خواسته» پر کن؛ بعد گزینه‌ها پیدا می‌شوند.' : 'گزینهٔ تازه‌ای نمانده.'),
+  ].filter(Boolean));
+  const strip = $('#cwStrip');
+  if (strip) {
+    strip.scrollLeft = scrolled;
+    const on = strip.querySelector('.on');
+    if (on) { const a = on.getBoundingClientRect(); const b = strip.getBoundingClientRect(); if (a.left < b.left || a.right > b.right) strip.scrollLeft += a.left + a.width / 2 - b.left - b.width / 2; }
+  }
+  const tabN = $('#cwTabOpts small'); if (tabN) tabN.textContent = fa(CW.items.filter((x) => cwMatches(x, 'all')).length);
   cwDrawCmp();
   cwNextFill();
 }
@@ -303,28 +412,44 @@ async function cwCancel(c) {
 
 function cwHead(c) {
   const w = c.want || {};
-  const chip = (k, v) => (v ? h('span', null, h('small', null, k), h('b', { class: 'num' }, v)) : null);
   const models = (w.models || []).map((m) => m.label || m).join('، ');
   const yLo = Math.max(Number(w.yearMin) || 0, Number(w.minYear) || 0); const yHi = Number(w.yearMax) || 0;
+  const limits = [
+    w.priceMin || w.priceMax ? `بودجه ${w.priceMin ? cwMil(w.priceMin) : '…'} تا ${w.priceMax ? cwMil(w.priceMax) : '…'}` : '',
+    yLo || yHi ? `سال ${yLo ? faDigits(cwShamsi(yLo)) : '…'} تا ${yHi ? faDigits(cwShamsi(yHi)) : '…'}` : '',
+    w.kmMax ? `تا ${formatPrice(w.kmMax)} کیلومتر` : '',
+    w.maxPaintedPanels != null ? `حداکثر ${fa(w.maxPaintedPanels)} قطعه رنگ` : ''];
   const order = ['active', 'visit', 'inspect', 'sale', 'transfer', 'settled'];
   const cur = Math.max(0, order.indexOf(c.stage));
   const stages = CS.data.stages || {};
-  const news = CW.items.filter((it) => cwKeyOf(it) === 'new' && !it.gone).length;
-  return h('section', { class: 'cw-head' },
-    h('div', { class: 'r1' }, h('h2', null, csName(c)), h('span', { class: 'pill p-inf' }, stages[c.stage] || c.stage), c.isTest ? h('span', { class: 'pill p-wa', title: 'در هیچ گزارش مالی نمی‌آید' }, 'آزمایشی') : null, h('span', { class: 'sub num' }, [c.phone, c.source].filter(Boolean).join(' · '))),
-    c.deletedAt ? null : h('div', { class: 'cw-cancel', role: 'group', 'aria-label': 'کارهای پرونده' },
-      App.perms && App.perms.includes('*') && !c.deletedAt ? h('button', { class: 'btn sm', type: 'button', onclick: async () => {
-      try { const r = await api(`/api/cases/${c.id}/test`, { method: 'POST', body: { isTest: !c.isTest } }); CW.c = r.case; const i = CS.data.cases.findIndex((x) => x.id === c.id); if (i >= 0) CS.data.cases[i] = r.case; toast(r.case.isTest ? 'پرونده آزمایشی شد.' : 'پرونده از حالت آزمایشی درآمد.'); cwDraw(); } catch (ex) { toast(ex.message, 'err'); }
-    } }, c.isTest ? 'برگرداندن از آزمایشی' : 'آزمایشی کردن') : null,
-      can('cases.refund') || can('leads.edit') ? h('button', { class: 'btn sm', type: 'button', onclick: () => cwRefund(c) }, 'بازگرداندن بیعانه') : null,
-      can('cases.delete') ? h('button', { class: 'btn danger-ghost sm', type: 'button', onclick: () => cwCancel(c) }, 'لغو پرونده') : null),
-    h('div', { class: 'want', 'aria-label': 'خواستهٔ مشتری' }, chip('مدل', models || '— (خالی)'),
-      chip('بودجه', w.priceMin || w.priceMax ? `${w.priceMin ? cwMil(w.priceMin) : '…'} تا ${w.priceMax ? cwMil(w.priceMax) : '…'}` : ''),
-      chip('سال', yLo || yHi ? `${yLo ? faDigits(cwShamsi(yLo)) : '…'} تا ${yHi ? faDigits(cwShamsi(yHi)) : '…'}` : ''),
-      chip('کارکرد تا', w.kmMax ? `${formatPrice(w.kmMax)} کیلومتر` : ''),
-      chip('رنگ‌شده', w.maxPaintedPanels != null ? `حداکثر ${fa(w.maxPaintedPanels)} قطعه` : '')),
+  const name = String(csName(c));
+  const ini = /^[0-9۰-۹+]/.test(name) ? faDigits(name.slice(0, 2)) : name.trim()[0] || '؟';
+  const total = CW.items.length;
+  const done = CW.items.filter((it) => cwSegOf(it) !== 'new').length;
+  const test = async () => {
+    try { const r = await api(`/api/cases/${c.id}/test`, { method: 'POST', body: { isTest: !c.isTest } }); CW.c = r.case; const i = CS.data.cases.findIndex((x) => x.id === c.id); if (i >= 0) CS.data.cases[i] = r.case; toast(r.case.isTest ? 'پرونده آزمایشی شد.' : 'پرونده از حالت آزمایشی درآمد.'); cwDraw(); } catch (ex) { toast(ex.message, 'err'); }
+  };
+  const acts = c.deletedAt ? [] : [
+    can('cases.refund') || can('leads.edit') ? ldMenuItem('بازگرداندن بیعانه', () => cwRefund(c)) : null,
+    App.perms && App.perms.includes('*') ? ldMenuItem(c.isTest ? 'برگرداندن از آزمایشی' : 'آزمایشی کردن', test) : null,
+    can('cases.delete') ? h('button', { type: 'button', class: 'ld-mi danger', onclick: () => cwCancel(c) }, 'لغو پرونده') : null].filter(Boolean);
+  return h('section', { class: 'cw-head', id: 'cwHead' },
+    h('div', { class: 'r1' },
+      h('span', { class: 'cw-av' }, ini),
+      h('div', { class: 'who' },
+        h('div', null, h('h2', null, name), h('span', { class: 'pill p-inf' }, stages[c.stage] || c.stage), c.isTest ? h('span', { class: 'pill p-wa', title: 'در هیچ گزارش مالی نمی‌آید' }, 'آزمایشی') : null),
+        h('p', null, [c.phone && c.phone !== name ? c.phone : '', models || 'بدون مدل', ...limits, c.source].filter(Boolean).join(' · '))),
+      h('div', { class: 'cw-prog' }, h('div', null, h('span', null, 'بررسی شده'), h('span', { class: 'num' }, `${fa(done)} از ${fa(total)}`)),
+        h('div', { class: 'bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(total), 'aria-valuenow': String(done) }, h('i', { style: `width:${total ? Math.round((done / total) * 100) : 0}%` }))),
+      acts.length ? ldMenu('more', 'کارهای پرونده', acts) : null),
     h('ol', { class: 'cw-steps', 'aria-label': 'مرحلهٔ پرونده' }, order.slice(0, 5).map((k, i) => h('li', { class: i < cur ? 'done' : i === cur ? 'cur' : null }, stages[k] || k))),
     h('div', { class: 'cw-next', id: 'cwNext', role: 'status' }));
+}
+/** The header again (the progress and the menu follow each change). */
+function cwHeadFill() {
+  const old = $('#cwHead');
+  if (!old || !CW.c || old.querySelector('details[open]')) return;
+  old.replaceWith(cwHead(CW.c));
 }
 
 /** The ONE next action of the case, first match wins: money to confirm → visit due or without a result → next step of the most advanced ad → new ads → waiting. */
@@ -346,7 +471,7 @@ function cwNextTask() {
     for (const it of adv) { const sa = cmStepAction(it); if (sa) return { text: `«${it.p.title || 'آگهی'}»: قدم بعدی`, label: sa.label, run: sa.run }; }
   }
   const news = items.filter((it) => cwKeyOf(it) === 'new').length;
-  if (news) return { text: `${fa(news)} گزینهٔ تازه برای بررسی`, label: 'دیدن گزینه‌ها', run: () => { CW.filter = 'new'; cwTab('opts'); } };
+  if (news) return { text: `${fa(news)} گزینهٔ تازه برای بررسی`, label: 'دیدن گزینه‌ها', run: () => { CW.seg = 'new'; CW.sel = null; cwTab('opts'); } };
   return { text: 'منتظر آگهی تازه؛ ربات هر ۳ ساعت می‌گردد', label: null, run: null };
 }
 function cwNextFill() {
@@ -406,19 +531,7 @@ function cwTab(k) {
 }
 
 function cwOptsNode() {
-  const chips = [['all', 'همه'], ['new', 'تازه'], ['shown', 'نشان داده شد'], ['visit', 'بازدید'], ['expert', 'کارشناسی'], ['deposit', 'بیعانه'], ['rej', 'رد شده‌ها']];
-  const sel = h('select', { 'aria-label': 'مرتب‌سازی', onchange: () => { CW.sort = sel.value; cwDraw(); } },
-    [['match', 'بیشترین تطابق'], ['price', 'ارزان‌ترین'], ['new', 'تازه‌ترین']].map(([k, t]) => h('option', { value: k, selected: CW.sort === k || null }, t)));
-  return h('div', null,
-    h('div', { class: 'cw-bar' }, h('label', null, 'مرتب‌سازی ', sel),
-      h('div', { class: 'chips', id: 'cwFlt', role: 'group', 'aria-label': 'وضعیت' }, chips.map(([k, t]) => h('button', { class: 'chip', type: 'button', 'data-f': k, 'aria-pressed': String(CW.filter === k), onclick: () => { CW.filter = k; cwDraw(); } }, t, h('small', { class: 'num' }, '')))),
-      h('span', { class: 'sp' }),
-      h('span', { class: 'viewseg', role: 'group', 'aria-label': 'نمای فهرست' }, [['grid', 'کارتی'], ['list', 'فهرستی']].map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(CW.view === k), onclick: (e) => { CW.view = k; for (const b of e.currentTarget.parentNode.children) b.setAttribute('aria-pressed', String(b === e.currentTarget)); cwDraw(); } }, t)))),
-    h('div', { class: 'cw-ads grid', id: 'cwAds' }),
-    h('div', { class: 'cw-cmpt', id: 'cwCmpT', 'aria-live': 'polite' }),
-    h('div', { class: 'cw-cmpbar', id: 'cwCmpBar' }, h('b', { id: 'cwCmpN' }, ''), h('span', { style: 'flex:1' }),
-      h('button', { class: 'btn sm', type: 'button', id: 'cwCmpGo', onclick: cwCompare }, 'مقایسهٔ کنار هم'),
-      h('button', { class: 'btn sm ghost', type: 'button', onclick: () => { CW.cmp.clear(); cwDraw(); } }, 'پاک کردن')));
+  return h('div', { class: 'cw-opts' }, h('div', { id: 'cwAds' }), h('div', { class: 'cw-cmpt', id: 'cwCmpT', 'aria-live': 'polite' }));
 }
 
 /** counts for the list on the right: filled one case at a time, in the background */
@@ -456,7 +569,7 @@ function cwList() {
 
 async function renderCaseWorkspace(view, id) {
   const gen = ++CW.gen;
-  CW.id = id; CW.cmp.clear(); CW.filter = 'all'; CW.tab = 'opts';
+  CW.id = id; CW.cmp.clear(); CW.seg = 'new'; CW.sub = ''; CW.sel = null; CW.gi = 0; CW.tab = 'opts';
   CW.ro = !can('cases.edit');
   view.replaceChildren(h('div', { class: 'page' }, h('div', { class: 'list' }, h('div', { class: 'skeleton' }), h('div', { class: 'skeleton' }))));
   if (!CS.loaded || !CS.data.cases.some((c) => c.id === id)) await csLoad();

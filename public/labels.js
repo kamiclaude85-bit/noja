@@ -7,10 +7,10 @@
 (function (root) {
   'use strict';
   const LABELS = {
-    panel: 'v2.09',
+    panel: 'v2.10',
     bot: 'v1.03',
-    panelHash: '1554dd3be2609bba',
-    botHash: 'ea635079c82f018d',
+    panelHash: 'b4c69b227982ee73',
+    botHash: 'a628069614d94cac',
   };
   if (typeof module !== 'undefined' && module.exports) { module.exports = LABELS; return; }
   root.NojaLabels = LABELS;

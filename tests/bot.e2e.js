@@ -412,7 +412,8 @@ const shot = async (page, name) => { if (SHOTS) { await page.waitForTimeout(350)
 
   // Daily automatic check: a saved search set to run every day is lined up once, then not again today.
   const st0 = await getJson('api/ads');
-  const autoKey = st0.searches[0].key;
+  // «__daily_check» is the hidden row the daily price check keeps its own state in, not a saved search
+  const autoKey = st0.searches.find((x) => x.key !== '__daily_check').key;
   const setRes = await postJson('api/search-auto', { key: autoKey, on: true, hour: 0, full: false });
   assert.deepEqual(setRes.auto, { on: true, hour: 0, full: false });
   app.store.db.searches[autoKey].lastRunAt = 0; // not checked by hand today
