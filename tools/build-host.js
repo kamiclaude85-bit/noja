@@ -25,7 +25,7 @@ require('./version-labels')({
 });
 
 // Panel
-fs.cpSync(path.join(ROOT, 'public'), OUT, { recursive: true });
+fs.cpSync(path.join(ROOT, 'public'), OUT, { recursive: true, filter: (f) => !/\.[ot]tf$/i.test(f) }); // the panel takes .woff2 only
 fs.copyFileSync(path.join(ROOT, 'src', 'parser.js'), path.join(OUT, 'parser.js'));
 fs.copyFileSync(path.join(ROOT, 'src', 'deals.js'), path.join(OUT, 'deals.js'));
 fs.copyFileSync(path.join(ROOT, 'src', 'car-models.js'), path.join(OUT, 'car-models.js'));
@@ -87,7 +87,7 @@ await require('./preflight-host').preflight(OUT);
   for (const name of CODE) {
     if (name === 'version.json') continue;
     const from = path.join(ROOT, name);
-    if (fs.existsSync(from)) fs.cpSync(from, path.join(BOT, BOT_ALIASES[name] || name), { recursive: true });
+    if (fs.existsSync(from)) fs.cpSync(from, path.join(BOT, BOT_ALIASES[name] || name), { recursive: true, filter: (f) => !/\.[ot]tf$/i.test(f) });
   }
   fs.writeFileSync(path.join(BOT, 'version.json'), JSON.stringify({ app: 'radyab-bot', version, commit, builtAt: now.getTime() }, null, 2));
   const botZip = path.join(ROOT, 'dist', 'bot-release.zip');

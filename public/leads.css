@@ -56,14 +56,6 @@
 .ld-facts div { background: var(--surface-2); border-radius: var(--r-sm); padding: 7px 10px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ld-facts span { font-size: 12px; color: var(--text-3); }
 .ld-facts b { font-size: 13.5px; font-weight: 600; overflow-wrap: anywhere; }
-.ld-stp { display: flex; gap: 4px; margin: 12px 0 0; flex-wrap: wrap; align-items: center; }
-.ld-stp-l { font-size: 12.5px; color: var(--text-3); margin-inline-end: 4px; width: 100%; }
-.ld-stp button { flex: 1 1 0; min-width: 0; border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-sm); padding: 6px 4px; font: inherit; font-size: 12.5px; color: var(--text-3); display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; }
-.ld-stp button i { width: 100%; height: 4px; border-radius: 99px; background: var(--surface-3); }
-.ld-stp button.on { color: var(--text); }
-.ld-stp button.on i { background: var(--primary); }
-.ld-stp button.cur { border-color: var(--primary); font-weight: 700; }
-.ld-stp button:disabled { cursor: default; }
 .ld-cad { display: flex; align-items: center; gap: 4px; margin: 12px 0 0; font-size: 12.5px; color: var(--text-2); flex-wrap: wrap; }
 .ld-cad i { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-2); color: var(--text-3); font-style: normal; font-size: 12px; }
 .ld-cad i.f { background: var(--warn); color: #fff; }
@@ -152,7 +144,6 @@
   .ld-cols { grid-template-columns: 1fr; }
   .ld-row { align-items: flex-start; flex-wrap: wrap; }
   .ld-row-s { width: 100%; justify-content: flex-start; padding-inline-start: 46px; }
-  .ld-stp button { font-size: 11.5px; }
 }
 
 /* phase 2: matched ads, health, reports */
@@ -203,7 +194,6 @@
 .ld-cn .tag .btn.icon-only { min-height: 0; width: 22px; height: 22px; padding: 0; }
 
 /* ===== payment and services on the lead card (phase 2A) ===== */
-.ld-stp button { flex: 1 1 84px; }
 .ld-pay { margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); display: flex; flex-direction: column; gap: 10px; }
 .ld-paystate { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--warn); }
 .ld-paystate.ok { color: var(--good); }
@@ -372,59 +362,73 @@ a.fn-tile:hover { border-color: var(--brand-accent); }
 /* ================= lead card, stage 3 (lead-card.js) ================= */
 .ld-card.ld2 { display: flex; flex-direction: column; min-width: 0; }
 .ld2 .ld-top { flex: none; padding-bottom: var(--sp-2); border-bottom: 1px solid var(--line); background: var(--surface); }
-.ld2 .ld-hd { align-items: flex-start; }
+.ld2 .ld-hd { align-items: center; gap: var(--sp-2); flex-wrap: nowrap; }
+.ld2 .ld-hd h2 { font-size: var(--fs-lg); display: inline; margin-inline-end: var(--sp-2); }
+.ld2 .ld-ph, .ld2 .ld-ig { display: inline-block; margin-inline-end: var(--sp-2); }
 .ld2 .ld-ig { font-size: var(--fs-sm); color: var(--text-3); }
-.ld2 .ld-hd-a .btn { min-height: 40px; }
+.ld2 .ld-hd-a { margin-top: var(--sp-2); flex-wrap: nowrap; }
+.ld2 .ld-hd-a .btn { min-height: 40px; justify-content: center; }
+.ld2 .ld-hd-a .ld-call { flex: 1; }
+.ld2 .ld-hd-a .icon-only { min-width: 40px; }
+.ld2 .ld-hd-a .btn[aria-pressed="true"] { background: var(--surface-3); }
 .ld2 .ld-chips { margin: var(--sp-2) 0 0; }
 .ld-pill.car { gap: 4px; background: var(--accent-soft); color: var(--accent-ink); font-weight: 700; }
-.ld2 .ld-stp.slim { margin-top: var(--sp-2); gap: 4px; flex-wrap: nowrap; }
-.ld2 .ld-stp.slim button { padding: 4px 2px; font-size: var(--fs-xs); min-height: 34px; }
-.ld2 .ld-stp.slim button i { height: 3px; }
-.ld-resh { flex: none; padding-top: var(--sp-3); }
-.ld-resh .d-h { margin: 0 0 var(--sp-2); }
-.ld-res { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: var(--sp-2); }
-.ld-rb { min-height: 48px; border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--r-md); font: inherit; font-size: var(--fs-md); font-weight: 700; color: var(--text); cursor: pointer; }
+.ld-res { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--sp-2); }
+.ld-rb { min-height: 44px; border: 1px solid var(--line-strong); background: var(--surface); border-radius: var(--r-md); font: inherit; font-size: var(--fs-md); font-weight: 700; color: var(--text); cursor: pointer; }
 .ld-rb[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
 .ld-rb.m-lost[aria-pressed="true"] { background: var(--er-bg); border-color: var(--er-tx); color: var(--er-tx); }
 .ld-mid { display: flex; flex-direction: column; gap: var(--sp-3); padding-top: var(--sp-3); min-width: 0; }
-.ld-mid > textarea { min-height: 72px; }
+.ld-note { display: flex; gap: var(--sp-2); align-items: stretch; }
+.ld-note textarea { flex: 1; min-width: 0; min-height: 64px; resize: vertical; }
+.ld-note .ld-save { flex: none; }
+.ld-note-x { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); margin-top: calc(var(--sp-2) * -1); }
+/* a trade: two paths, one shown at a time, each with its own stage under its name */
+.ld-paths { display: flex; flex-direction: column; }
+.ld-way { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); margin-top: var(--sp-2); }
+.ld-way button { display: flex; flex-direction: column; min-width: 0; min-height: 44px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.ld-way b, .ld-way small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+.ld-way small { color: var(--text-3); font-size: var(--fs-xs); }
+.ld-way button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.ld-way button[aria-pressed="true"] small { color: inherit; opacity: .8; }
+/* stages: one thin segmented bar */
+.ld-stp { display: flex; gap: 3px; margin-top: var(--sp-2); }
+.ld-stp button { flex: 1 1 0; min-width: 0; height: 24px; padding: 9px 0; border: 0; background: transparent; cursor: pointer; }
+.ld-stp button i { display: block; height: 6px; border-radius: 99px; background: var(--surface-3); }
+.ld-stp button.on i { background: var(--primary); }
+.ld-stp button.cur i { background: var(--accent); }
+.ld-stp button:disabled { cursor: default; }
+.ld-stp-t { display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-sm); }
 /* edit mode: the save bars sit after the form, never over its fields */
-.ld2.ld-editing .ld-savebar, .ld2.ld-editing .ld-edit .ld-edit-a { position: static; }
+.ld2.ld-editing .ld-edit .ld-edit-a { position: static; }
 .ld-res-x { display: flex; flex-direction: column; gap: var(--sp-2); }
 .ld-res-x:empty { display: none; }
 .ld-opts { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
 .ld-why-box { display: flex; flex-direction: column; gap: var(--sp-2); }
 .ld-why-box .chips .chip-btn { min-height: 40px; }
-.ld-ctabs { margin: 0; }
+.ld2 .stage-tabs.ld-ctabs { margin: 0; min-height: 40px; }
 .ld-panel { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
-.ld-savebar { flex: none; position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) 0; margin-top: var(--sp-3); background: var(--surface); border-top: 1px solid var(--line); }
 .ld-sum { flex: 1; min-width: 0; font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; }
-.ld-savebtns { display: flex; gap: var(--sp-2); align-items: center; flex: none; }
-.ld-save { min-height: 44px; padding: 0 var(--sp-5, 24px); }
 .ld-save:disabled { opacity: .45; }
 .ld-qcar, .ld-qwhy { font-size: var(--fs-sm); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ld-qcar { color: var(--text-2); }
 .ld-qage { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
-/* phone: header, the call result and the save bar stay; only the middle scrolls */
+/* phone: the header stays; the rest scrolls */
 @media (max-width: 900px) {
   .ld-drawer .drawer-body { padding: 0; overflow: hidden; display: flex; flex-direction: column; min-height: 0; flex: 1; }
   .ld-drawer .ld-in-drawer { padding: 0 var(--sp-3); display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .ld-drawer .ld-card.ld2 { flex: 1; min-height: 0; }
   .ld-drawer .ld-mid { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-  .ld-drawer .ld-savebar { padding-bottom: calc(var(--sp-3) + env(safe-area-inset-bottom, 0px)); margin-top: 0; }
   /* editing: the whole drawer scrolls, so no bar is pinned over the form */
   .ld-drawer .drawer-body:has(.ld-editing) { overflow-y: auto; }
   .ld-drawer .drawer-body:has(.ld-editing) :is(.ld-in-drawer, .ld-card.ld2, .ld-mid) { flex: none; overflow: visible; }
-  .ld2 .btn, .ld2 .chip-btn, .ld2 .ld-rb, .ld2 .ld-stp button { min-height: 44px; }
+  .ld2 .btn, .ld2 .chip-btn, .ld2 .ld-rb { min-height: 44px; }
+  .ld-stp button { height: 32px; padding: 13px 0; }
   .ld2 .ld-hd-a { width: 100%; }
-  .ld2 .ld-hd-a .btn { flex: 1 1 0; }
-  .ld-savebar { flex-wrap: wrap; }
-  .ld-sum { flex-basis: 100%; }
-  .ld-savebtns { width: 100%; }
-  .ld-savebtns .ld-save { flex: 1; }
+  .ld2 .ld-hd-a .icon-only { min-width: 44px; }
 }
 @media (max-width: 900px) {
-  .ld2 .ld-stp.slim button, .ld2 .stage-tabs button { min-height: 44px; }
+  .ld2 .stage-tabs button { min-height: 44px; }
 }
 @media (max-width: 900px) { .ld-card.ld2 .btn, .ld-card.ld2 .btn.sm { min-height: 44px; } }
 .ld2 .ld-ph, .ld2 .ld-ig { text-align: right; }
+.ld2 .stage-tabs.ld-ctabs button { padding-inline: var(--sp-2); }

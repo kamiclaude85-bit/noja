@@ -14,3 +14,6 @@ media/**/*.cut.png
 media/brand/story-music.wav
 media/brand/music-*.wav
 runtime/
+
+# Peyda is licensed: never pushed (the repo is public); build zips take it from this folder
+public/fonts/Peyda*

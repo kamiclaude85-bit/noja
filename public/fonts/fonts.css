@@ -1,3 +1,8 @@
 @font-face { font-family: 'Vazirmatn'; src: url('Vazirmatn-UI-FD-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap; }
 @font-face { font-family: 'Vazirmatn'; src: url('Vazirmatn-UI-FD-Medium.woff2') format('woff2'); font-weight: 500; font-display: swap; }
 @font-face { font-family: 'Vazirmatn'; src: url('Vazirmatn-UI-FD-Bold.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+
+/* Peyda (licensed by the owner; the font files stay out of git). Only weight 500 for now: bold is made by the browser.
+   Its Latin digits come from Vazirmatn UI FD, so numbers stay Persian. A new Peyda weight needs both of its two lines. */
+@font-face { font-family: 'Peyda'; src: url('Peyda-Medium.woff2') format('woff2'); font-weight: 500; font-display: swap; }
+@font-face { font-family: 'Peyda'; src: url('Vazirmatn-UI-FD-Medium.woff2') format('woff2'); font-weight: 500; font-display: swap; unicode-range: U+0030-0039; }

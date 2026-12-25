@@ -16,7 +16,7 @@ const CP_STYLE = `
   body.cp-printing #cpRoot { display: block; }
   #cpRoot, #cpRoot * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
-#cpRoot, .cp-prev { direction: rtl; font-family: Vazirmatn, Tahoma, sans-serif; color: var(--cp-ink); background: var(--cp-paper); font-size: 9.8pt; line-height: 1.95; }
+#cpRoot, .cp-prev { direction: rtl; font-family: Peyda, Vazirmatn, Tahoma, sans-serif; color: var(--cp-ink); background: var(--cp-paper); font-size: 9.8pt; line-height: 1.95; }
 .cp-prev { display: block; zoom: .62; border: 1px solid var(--cp-line); overflow: auto; max-height: 80vh; }
 @media print { .cp-prev { zoom: 1; } }
 .cp-page { position: relative; width: 210mm; min-height: 297mm; box-sizing: border-box; padding: 13mm 15mm 24mm; break-after: page; page-break-after: always; }

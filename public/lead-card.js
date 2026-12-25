@@ -1,12 +1,12 @@
 'use strict';
 /* =========================================================
    The lead card (stage 3). One card for the desktop side panel and the phone drawer:
-   header (name, phone, buttons, chips, why-line, slim steps) → «نتیجهٔ تماس» (three choices that only select,
-   one orange «ثبت و لید بعدی») → tabs (تاریخچه، آگهی‌های جور، پرداخت و قرارداد، مشخصات).
+   header (name, phone, one line of chips, buttons, stage bar) → «نتیجهٔ تماس» (three choices that only select) →
+   the note with its orange «ثبت و بعدی» → tabs (تاریخچه، آگهی‌های جور، پرداخت و قرارداد، مشخصات).
    Uses the helpers of leads-page.js (ld*) and the rules of src/leads.js (L.act, L.queue).
    ========================================================= */
 
-const LC = { tab: {}, res: {}, opt: {}, why: {}, whyNote: {} }; // per lead id: open tab, chosen result, talk option, lost reason, lost text
+const LC = { tab: {}, res: {}, opt: {}, why: {}, whyNote: {}, path: {} }; // per lead id: open tab, chosen result, talk option, lost reason, lost text
 const LC_STEPS = [['new', 'تازه'], ['feasibility', 'امکان‌سنجی'], ['await_pay', 'منتظر پیش‌پرداخت'], ['active', 'پروندهٔ فعال']];
 
 /** The raw Vardast wrapper («لید از وردست · اینستاگرام: @x» and «comment:») is hidden on screen; the stored text is not touched. */
@@ -37,13 +37,45 @@ function ldBudgetOf(l) {
 /** A lead already past «فعال» whose money still sits on the lead (no case): it keeps the visit/inspection buttons and the trade block. */
 const ldLatePlain = (l) => !l.caseId && !l.inCase && ['visit', 'inspect', 'sale', 'transfer', 'settled'].includes(L.normStage(l.stage));
 
-/** The four display steps of a buyer: stored stages are not changed; a step stays a button like before. */
-function ldSlimSteps(l) {
-  const ro = ldRO() || !L.isOpen(l) && l.stage !== L.HANDED;
-  const idx = L.BUY_STAGES.findIndex((s) => s[0] === L.stageOf(l));
-  const ci = l.stage === L.HANDED || idx >= 3 ? 3 : Math.max(0, idx);
-  return h('div', { class: 'ld-stp slim', role: 'group', 'aria-label': 'مرحلهٔ لید' }, LC_STEPS.map(([k, label], i) => h('button', { type: 'button', class: `${i <= ci ? 'on' : ''}${i === ci ? ' cur' : ''}`, disabled: ro || null, title: `بردن به «${label}»`,
-    onclick: async () => { const { patch, msg, blocked } = L.act(l, 'stage', { stage: k }, ldNow()); if (blocked) { toast(msg, 'err'); return; } if (await ldSend(l, patch, msg)) ldRefreshCard(l.id); } }, h('i'), label)));
+/** The stages of one path as a thin segmented bar; a segment moves the lead there. Buyers see the four display steps (stored stages are not changed). */
+function ldPath(l, sell) {
+  const selling = sell || l.type === 'seller';
+  let steps;
+  let ci;
+  let now;
+  if (selling) {
+    steps = L.stagesOf(l.type, true);
+    const cur = sell ? L.normStage(l.sellStage || 'new') : L.stageOf(l);
+    ci = steps.findIndex((s) => s[0] === cur);
+    now = ci >= 0 ? steps[ci][1] : L.stageLabel(l);
+  } else {
+    const idx = L.BUY_STAGES.findIndex((s) => s[0] === L.stageOf(l));
+    steps = LC_STEPS;
+    ci = l.stage === L.HANDED || idx >= 3 ? 3 : Math.max(0, idx);
+    now = l.stage !== L.HANDED && idx > 3 ? L.BUY_STAGES[idx][1] : steps[ci][1];
+  }
+  return { steps, ci, now, next: now === (steps[ci] || [])[1] && steps[ci + 1] ? steps[ci + 1][1] : '' };
+}
+function ldBar(l, sell) {
+  const { steps, ci, now, next } = ldPath(l, sell);
+  const ro = ldRO() || (!L.isOpen(l) && l.stage !== L.HANDED) || (sell && !L.isOpen(l));
+  return h('div', { class: 'ld-bar2' },
+    h('div', { class: 'ld-stp', role: 'group', 'aria-label': 'مرحلهٔ لید' }, steps.map(([k, label], i) => h('button', { type: 'button', class: `${i <= ci ? 'on' : ''}${i === ci ? ' cur' : ''}`, disabled: ro || null, title: `بردن به «${label}»`, 'aria-label': `بردن به «${label}»`,
+      onclick: async () => { const { patch, msg, blocked } = L.act(l, 'stage', sell ? { stage: k, sell } : { stage: k }, ldNow()); if (blocked) { toast(msg, 'err'); return; } if (await ldSend(l, patch, msg)) ldRefreshCard(l.id); } }, h('i')))),
+    h('div', { class: 'ld-stp-t' }, h('span', null, 'اکنون: ', h('b', null, now)), next ? h('span', { class: 'muted' }, `بعدی: ${next}`) : null));
+}
+/** The stage area of the header. A trade has two paths: one is shown at a time (buying first). */
+function ldStages(l) {
+  const open = L.isOpen(l);
+  if (l.type === 'partner' || (!open && l.stage !== L.HANDED)) return null;
+  if (l.type !== 'trade' || !open) return ldBar(l, false);
+  const cur = LC.path[l.id] === 'sell' ? 'sell' : 'buy';
+  const car = l.want && l.want.models && l.want.models[0] && l.want.models[0].label;
+  const way = (key, title) => h('button', { type: 'button', 'aria-pressed': String(cur === key), onclick: () => { LC.path[l.id] = key; ldRefreshCard(l.id); } },
+    h('b', null, title), h('small', null, ldPath(l, key === 'sell').now));
+  return h('div', { class: 'ld-paths' },
+    h('div', { class: 'ld-way', role: 'group', 'aria-label': 'مسیر معاوضه' }, way('buy', car ? `خرید: ${car}` : 'خرید'), way('sell', 'فروش ماشین خودش')),
+    ldBar(l, cur === 'sell'));
 }
 
 /** The lead after this one in today's queue (or the first one that is not this lead). */
@@ -69,7 +101,7 @@ function ldCard(l) {
   const car = ldCarOf(l);
   const budget = ldBudgetOf(l);
   const chips = [];
-  if (l.type && l.type !== 'buyer') chips.push(ldChip(L.TYPES[l.type] || '', `t-${l.type}`));
+  if (l.type) chips.push(ldChip(L.TYPES[l.type] || '', `t-${l.type}`));
   if (car) chips.push(h('span', { class: 'ld-pill car' }, icon('car', 'sm'), car));
   if (budget) chips.push(h('span', { class: 'ld-pill' }, budget));
   if (l.source) chips.push(h('span', { class: 'ld-pill' }, l.source));
@@ -80,27 +112,27 @@ function ldCard(l) {
   if (!open) chips.push(ldChip(L.stageLabel(l) + (l.stage === 'lost' ? ` · ${l.lostReason || 'ثبت نشده'}` : ''), l.stage === 'lost' ? 'lost' : 'done'));
   if (l.stage === L.HANDED && l.caseId && can('cases.view')) chips.push(h('a', { class: 'ld-pill done', href: `#/cases?id=${encodeURIComponent(l.caseId)}` }, 'باز کردن پرونده'));
   if (L.legacyUnpaid(l)) chips.push(ldChip('پرداخت ثبت نشده', 'warn'));
+  const small = (ic, label, props) => h(props.href ? 'a' : 'button', { class: 'btn sm icon-only', 'aria-label': label, title: label, ...(props.href ? {} : { type: 'button' }), ...props }, icon(ic, 'sm'));
   const top = h('div', { class: 'ld-top' },
-    h('div', { class: 'ld-hd' }, h('span', { class: 'ld-av lg' }, ldIni(l)),
+    h('div', { class: 'ld-hd' }, h('span', { class: 'ld-av' }, ldIni(l)),
       h('div', { class: 'ld-hd-t' }, h('h2', null, ldName(l)),
-        h('div', { class: 'ld-ph', dir: 'ltr' }, l.phone || ''),
-        l.instagram ? h('div', { class: 'ld-ig latin', dir: 'ltr' }, '@' + String(l.instagram).replace(/^@/, '')) : null),
-      h('div', { class: 'ld-hd-a' },
-        tel ? h('a', { class: 'btn primary sm ld-call', href: `tel:${tel}` }, icon('phone', 'sm'), 'تماس') : null,
-        tel ? h('a', { class: 'btn sm', href: `sms:${tel}` }, icon('note', 'sm'), 'پیامک') : null,
-        ldReferBtn(l),
-        ro ? null : h('button', { class: 'btn sm', type: 'button', onclick: () => { LD.edit[l.id] = !LD.edit[l.id]; ldRefreshCard(l.id); } }, LD.edit[l.id] ? 'بستن ویرایش' : 'ویرایش'),
-        ro || !ldCanHandoff(l) ? null : h('button', { class: 'btn sm ld-paid', type: 'button', onclick: () => ldHandoffDialog(l) }, icon('check', 'sm'), 'پرداخت شد'))),
+        h('span', { class: 'ld-ph', dir: 'ltr' }, l.phone || ''),
+        l.instagram ? h('span', { class: 'ld-ig latin', dir: 'ltr' }, '@' + String(l.instagram).replace(/^@/, '')) : null)),
     h('div', { class: 'ld-chips' }, chips, pl ? h('span', { class: `ld-why k-${pl.spread ? 'spread' : pl.kind}` }, ldWhy(pl)) : null),
-    l.type !== 'partner' && open || l.stage === L.HANDED ? (l.type === 'seller' ? ldStepper(l, false) : ldSlimSteps(l)) : null,
-    l.type === 'trade' && open ? ldStepper(l, true) : null);
+    h('div', { class: 'ld-hd-a' },
+      tel ? h('a', { class: 'btn accent ld-call', href: `tel:${tel}` }, icon('phone', 'sm'), 'تماس') : null,
+      tel ? small('note', 'پیامک', { href: `sms:${tel}` }) : null,
+      ldReferBtn(l),
+      ro ? null : small(LD.edit[l.id] ? 'x' : 'sliders', LD.edit[l.id] ? 'بستن ویرایش' : 'ویرایش', { 'aria-pressed': String(!!LD.edit[l.id]), onclick: () => { LD.edit[l.id] = !LD.edit[l.id]; ldRefreshCard(l.id); } }),
+      ro || !ldCanHandoff(l) ? null : h('button', { class: 'btn sm ld-paid', type: 'button', onclick: () => ldHandoffDialog(l) }, icon('check', 'sm'), 'پرداخت شد')),
+    ldStages(l));
 
   // ----- result of the call -----
-  const ta = h('textarea', { rows: 3, maxlength: 1000, 'aria-label': 'یادداشت', placeholder: l.type === 'partner' ? 'یادداشت دربارهٔ این همکار' : 'یادداشت تماس؛ مثلاً: بودجه را ۳ میلیارد کرد، شنبه زنگ بزنم', value: LD.draft[l.id] || '' });
+  const ta = h('textarea', { rows: 2, maxlength: 1000, 'aria-label': 'یادداشت', placeholder: l.type === 'partner' ? 'یادداشت دربارهٔ این همکار' : 'یادداشت تماس؛ مثلاً: بودجه را ۳ میلیارد کرد، شنبه زنگ بزنم', value: LD.draft[l.id] || '' });
   const resBar = h('div', { class: 'ld-res', role: 'group', 'aria-label': 'نتیجهٔ تماس' });
   const extra = h('div', { class: 'ld-res-x' });
   const sumLine = h('span', { class: 'ld-sum muted' });
-  const saveBtn = h('button', { class: 'btn accent ld-save', type: 'button' }, 'ثبت و لید بعدی');
+  const saveBtn = h('button', { class: 'btn accent ld-save', type: 'button' }, 'ثبت و بعدی');
   const MODES = [...(l.smsOnly ? [['sms', 'پیامک فرستادم']] : []), ['talk', 'صحبت شد'], ['na', 'جواب نداد'], ['lost', 'منصرف']];
   const k = pl ? pl.k : 0;
   const path = L.stagesOf(l.type, false);
@@ -185,14 +217,12 @@ function ldCard(l) {
     await finish(r.patch, r.msg, true);
     saveBtn.disabled = false;
   };
-  const noteBtn = h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+  const noteBtn = h('button', { class: 'btn ghost sm', type: 'button', onclick: async () => {
     const r = L.act(l, 'note', { text: ta.value }, ldNow());
     if (!r.patch) { toast('اول یادداشت را بنویس', 'err'); return; }
     await finish(r.patch, r.msg, false);
   } }, 'فقط یادداشت');
 
-  const resBlock = callable ? [
-    h('div', { class: 'ld-resh' }, h('h3', { class: 'd-h' }, 'نتیجهٔ تماس'), resBar)] : [];
   const noteOnly = !callable && !ro ? h('div', { class: 'ld-cmp' }, h('h3', { class: 'd-h' }, 'یادداشت'), ta,
     h('div', { class: 'ld-acts' }, noteBtn, !open && l.type !== 'partner' && l.stage !== L.HANDED ? h('button', { class: 'btn sm', type: 'button', onclick: async () => {
       const r = L.act(l, 'reopen', {}, ldNow()); await finish(r.patch, r.msg, false); } }, 'باز کردن دوباره') : null)) : null;
@@ -214,10 +244,9 @@ function ldCard(l) {
 
   const mid = h('div', { class: 'ld-mid' },
     LD.edit[l.id] && !ro ? ldEditForm(l) : null,
-    callable ? ta : null, noteOnly, callable ? extra : null,
+    callable ? [resBar, extra, h('div', { class: 'ld-note' }, ta, saveBtn), h('div', { class: 'ld-note-x' }, sumLine, noteBtn)] : noteOnly,
     tabBar, panel);
-  const bar = callable ? h('div', { class: 'ld-savebar' }, sumLine, h('div', { class: 'ld-savebtns' }, noteBtn, saveBtn)) : null;
-  const card = h('div', { class: `ld-card ld2${LD.edit[l.id] && !ro ? ' ld-editing' : ''}`, 'data-lead': l.id }, top, ...resBlock, mid, bar);
+  const card = h('div', { class: `ld-card ld2${LD.edit[l.id] && !ro ? ' ld-editing' : ''}`, 'data-lead': l.id }, top, mid);
   drawRes();
   drawTab();
   return card;

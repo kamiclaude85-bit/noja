@@ -9,7 +9,7 @@ body {
   min-height: 100dvh;
   background: var(--bg);
   color: var(--text);
-  font: 15px/1.65 Vazirmatn, Tahoma, sans-serif;
+  font: 15px/1.65 Peyda, Vazirmatn, Tahoma, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 a { color: inherit; }

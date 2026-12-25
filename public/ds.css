@@ -1,6 +1,6 @@
 /* Radyab design system: shared components. Loaded after app.css and leads.css; tokens are in ds-tokens.css. */
 html, body { background: var(--bg); }
-body { font-family: Vazirmatn, Tahoma, sans-serif; }
+body { font-family: Peyda, Vazirmatn, Tahoma, sans-serif; }
 .num, td, th, input, .nav-badge, .bell-count { font-variant-numeric: tabular-nums; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 
@@ -581,3 +581,26 @@ textarea { font: inherit; color: inherit; }
 .fn-row .money-field { min-width: 0; flex: 1 1 0; }
 .cw-card .row > .conds { margin: 0; align-self: start; }
 .price-row.fn-fund { align-items: start; }
+
+/* ---------- ad follow-up drawer ---------- */
+.crm { display: flex; flex-direction: column; gap: var(--sp-3); }
+.crm-sum-h { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.crm-sum-h h2 { flex: 1; min-width: 0; }
+.crm-menu { position: relative; flex: none; }
+.crm-menu > summary { min-width: 44px; min-height: 44px; justify-content: center; }
+.crm-menu-b { position: absolute; inset-inline-end: 0; top: calc(100% + 4px); z-index: 6; width: 240px; display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3); box-shadow: var(--shadow-md); }
+.crm > .btn { align-self: flex-start; }
+.crm > .btn.crm-save { align-self: stretch; justify-content: center; min-height: 44px; }
+.crm-calls { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-2); }
+.crm-calls .btn { justify-content: center; min-height: 44px; padding-inline: var(--sp-2); }
+.drawer .stage-tabs.crm-seg { margin: 0; min-height: 40px; }
+.crm-seg button { flex: 1; justify-content: center; }
+.crm-pane { display: flex; flex-direction: column; gap: var(--sp-2); }
+.crm-pane[hidden] { display: none; }
+.crm-pane select { align-self: flex-start; width: auto; }
+.crm-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); align-items: start; }
+.crm-pair textarea { width: 100%; }
+@media (max-width: 560px) { .crm-pair { grid-template-columns: minmax(0, 1fr); } }
+.d-more { margin-top: var(--sp-3); border-top: 1px solid var(--line); }
+.d-more > summary { cursor: pointer; font-weight: 700; padding: var(--sp-3) 0; }
+.d-more > * + * { margin-top: var(--sp-3); }

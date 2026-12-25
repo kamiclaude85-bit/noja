@@ -351,15 +351,6 @@ function ldWantBlock(l) {
   if (l.incomplete && l.incomplete.length) rows.push(h('div', { class: 'ld-inc' }, icon('alert', 'sm'), h('span', null, h('b', null, 'نیازسنجی ناقص: '), l.incomplete.join('، '))));
   return rows;
 }
-function ldStepper(l, sell) {
-  const path = L.stagesOf(l.type, sell);
-  const cur = sell ? L.normStage(l.sellStage || 'new') : L.stageOf(l);
-  const ci = path.findIndex((s) => s[0] === cur);
-  const ro = ldRO() || !L.isOpen(l);
-  return h('div', { class: 'ld-stp' }, sell ? h('span', { class: 'ld-stp-l' }, 'فروش ماشین خودش') : (l.type === 'trade' ? h('span', { class: 'ld-stp-l' }, 'خرید') : null),
-    path.map(([k, label], i) => h('button', { type: 'button', class: `${i <= ci ? 'on' : ''}${i === ci ? ' cur' : ''}`, disabled: ro, title: `بردن به «${label}»`,
-      onclick: async () => { const { patch, msg, blocked } = L.act(l, 'stage', { stage: k, sell }, ldNow()); if (blocked) { toast(msg, 'err'); return; } if (await ldSend(l, patch, msg)) ldRefreshCard(l.id); } }, h('i'), label)));
-}
 // ---------- payment, services and the customer's SMS (phase 2A) ----------
 const PAY_KIND = { prepay: 'پیش‌پرداخت', fee: 'کارمزد', refund: 'بازپرداخت' };
 const PAY_STATUS = { pending: 'منتظر تأیید', confirmed: 'تأیید شد', rejected: 'رد شد' };

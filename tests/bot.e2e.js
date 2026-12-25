@@ -218,6 +218,7 @@ const shot = async (page, name) => { if (SHOTS) { await page.waitForTimeout(350)
   // phone + note + «جواب نداد»
   await ui.click(`#results .row[data-token="${tCall}"]`);
   await ui.waitForSelector('.drawer .crm');
+  await ui.click('.drawer button:has-text("شمارهٔ فروشنده")');
   await ui.fill('.drawer input[type=tel]', '0912 345 6789');
   await ui.press('.drawer input[type=tel]', 'Tab');
   await waitFor(async () => (await adOf(tCall)).crm?.phone, 'phone saved');
@@ -235,8 +236,9 @@ const shot = async (page, name) => { if (SHOTS) { await page.waitForTimeout(350)
   // visit tomorrow at 17:00
   await ui.click(`#results .row[data-token="${tVisit}"]`);
   await ui.waitForSelector('.drawer .crm');
-  await ui.click('.drawer .crm-block:has-text("بازدید") .chips button:has-text("فردا")');
-  await ui.click('.drawer button:has-text("ثبت قرار بازدید")');
+  await ui.click('.drawer .crm-seg button:has-text("بازدید")');
+  await ui.click('.drawer .crm-pane:not([hidden]) .chips button:has-text("فردا")');
+  await ui.click('.drawer .crm-save');
   crm = await waitFor(async () => { const a = await adOf(tVisit); return a.crm && a.crm.stage === 'visit' ? a.crm : null; }, 'visit');
   assert.equal(new Date(crm.visitAt).getHours(), 17);
   await ui.keyboard.press('Escape');
@@ -244,6 +246,7 @@ const shot = async (page, name) => { if (SHOTS) { await page.waitForTimeout(350)
   // remove with a reason, then restore
   await ui.click(`#results .row[data-token="${tReject}"]`);
   await ui.waitForSelector('.drawer .crm');
+  await ui.click('.drawer .crm-menu > summary');
   await ui.click('.drawer button:has-text("حذف با دلیل")');
   await ui.click('.dialog button:has-text("گران است")');
   await ui.click('.dialog button.danger');

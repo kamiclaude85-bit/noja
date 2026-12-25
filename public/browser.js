@@ -673,6 +673,26 @@ function quickTimes() {
   return list;
 }
 
+// what is typed or picked in an ad's follow-up and not yet saved (the drawer is drawn again after every save)
+const CRM_DRAFT = new Map();
+const CRM_OPEN = { more: false };
+function crmDraft(token) {
+  if (!CRM_DRAFT.has(token)) CRM_DRAFT.set(token, { note: '', offer: undefined, tab: '', remind: '', day: null, hour: 17, phone: false });
+  return CRM_DRAFT.get(token);
+}
+
+/** «⋯» beside the title: the follow-up stage and removing the ad. */
+function crmMenu(p) {
+  if (!p._ad || p._f.stage === 'rejected') return null;
+  const stageSel = h('select', { 'aria-label': 'مرحلهٔ پیگیری', onchange: (e) => App.crm(p.token, { action: 'stage', stage: e.target.value }) },
+    Object.entries(App.meta.stages).filter(([k]) => k !== 'rejected').map(([k, v]) => h('option', { value: k, selected: p._f.stage === k }, v)));
+  return h('details', { class: 'cw-more crm-menu' },
+    h('summary', { class: 'btn sm icon-only', 'aria-label': 'مرحله و حذف', title: 'مرحله و حذف' }, icon('more', 'sm')),
+    h('div', { class: 'crm-menu-b card' },
+      h('label', { class: 'field' }, h('span', null, 'مرحلهٔ پیگیری'), stageSel),
+      h('button', { class: 'btn danger-ghost sm', type: 'button', onclick: () => rejectDialog(p.token) }, icon('trash', 'sm'), 'حذف با دلیل')));
+}
+
 function crmSection(p) {
   const ad = p._ad;
   if (!ad) return h('div', { class: 'crm muted' }, 'این آگهی هنوز در حافظه نیست.');
@@ -686,74 +706,91 @@ function crmSection(p) {
       h('button', { class: 'btn sm', type: 'button', onclick: () => act({ action: 'restore' }) }, icon('undo', 'sm'), 'برگرداندن')),
     timeline(c));
   }
+  const d = crmDraft(p.token);
 
-  const stageSel = h('select', { 'aria-label': 'مرحلهٔ پیگیری', onchange: (e) => act({ action: 'stage', stage: e.target.value }) },
-    Object.entries(App.meta.stages).filter(([k]) => k !== 'rejected').map(([k, v]) => h('option', { value: k, selected: f.stage === k }, v)));
-
+  // ----- the seller -----
   const phone = h('input', { type: 'tel', dir: 'ltr', placeholder: 'شمارهٔ فروشنده', value: c.phone || '', 'aria-label': 'شمارهٔ فروشنده',
     onchange: (e) => act({ action: 'set', phone: e.target.value }) });
   const tel = c.phone ? `tel:${P.toEnDigits(c.phone).replace(/[^\d+]/g, '')}` : null;
+  const phoneRow = h('div', { class: 'crm-row' }, phone, tel ? h('a', { class: 'btn accent', href: tel }, icon('phone', 'sm'), 'زنگ بزن') : null);
+  const addPhone = h('button', { class: 'btn sm', type: 'button', onclick: () => { d.phone = true; addPhone.replaceWith(phoneRow); phone.focus(); } }, icon('plus', 'sm'), 'شمارهٔ فروشنده');
 
-  const offer = moneyField({ car: true, placeholder: 'مثلاً ۱۵۰۰', value: c.offer ? String(Math.round(c.offer)) : '', 'aria-label': 'قیمت پیشنهادی من',
-    onchange: (e) => { const n = numIn(moneyDigits(e.target.value)); act({ action: 'set', offer: n == null ? null : n }); } });
+  const noteBox = h('textarea', { rows: 3, placeholder: 'یادداشت: چه گفت؟ چه چیزی را باید بپرسم؟', 'aria-label': 'یادداشت', oninput: (e) => { d.note = e.target.value; } }, d.note);
+  const call = (result, msg) => async () => {
+    const note = noteBox.value;
+    d.note = ''; // it goes with the call
+    try { await act({ action: 'call', result, note }); if (msg) toast(msg); } catch (_) { d.note = note; }
+  };
 
-  const noteBox = h('textarea', { rows: 2, placeholder: 'یادداشت: چه گفت؟ چه چیزی را باید بپرسم؟' });
-
-  // visit picker
-  let visitDay = 1;
-  const hourSel = h('select', { 'aria-label': 'ساعت بازدید' }, Array.from({ length: 14 }, (_, i) => i + 8).map((hr) => h('option', { value: hr, selected: hr === 17 }, `ساعت ${faDigits(hr)}`)));
-  const dayChips = h('div', { class: 'chips' }, [[0, 'امروز'], [1, 'فردا'], [2, 'پس‌فردا'], [3, dateFa(Date.now() + 3 * DAY).split(' ')[0]]].map(([d, label]) =>
-    h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': String(d === visitDay), onclick: (e) => {
-      visitDay = d; $$('button', dayChips).forEach((b) => b.setAttribute('aria-pressed', String(b === e.currentTarget)));
-    } }, label)));
-
-  return h('div', { class: 'crm' },
-    h('div', { class: 'crm-row' },
-      h('label', { class: 'field grow' }, h('span', null, 'مرحلهٔ پیگیری'), stageSel),
-      h('button', { class: 'btn danger-ghost sm', type: 'button', onclick: () => rejectDialog(p.token), style: 'align-self:end' }, icon('trash', 'sm'), 'حذف با دلیل')),
-    f.sold ? h('div', { class: 'crm-alert' }, icon('alert'), 'این آگهی از سایت حذف شده؛ احتمالاً فروخته شده است.') : null,
-    f.visitOverdue ? h('div', { class: 'crm-alert' }, icon('alert'), 'زمان بازدید گذشته؛ نتیجه را ثبت کنید.') : null,
-
-    h('div', { class: 'crm-block' },
-      h('div', { class: 'crm-h' }, icon('phone', 'sm'), 'تماس'),
-      h('div', { class: 'crm-row' }, phone,
-        tel ? h('a', { class: 'btn sm', href: tel }, icon('phone', 'sm'), 'زنگ بزن') : null),
-      h('div', { class: 'crm-row wrap' },
-        h('button', { class: 'btn sm good', type: 'button', onclick: () => act({ action: 'call', result: 'answered', note: noteBox.value }) }, icon('check', 'sm'), 'جواب داد'),
-        h('button', { class: 'btn sm', type: 'button', onclick: async () => { await act({ action: 'call', result: 'no-answer', note: noteBox.value }); toast('ثبت شد؛ تماس بعدی خودکار زمان‌بندی شد.'); } }, icon('phone-off', 'sm'), 'جواب نداد'),
-        h('button', { class: 'btn sm', type: 'button', onclick: () => act({ action: 'call', result: 'off', note: noteBox.value }) }, 'خاموش / در دسترس نیست'),
-        f.missed ? h('span', { class: 'muted', style: 'font-size:13px' }, `${fa(f.missed)} بار پشت سر هم جواب نداده`) : null),
-      h('div', { class: 'crm-sub' }, c.nextCallAt ? [`تماس بعدی: `, h('b', { class: f.callDue ? 'bad' : null }, whenFa(c.nextCallAt))] : 'یادآوری تماس ندارد'),
-      h('div', { class: 'chips' }, quickTimes().map(([label, t]) => h('button', { class: 'chip-btn', type: 'button', onclick: () => act({ action: 'schedule', at: t }) }, label)),
-        c.nextCallAt ? h('button', { class: 'chip-btn', type: 'button', onclick: () => act({ action: 'schedule', at: null }) }, icon('x', 'sm'), 'برداشتن') : null)),
-
-    h('div', { class: 'crm-block' },
-      h('div', { class: 'crm-h' }, icon('calendar', 'sm'), 'بازدید'),
+  // ----- reminder | visit: nothing is scheduled unless it is picked here and saved -----
+  const press = (box, on) => $$('button[data-k]', box).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.k === String(on))));
+  const pick = (key, label, on, fn) => h('button', { class: 'chip-btn', type: 'button', 'data-k': key, 'aria-pressed': String(on), onclick: fn }, label);
+  const remindChips = h('div', { class: 'chips' }, quickTimes().map(([label]) => pick(label, label, d.remind === label, () => {
+    d.remind = d.remind === label ? '' : label; d.day = null; press(remindChips, d.remind); press(dayChips, d.day);
+  })), c.nextCallAt ? h('button', { class: 'chip-btn', type: 'button', onclick: () => act({ action: 'schedule', at: null }) }, icon('x', 'sm'), 'برداشتن') : null);
+  const dayChips = h('div', { class: 'chips' }, [[0, 'امروز'], [1, 'فردا'], [2, 'پس‌فردا'], [3, dateFa(Date.now() + 3 * DAY).split(' ')[0]]].map(([n, label]) => pick(n, label, d.day === n, () => {
+    d.day = d.day === n ? null : n; d.remind = ''; press(dayChips, d.day); press(remindChips, d.remind);
+  })));
+  const hourSel = h('select', { 'aria-label': 'ساعت بازدید', onchange: (e) => { d.hour = Number(e.target.value); } },
+    Array.from({ length: 14 }, (_, i) => i + 8).map((hr) => h('option', { value: hr, selected: hr === d.hour }, `ساعت ${faDigits(hr)}`)));
+  const panes = {
+    remind: h('div', { class: 'crm-pane' },
+      h('div', { class: 'crm-sub' }, c.nextCallAt ? ['تماس بعدی: ', h('b', { class: f.callDue ? 'bad' : null }, whenFa(c.nextCallAt))] : 'یادآوری تماس ندارد'),
+      remindChips),
+    visit: h('div', { class: 'crm-pane' },
       f.stage === 'visit' && c.visitAt
         ? h('div', { class: 'crm-row wrap' }, h('span', null, 'قرار: ', h('b', { class: f.visitOverdue ? 'bad' : null }, whenFa(c.visitAt))),
           h('button', { class: 'btn sm good', type: 'button', onclick: () => act({ action: 'visited', note: noteBox.value }) }, icon('check', 'sm'), 'بازدید انجام شد'))
         : null,
-      dayChips,
-      h('div', { class: 'crm-row' }, hourSel,
-        h('button', { class: 'btn sm', type: 'button', onclick: () => {
-          const d = new Date(); d.setDate(d.getDate() + visitDay); d.setHours(Number(hourSel.value), 0, 0, 0);
-          act({ action: 'visit', at: d.getTime() }).then(() => toast(`قرار بازدید ${whenFa(d.getTime())} ثبت شد.`));
-        } }, f.stage === 'visit' ? 'تغییر قرار' : 'ثبت قرار بازدید'))),
+      dayChips, hourSel),
+  };
+  const seg = h('div', { class: 'stage-tabs crm-seg', role: 'tablist' });
+  const show = (tab) => {
+    d.tab = tab;
+    for (const b of seg.children) b.setAttribute('aria-selected', String(b.dataset.t === tab));
+    for (const k of Object.keys(panes)) panes[k].hidden = k !== tab;
+  };
+  for (const [k, label] of [['remind', 'یادآوری'], ['visit', 'بازدید']]) seg.append(h('button', { type: 'button', role: 'tab', 'data-t': k, onclick: () => show(k) }, label));
+  show(d.tab || (f.stage === 'visit' ? 'visit' : 'remind'));
 
-    h('div', { class: 'crm-block' },
-      h('div', { class: 'crm-h' }, 'قیمت پیشنهادی من'),
-      h('div', { class: 'crm-row' }, offer, p.price && c.offer ? h('span', { class: 'muted', style: 'font-size:13px' },
-        `${formatPrice(Math.abs(p.price - c.offer))} ${c.offer < p.price ? 'کمتر' : 'بیشتر'} از قیمت آگهی`) : null)),
+  // ----- price, note and one save -----
+  const saved = c.offer ? String(Math.round(c.offer)) : '';
+  const offer = moneyField({ car: true, placeholder: 'مثلاً ۱۵۰۰', value: d.offer === undefined ? saved : d.offer, 'aria-label': 'قیمت پیشنهادی من' }, (v) => { d.offer = v; });
+  const save = async () => {
+    const jobs = []; // [request, the draft field it empties, its empty value, message]
+    if (d.offer !== undefined && d.offer !== saved) { const n = numIn(d.offer); jobs.push([{ action: 'set', offer: n == null ? null : n }, 'offer', undefined]); }
+    if (noteBox.value.trim()) jobs.push([{ action: 'note', text: noteBox.value }, 'note', '']);
+    const time = d.tab === 'remind' && quickTimes().find(([label]) => label === d.remind);
+    if (time) jobs.push([{ action: 'schedule', at: time[1] }, 'remind', '']);
+    if (d.tab === 'visit' && d.day != null) {
+      const at = new Date(); at.setDate(at.getDate() + d.day); at.setHours(d.hour, 0, 0, 0);
+      jobs.push([{ action: 'visit', at: at.getTime() }, 'day', null, `قرار بازدید ${whenFa(at.getTime())} ثبت شد.`]);
+    }
+    if (!jobs.length) { toast('چیزی برای ثبت انتخاب یا نوشته نشده', 'err'); return; }
+    for (const [body, key, empty] of jobs) {
+      const old = d[key];
+      d[key] = empty;
+      try { await act(body); } catch (_) { d[key] = old; return; }
+    }
+    toast((jobs.find((j) => j[3]) || [])[3] || 'ثبت شد.');
+  };
 
-    h('div', { class: 'crm-block' },
-      h('div', { class: 'crm-h' }, icon('note', 'sm'), 'یادداشت‌ها'),
-      noteBox,
-      h('div', { class: 'crm-row' }, h('button', { class: 'btn sm', type: 'button', onclick: async () => {
-        if (!noteBox.value.trim()) return;
-        await act({ action: 'note', text: noteBox.value });
-        noteBox.value = '';
-      } }, 'ثبت یادداشت')),
-      timeline(c)));
+  return h('div', { class: 'crm' },
+    f.sold ? h('div', { class: 'crm-alert' }, icon('alert'), 'این آگهی از سایت حذف شده؛ احتمالاً فروخته شده است.') : null,
+    f.visitOverdue ? h('div', { class: 'crm-alert' }, icon('alert'), 'زمان بازدید گذشته؛ نتیجه را ثبت کنید.') : null,
+    c.phone || d.phone ? phoneRow : addPhone,
+    h('div', { class: 'crm-calls' },
+      h('button', { class: 'btn good', type: 'button', onclick: call('answered') }, 'جواب داد'),
+      h('button', { class: 'btn', type: 'button', onclick: call('no-answer', 'ثبت شد؛ تماس بعدی خودکار زمان‌بندی شد.') }, 'جواب نداد'),
+      h('button', { class: 'btn', type: 'button', title: 'خاموش / در دسترس نیست', onclick: call('off') }, 'خاموش')),
+    f.missed ? h('span', { class: 'muted crm-sub' }, `${fa(f.missed)} بار پشت سر هم جواب نداده`) : null,
+    h('div', { class: 'crm-block' }, seg, panes.remind, panes.visit),
+    h('div', { class: 'crm-pair' },
+      h('div', { class: 'field' }, h('span', null, 'قیمت پیشنهادی من'), offer,
+        p.price && c.offer ? h('small', { class: 'muted' }, `${formatPrice(Math.abs(p.price - c.offer))} ${c.offer < p.price ? 'کمتر' : 'بیشتر'} از قیمت آگهی`) : null),
+      h('label', { class: 'field' }, h('span', null, 'یادداشت'), noteBox)),
+    h('button', { class: 'btn accent crm-save', type: 'button', onclick: save }, 'ثبت'),
+    timeline(c));
 }
 
 /** Green chips for recent repairs and extras (red for bad signs), from the ad text. */
@@ -981,6 +1018,19 @@ function openDrawer(token, keepScroll) {
       h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': 'آگهی قبلی', disabled: idx <= 0, onclick: () => go(-1) }, icon('right')),
       h('button', { class: 'btn ghost icon-only', type: 'button', 'aria-label': 'آگهی بعدی', disabled: idx < 0 || idx >= list.length - 1, onclick: () => go(1) }, icon('left'))),
     h('div', { class: 'drawer-body' },
+      h('div', { class: 'd-section crm-sum' },
+        h('div', { class: 'crm-sum-h' }, h('h2', { class: 'd-title' }, p.title), crmMenu(p)),
+        publishedLine(p, 'where d-where'),
+        p.publishedAt ? h('div', { class: 'muted', style: 'font-size:12.5px;margin-top:2px' }, `انتشار آگهی: ${dateTimeFa(p.publishedAt)}${p.publishedApprox ? ' (تقریبی)' : ''}`) : null,
+        h('div', { class: 'd-price' },
+          p.price ? h('div', { class: 'price num' }, formatPrice(p.price), ' ', h('small', null, 'تومان')) : h('div', { class: 'price none' }, p.priceText || 'بدون قیمت'),
+          p._f ? stageChip(p._f.stage) : null,
+          d ? h('span', { class: `delta ${d.cls}` }, d.text) : null,
+          priceChangeBadge(p),
+          sellerBadge(p),
+          sourceChip(p),
+          usageChip(p, true))),
+      h('div', { class: 'd-section' }, crmSection(p)),
       h('div', { class: 'gallery' }, mainImg || h('div', null, icon('image', 'lg'), ' بدون عکس'),
         imgs.length > 1 ? [
           h('button', { class: 'nav prev', type: 'button', 'aria-label': 'عکس قبلی', onclick: () => show(gi - 1) }, icon('right')),
@@ -988,32 +1038,22 @@ function openDrawer(token, keepScroll) {
           counter] : null),
       imgs.length > 1 ? thumbs : null,
       h('div', { class: 'd-section' },
-        h('h2', { class: 'd-title' }, p.title),
-        publishedLine(p, 'where d-where'),
-        p.publishedAt ? h('div', { class: 'muted', style: 'font-size:12.5px;margin-top:2px' }, `انتشار آگهی: ${dateTimeFa(p.publishedAt)}${p.publishedApprox ? ' (تقریبی)' : ''}`) : null,
-        h('div', { class: 'd-price' },
-          p.price ? h('div', { class: 'price num' }, formatPrice(p.price), ' ', h('small', null, 'تومان')) : h('div', { class: 'price none' }, p.priceText || 'بدون قیمت'),
-          d ? h('span', { class: `delta ${d.cls}` }, d.text) : null,
-          priceChangeBadge(p),
-          sellerBadge(p),
-          sourceChip(p),
-          usageChip(p, true)),
         priceBar(p),
         guideLine(p),
-        optionBlock(p),
-        valueBlock(p),
         ph.length > 1 ? h('div', { class: 'where', style: 'margin-top:6px' }, icon('trend', 'sm'),
           `تاریخچهٔ قیمت: ${ph.map((x) => formatPrice(x.price)).join(' ← ')}`) : null,
         p._ad && p._ad.firstSeenAt ? h('div', { class: 'where', style: 'margin-top:4px' }, icon('clock', 'sm'), `اولین بار ${agoFa(p._ad.firstSeenAt)} دیده شد`) : null,
         dealBox(p._deal),
-        h('h3', { class: 'd-h' }, 'پیگیری'),
-        crmSection(p),
-        h('div', { class: 'why' }, h('b', null, `چرا «${sellerLabel(p)}»؟ `), (p.sellerReasons || []).join('، ')),
-        h('h3', { class: 'd-h' }, 'مشخصات'),
-        h('div', { class: 'specs' }, specRows.map(([k, v]) => {
-          const c = ['بدنه', 'موتور', 'شاسی'].includes(k) ? conditionClass(v) : null;
-          return h('div', { class: 'spec' }, h('div', { class: 'k' }, k), h('div', { class: `v${c ? ` ${c}` : ''}` }, v));
-        }), extra.map(([k, v]) => h('div', { class: 'spec' }, h('div', { class: 'k' }, k), h('div', { class: 'v' }, v)))),
+        h('details', { class: 'd-more', open: CRM_OPEN.more || null, ontoggle: (e) => { CRM_OPEN.more = e.target.open; } },
+          h('summary', null, `مشخصات خودرو و چرا «${sellerLabel(p)}»؟`),
+          h('div', { class: 'why' }, h('b', null, `چرا «${sellerLabel(p)}»؟ `), (p.sellerReasons || []).join('، ')),
+          bodyTagChip(p),
+          optionBlock(p),
+          valueBlock(p),
+          h('div', { class: 'specs' }, specRows.map(([k, v]) => {
+            const c = ['بدنه', 'موتور', 'شاسی'].includes(k) ? conditionClass(v) : null;
+            return h('div', { class: 'spec' }, h('div', { class: 'k' }, k), h('div', { class: `v${c ? ` ${c}` : ''}` }, v));
+          }), extra.map(([k, v]) => h('div', { class: 'spec' }, h('div', { class: 'k' }, k), h('div', { class: 'v' }, v))))),
         p.description ? [h('h3', { class: 'd-h' }, 'توضیحات فروشنده'), h('p', { class: 'desc' }, p.description)] : null)),
     h('div', { class: 'drawer-foot' },
       url ? h('a', { class: 'btn primary', href: url, target: '_blank', rel: 'noopener' }, icon('external'), `دیدن آگهی در ${siteIn(p.source)}`) : null,

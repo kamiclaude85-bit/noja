@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#ffffff">
 <title>اتصال برقرار نیست</title>
 <style>
-  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#fff;font-family:Vazirmatn,Tahoma,sans-serif;color:#1d2433;text-align:center;padding:24px;box-sizing:border-box}
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#fff;font-family:Peyda,Vazirmatn,Tahoma,sans-serif;color:#1d2433;text-align:center;padding:24px;box-sizing:border-box}
   .box{max-width:340px}
   img{width:88px;height:88px;border-radius:22px;border:1px solid #eee}
   h1{font-size:20px;margin:18px 0 8px}
