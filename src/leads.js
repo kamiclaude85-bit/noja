@@ -321,6 +321,16 @@
     return { due, wait };
   }
 
+  /** The order of the lead lists (not of today's queue): newest created, nearest next call (none last), latest activity. */
+  const SORTS = [['new', 'تازه‌ترین ثبت'], ['call', 'نزدیک‌ترین تماس'], ['active', 'آخرین فعالیت']];
+  const callAt = (pl) => (pl ? pl.was || pl.at : null);
+  const activityAt = (l) => (l.notes || []).reduce((m, n) => Math.max(m, Number(n.t) || 0), Number(l.createdAt) || 0);
+  function sortLeads(list, mode, plans) {
+    const at = (l) => { const t = callAt(plans && plans.get(l.id)); return t == null ? Infinity : t; };
+    const by = mode === 'call' ? (a, b) => (at(a) === at(b) ? 0 : at(a) < at(b) ? -1 : 1) : mode === 'active' ? (a, b) => activityAt(b) - activityAt(a) : () => 0;
+    return list.slice().sort((a, b) => by(a, b) || byNewest(a, b));
+  }
+
   // ---------- actions ----------
   let seq = 0;
   const noteId = () => `n${Date.now().toString(36)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -545,7 +555,7 @@
     TYPES, LOST_REASONS, BUY_STAGES, SELL_STAGES, LOST, HANDED, DEAL_DONE, SALE_PLUS, CLOSED, CAD, RETRY_HOURS, SMS_AT, MONTHLY, PER_DAY, INTERVAL, RANK, WD, MN, CHIPS, HCHIPS, NA_RE,
     DAY, HOUR, dayOf, dayStart, atHour, jalali, jd, relDay, ago, agoFine, queueGroup, clock, fa, en,
     parseDays, parseHour, atOf, nextOf, nextAfterNa, naStreak, callsOf, isNa,
-    stagesOf, stageLabel, normStage, stageOf, legacyUnpaid, inspectionPatch, DECISION_MS, isPaid, refundable, PAID_STAGES, isOpen, isQueued, isClosed, isPartner, plan, buildPlans, queue, byNewest, act, applyPatch, phoneKey, noteId,
+    stagesOf, stageLabel, normStage, stageOf, legacyUnpaid, inspectionPatch, DECISION_MS, isPaid, refundable, PAID_STAGES, isOpen, isQueued, isClosed, isPartner, plan, buildPlans, queue, byNewest, SORTS, sortLeads, callAt, act, applyPatch, phoneKey, noteId,
   };
   root.NojaLeads = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

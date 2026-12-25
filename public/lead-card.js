@@ -233,7 +233,7 @@ function ldTabBody(l, tab, { pl, now, T, nx, created }) {
       ['ثبت', created ? `${L.ago(created, now)} · ${L.jd(created)}` : '—'],
       ['اینستاگرام', l.instagram ? h('span', { class: 'latin', dir: 'ltr' }, l.instagram) : '—'],
       ['شهر', l.city || (l.want && l.want.visitCity) || '—'],
-      ['مسئول', l.assignedToName || '—'],
+      ['مسئول', h('span', { class: 'ld-owner' }, l.assignedToName || '—', ldReferBtn(l))],
       ['قدم بعدی', nx != null ? `${L.relDay(nx, now)}${l.callRetryAt && nx === T ? ` · ساعت ${L.clock(l.callRetryAt)}` : ''}` : (l.type === 'partner' ? 'همکار، بی‌صف' : 'بسته شده')],
     ];
     return [h('div', { class: 'ld-need' }, ldWantBlock(l)),

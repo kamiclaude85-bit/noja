@@ -20,10 +20,10 @@ declare(strict_types=1);
 
 if (!defined('RADYAB')) { http_response_code(403); exit('Forbidden'); }
 
-const ALERT_EVENTS = ['ad_match' => 'آگهی تازهٔ جورشده', 'special' => 'پیشنهاد ویژه', 'price_drop' => 'کاهش قیمت', 'sold' => 'آگهی فروخته شد', 'new_lead' => 'لید جدید', 'case_ad' => 'آگهی تازه برای پرونده', 'case_new' => 'پروندهٔ تازه', 'uncalled' => 'لید بی‌تماس', 'digest' => 'خلاصهٔ روزانه', 'system' => 'هشدار سیستم', 'reminder' => 'یادآوری تماس و بازدید'];
+const ALERT_EVENTS = ['ad_match' => 'آگهی تازهٔ جورشده', 'special' => 'پیشنهاد ویژه', 'price_drop' => 'کاهش قیمت', 'sold' => 'آگهی فروخته شد', 'new_lead' => 'لید جدید', 'referral' => 'ارجاع لید', 'case_ad' => 'آگهی تازه برای پرونده', 'case_new' => 'پروندهٔ تازه', 'uncalled' => 'لید بی‌تماس', 'digest' => 'خلاصهٔ روزانه', 'system' => 'هشدار سیستم', 'reminder' => 'یادآوری تماس و بازدید'];
 const ALERT_DEFAULTS = ['dryRun' => true, 'quiet' => ['enabled' => true, 'from' => 22, 'to' => 8], 'pushCap' => 20, 'smsCap' => 3, 'specialPct' => 10, 'relay' => ['url' => '', 'key' => '']];
 /** These replace a message that was always sent (the owner's phone channel): the dry run does not hold them back, and they never push or text. */
-const ALERT_LIVE_KINDS = ['uncalled', 'digest', 'system', 'reminder'];
+const ALERT_LIVE_KINDS = ['uncalled', 'digest', 'system', 'reminder', 'referral'];
 const ALERT_KEEP_MS = 60 * 86400000;
 const ALERT_HELD_MAX_MS = 20 * 3600000;
 

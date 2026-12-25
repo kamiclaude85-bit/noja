@@ -383,6 +383,72 @@ function lead_guard_patch(array $rec, array $patch): array {
     return $patch;
 }
 
+// ---------- «ارجاع»: one lead handed to another user (the card and the list rows) ----------
+/** Active users who can follow leads. */
+function lead_assignees(): array {
+    $out = [];
+    foreach (users_all() as $u) {
+        $p = $u['active'] ? user_perms($u) : [];
+        if (perm_has($p, 'leads.view') && perm_has($p, 'leads.edit')) $out[] = ['id' => (string) $u['id'], 'name' => (string) $u['name']];
+    }
+    return $out;
+}
+
+/**
+ * $b: { version, refer: { to, note } } or { refer: { undo: true } }. Who and when are the host's; the assignee goes through
+ * lead_guard_patch like any patch. The next call becomes today, so the lead is in the target's «امروز». The target alone is told.
+ */
+function lead_refer(string $id, array $b): array {
+    if (!radyab_can('leads.assign')) json_out(403, ['error' => 'برای ارجاع لید دسترسی ندارید.']);
+    $in = is_array($b['refer'] ?? null) ? $b['refer'] : [];
+    $undo = !empty($in['undo']);
+    $me = lead_scope();
+    $keys = ['assignedTo', 'assignedToName', 'assignedBy', 'assignedByName', 'assignedAt', 'nextCall', 'callRetryAt', 'nextWhy', 'nextLabel'];
+    for ($i = 0; $i < 5; $i++) {
+        $rec = lead_load($id);
+        $prev = $rec['referPrev'] ?? null;
+        $mine = $undo && $rec && is_array($prev) && ($prev['by'] ?? '') === $me['uid'] && ($rec['assignedTo'] ?? '') === ($prev['to'] ?? null);
+        if (!$rec || (!$mine && !lead_can_see($rec))) throw new CrmError('این لید پیدا نشد (شاید حذف شده).');
+        $v = (int) $rec['version'];
+        $before = $rec;
+        $now = now_ms();
+        if ($undo) {
+            if (!$mine) throw new CrmError('ارجاعی برای برگرداندن نیست.');
+            foreach ($keys as $k) { if (array_key_exists($k, $prev['old'])) $rec[$k] = $prev['old'][$k]; else unset($rec[$k]); }
+            $rec['notes'] = array_values(array_filter($rec['notes'] ?? [], function ($n) use ($prev) { return ($n['id'] ?? '') !== $prev['noteId']; }));
+            unset($rec['referPrev']);
+        } else {
+            if (lead_is_closed($rec) || ($rec['type'] ?? '') === 'partner' || !empty($rec['deleted'])) throw new CrmError('فقط لید باز ارجاع می‌شود.');
+            $to = (string) ($in['to'] ?? '');
+            $names = array_column(lead_assignees(), 'name', 'id');
+            if (!isset($names[$to]) || $to === (string) ($rec['assignedTo'] ?? PERM_OWNER_USER)) throw new CrmError('کارشناس را از فهرست انتخاب کن.');
+            $note = mb_substr(trim(preg_replace('/[\x00-\x08\x0b\x0c\x0e-\x1f]/u', '', is_string($in['note'] ?? null) ? $in['note'] : '') ?? ''), 0, 300);
+            $old = array_intersect_key($rec, array_flip($keys));
+            lead_apply_patch($rec, lead_guard_patch($rec, ['set' => ['assignedTo' => $to, 'nextCall' => $now, 'nextLabel' => 'ارجاع شده'], 'unset' => ['callRetryAt', 'nextWhy']]), $now);
+            $noteId = 'ref:' . rand_id(8);
+            lead_apply_patch($rec, ['notes' => [['id' => $noteId, 'kind' => 'event', 'text' => 'ارجاع به ' . $names[$to] . ($note !== '' ? ' — ' . $note : '')]]], $now);
+            $rec['assignedBy'] = $me['uid'];
+            $rec['assignedByName'] = $me['name'];
+            $rec['assignedAt'] = $now;
+            $rec['referPrev'] = ['by' => $me['uid'], 'to' => $to, 'noteId' => $noteId, 'old' => $old, 'key' => "refer:$id:$noteId"];
+        }
+        $saved = lead_update($rec, $v);
+        if (!$saved) continue;
+        lead_log_change($before, $saved);
+        try {
+            if ($undo) {
+                alerts_tables();
+                db()->prepare("UPDATE radyab_alerts SET status = 'hidden', push_state = '' WHERE dedupe = ?")->execute([$prev['key']]);
+            } elseif ($to !== $me['uid'] && ($t = user_by_id($to))) {
+                $who = trim((string) ($saved['name'] ?? '')) !== '' ? (string) $saved['name'] : 'لید';
+                alerts_emit($t, 'referral', $saved['referPrev']['key'], 'لید به تو ارجاع شد', $who . ' — از ' . $me['name'] . ($note !== '' ? ' · ' . $note : ''), '#/leads?id=' . $id);
+            }
+        } catch (Throwable $e) { /* the referral is saved; the alert is best-effort */ }
+        return ['lead' => lead_for_api($saved), 'stale' => false];
+    }
+    throw new CrmError('این لید هم‌زمان در حال تغییر است؛ چند لحظه بعد دوباره امتحان کن.');
+}
+
 // ---------- storage ----------
 /** Every lead. A test lead (the one behind an owner's test case) is left out unless $withTest: it is in no list, report, share, alert or SMS. */
 function leads_all(bool $withTest = false): array {
@@ -1069,7 +1135,7 @@ function leads_route(string $path, string $method): void {
         $mt = lead_matches_all();
         foreach ($leads as &$l) if (isset($mt[$l['id']])) $l['matches'] = ['tokens' => $mt[$l['id']]['tokens'] ?? [], 'good' => $mt[$l['id']]['good'] ?? [], 'at' => $mt[$l['id']]['at'] ?? null];
         unset($l);
-        json_out(200, ['leads' => $leads, 'now' => now_ms(), 'seq' => lead_list_seq($leads), 'sms' => lead_sms_for_user(), 'owner' => lead_owner(), 'work' => lead_work(), 'chinese' => lead_chinese(), 'priceList' => pay_items_public(), 'linkSms' => lead_link_sms_state(), 'canPay' => radyab_can('leads.pay_confirm')] + (radyab_can('leads.assign') ? ['sources' => fin_sources_brief()] : []));
+        json_out(200, ['leads' => $leads, 'now' => now_ms(), 'seq' => lead_list_seq($leads), 'sms' => lead_sms_for_user(), 'owner' => lead_owner(), 'work' => lead_work(), 'chinese' => lead_chinese(), 'priceList' => pay_items_public(), 'linkSms' => lead_link_sms_state(), 'canPay' => radyab_can('leads.pay_confirm')] + (radyab_can('leads.assign') ? ['sources' => fin_sources_brief(), 'assignees' => lead_assignees()] : []));
     }
     // the bot only: what it needs to match each open buyer — no name, phone or Instagram (src/leadbot.js)
     if ($path === '/leads/match-feed' && $method === 'GET') {
@@ -1133,7 +1199,7 @@ function leads_route(string $path, string $method): void {
     if ($path === '/leads/visits' && $method === 'POST') json_out(200, ['visit' => visit_create(body_json(10000))]);
     if (preg_match('#^/leads/visits/([a-f0-9]{8})$#', $path, $m) && $method === 'POST') json_out(200, ['visit' => visit_update($m[1], body_json(10000))]);
     if (preg_match('#^/leads/(L[a-f0-9]{14})$#', $path, $m)) {
-        if ($method === 'POST') json_out(200, lead_patch($m[1], body_json(200000)));
+        if ($method === 'POST') { $b = body_json(200000); json_out(200, isset($b['refer']) ? lead_refer($m[1], $b) : lead_patch($m[1], $b)); }
         if ($method === 'DELETE') {
             $l = lead_load($m[1]);
             if (!$l || !lead_can_see($l)) json_out(404, ['error' => 'این لید پیدا نشد (شاید حذف شده).']);

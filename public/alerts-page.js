@@ -8,7 +8,7 @@
 'use strict';
 
 const Alerts = { items: [], unread: 0, timer: null, deferred: null };
-const ALERT_ICON = { ad_match: 'list', special: 'flame', price_drop: 'trend', sold: 'alert', test: 'bell', uncalled: 'phone', digest: 'list', system: 'alert', new_lead: 'user', case_ad: 'list', case_new: 'user' };
+const ALERT_ICON = { ad_match: 'list', special: 'flame', price_drop: 'trend', sold: 'alert', test: 'bell', uncalled: 'phone', digest: 'list', system: 'alert', new_lead: 'user', referral: 'user', case_ad: 'list', case_new: 'user' };
 
 const alertsStandalone = () => (globalThis.matchMedia && matchMedia('(display-mode: standalone)').matches) || globalThis.navigator.standalone === true;
 const alertsIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent || '');
