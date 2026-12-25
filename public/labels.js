@@ -9,8 +9,8 @@
   const LABELS = {
     panel: 'v2.05',
     bot: 'v1.03',
-    panelHash: 'cdcdc164be4a98ec',
-    botHash: 'd754ffbf2f57960b',
+    panelHash: '23ac99938010b1a5',
+    botHash: 'b76dbc1cd0cb7023',
   };
   if (typeof module !== 'undefined' && module.exports) { module.exports = LABELS; return; }
   root.NojaLabels = LABELS;
