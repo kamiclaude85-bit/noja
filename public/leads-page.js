@@ -797,7 +797,7 @@ function ldUnder2b() {
   }
   if (!groups.size) return h('div', { class: 'empty' }, 'لیدی با بودجهٔ زیر ۲ میلیارد نیست.');
   return h('div', null, [...groups].sort((a, b) => a[0].localeCompare(b[0], 'fa')).map(([brand, models]) => h('section', { class: 'card' },
-    h('h2', { class: 'card-h' }, brand),
+    h('div', { class: 'card-h' }, h('h2', null, brand)),
     [...models].map(([label, e]) => h('div', { class: 'ld-mrow' }, h('span', null, label),
       h('small', { class: 'num' }, `${fa([...e.keys].reduce((n, k) => n + (active.get(k) || 0), 0))} آگهی فعال · ${fa(e.leads)} لید باز${e.closed ? ` · ${fa(e.closed)} بسته/منصرف` : ""}`))))));
 }
@@ -815,7 +815,7 @@ function ldHealth() {
       card('بیش از ۴ ساعت کاری بی‌تماس', fa(hl.late4h.length), 'برای هر کدام یک پیام به گوشی می‌رود', hl.late4h.length ? 'ld-bad' : ''),
       card('ثبت تا اولین تماس', hrs, hl.measured ? `میانگین ساعت · ${fa(hl.measured)} لید ۳۰ روز اخیر (بی import)` : 'هنوز تماسی ثبت نشده'),
       card('عقب‌افتاده بیش از ۷ روز', fa(hl.overdue7), `${fa(hl.recall)} لید در بازگشت ماهانه`)),
-    hl.late4h.length ? h('section', { class: 'card' }, h('h2', { class: 'card-h' }, 'بیش از ۴ ساعت کاری بی‌تماس'),
+    hl.late4h.length ? h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'بیش از ۴ ساعت کاری بی‌تماس')),
       h('div', { class: 'ld-rows' }, hl.late4h.map((l) => h('button', { type: 'button', class: 'ld-row card', onclick: () => ldDrawer(l.id) }, h('span', { class: 'ld-av' }, ldIni(l)),
         h('span', { class: 'ld-row-m' }, h('b', null, ldName(l)), h('span', { class: 'muted' }, `${l.source || ''} · ثبت ${agoFa(l.createdAt)}`)))))) : null,
     h('p', { class: 'muted ld-help' }, 'ساعت کاری در «تنظیمات» همین صفحه است. لیدهایی که از اکسل وارد شده‌اند پیام جدا نمی‌گیرند.'));
@@ -828,7 +828,7 @@ function ldReport() {
   const since = per ? now - per * L.DAY : 0;
   const r = L.report(LD.data.leads, since);
   const pct = (v) => `${fa(Math.round(v * 100))}٪`;
-  const table = (title, rows, col) => h('section', { class: 'card' }, h('h2', { class: 'card-h' }, title),
+  const table = (title, rows, col) => h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, title)),
     rows.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'ld-table' },
       h('thead', null, h('tr', null, [col, 'لید', 'تماس‌گرفته', 'معامله', 'منصرف', 'تبدیل'].map((t) => h('th', null, t)))),
       h('tbody', null, rows.map((x) => h('tr', null, h('td', null, x.key), h('td', { class: 'num' }, fa(x.n)), h('td', { class: 'num' }, fa(x.called)), h('td', { class: 'num' }, fa(x.deal)), h('td', { class: 'num' }, fa(x.lost)), h('td', { class: 'num' }, pct(x.conv)))))))
@@ -844,7 +844,7 @@ function ldReport() {
       r.byLostReason.length ? h('div', { class: 'table-wrap' }, h('table', { class: 'ld-table' }, h('thead', null, h('tr', null, ['دلیل', 'تعداد'].map((t) => h('th', null, t)))),
         h('tbody', null, r.byLostReason.map((x) => h('tr', null, h('td', null, x.key), h('td', { class: 'num' }, fa(x.n)))))))
         : h('div', { class: 'muted' }, 'در این بازه لید منصرفی نیست.')),
-    h('section', { class: 'card' }, h('h2', { class: 'card-h' }, `تقاضای ۳۰ روز اخیر · ${fa(dm.leads)} خریدار`),
+    h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, `تقاضای ۳۰ روز اخیر · ${fa(dm.leads)} خریدار`)),
       h('div', { class: 'ld-demand' },
         h('div', null, h('h3', { class: 'd-h' }, 'پرتقاضاترین مدل‌ها'), dm.models.length ? dm.models.map((x) => bar(x.label, x.n)) : h('div', { class: 'muted' }, '—'),
           dm.noModel ? h('div', { class: 'muted ld-help' }, `${fa(dm.noModel)} نفر مدل خاصی نگفته‌اند.`) : null),
@@ -1015,7 +1015,7 @@ async function ldSettings(body) {
   const cap = h('input', { dir: 'ltr', inputmode: 'numeric', value: s.dailyCap });
   const f = (label, el, help) => h('label', { class: 'field' }, h('span', null, label), el, help ? h('span', { class: 'help' }, help) : null);
   const smsCard = h('section', { class: 'card' },
-    h('h2', { class: 'card-h' }, 'پیامک «تماس گرفتیم» به خود لید'),
+    h('div', { class: 'card-h' }, h('h2', null, 'پیامک «تماس گرفتیم» به خود لید')),
     h('p', { class: 'muted' }, 'بعد از تلاش دوم و چهارمِ «جواب نداد» خودکار از پنل آنلاین می‌رود؛ هر تلاش فقط یک بار، با سقف روزانه و نه در ساعت سکوت شبانه. کلید و خط sms.ir همان «یادآوری روی گوشی» است.',
       s.ready ? '' : h('b', { class: 'ld-warn' }, ' کلید sms.ir هنوز در تنظیمات «یادآوری روی گوشی» نیست.')),
     h('label', { class: 'check' }, en, 'روشن'),
@@ -1044,7 +1044,7 @@ async function ldSettings(body) {
   drawKeys(st.keys);
   const kname = h('input', { value: 'اینستاگرام کارگزین' });
   const keysCard = h('section', { class: 'card' },
-    h('h2', { class: 'card-h' }, 'ورود خودکار لید (برای ربات پیام‌ها)'),
+    h('div', { class: 'card-h' }, h('h2', null, 'ورود خودکار لید (برای ربات پیام‌ها)')),
     h('p', { class: 'muted' }, 'هر کلید یک نام منبع دارد که روی لیدهایش ثبت می‌شود. پیام دوبارهٔ همان شماره (یا همان contact_id) لید تازه نمی‌سازد؛ به یادداشت‌ها اضافه می‌شود و لید «فوری» می‌شود.'),
     keysBox,
     h('div', { class: 'ld-eg' }, f('نام منبع کلید تازه', kname),
@@ -1057,7 +1057,7 @@ async function ldSettings(body) {
   const wFrom = h('input', { dir: 'ltr', inputmode: 'numeric', value: wk.from });
   const wTo = h('input', { dir: 'ltr', inputmode: 'numeric', value: wk.to });
   const workCard = h('section', { class: 'card' },
-    h('h2', { class: 'card-h' }, 'ساعت کاری'),
+    h('div', { class: 'card-h' }, h('h2', null, 'ساعت کاری')),
     h('p', { class: 'muted' }, `اگر لیدی که دستی یا خودکار ثبت شده ${fa(L.ALERT_HOURS)} ساعت کاری بی‌تماس بماند، یک پیام به گوشی می‌رود (همان «یادآوری روی گوشی»).`),
     h('div', { class: 'chips ld-days' }, dayBoxes),
     h('div', { class: 'ld-eg' }, f('از ساعت', wFrom), f('تا ساعت', wTo)),
@@ -1080,7 +1080,7 @@ function ldWeightsCard(wt) {
   upd();
   const info = h('div', { class: 'muted' }, '');
   const card = h('section', { class: 'card' },
-    h('h2', { class: 'card-h' }, 'سهم هر کاربر از لیدهای خودکار'),
+    h('div', { class: 'card-h' }, h('h2', null, 'سهم هر کاربر از لیدهای خودکار')),
     h('p', { class: 'muted' }, 'لیدهای تازهٔ ورودی ماشینی و درون‌ریزی‌شده به نسبت این درصدها بین کاربران پخش می‌شود (۰ = بیرون از توزیع). لیدهای دستی پیش سازنده‌شان می‌مانند. اگر همهٔ وزن‌ها صفر باشد، لید پیش مالک می‌ماند.'),
     ...users.map((u, i) => f(`${u.name} (${u.username})`, inputs[i])),
     h('div', { class: 'ld-eg' }, sum),
@@ -1137,7 +1137,7 @@ function ldChineseCard(saved) {
     } catch (e) { toast(e.message, 'err'); }
   };
   return h('section', { class: 'card' },
-    h('h2', { class: 'card-h' }, 'برندهای چینی («بدون چینی»)'),
+    h('div', { class: 'card-h' }, h('h2', null, 'برندهای چینی («بدون چینی»)')),
     h('p', { class: 'muted' }, `مشتری‌ای که «بدون چینی» خواسته، آگهی این برندها را نمی‌بیند. هم ساخت چین است و هم برندهای ایرانی با پایهٔ چینی. ربات هم همین فهرست را به کار می‌برد. ${saved && saved.length ? 'این فهرست تغییر داده شده است.' : 'این فهرست پیش‌فرض است.'}`),
     chips,
     h('div', { class: 'ld-eg' }, h('label', { class: 'field' }, h('span', null, 'افزودن برند'), add, opts),
@@ -1171,7 +1171,7 @@ async function ldVardastCard(base) {
   const state = h('b', null, st.configured ? 'تنظیم شده' : 'تنظیم نشده');
   const last = h('span', { class: 'muted' }, st.lastAt ? `آخرین رویداد ${agoFa(st.lastAt)} · ${st.lastType} · ${st.lastResult}` : 'هنوز رویدادی نرسیده');
   return h('section', { class: 'card' },
-    h('h2', { class: 'card-h' }, 'اتصال وردست'),
+    h('div', { class: 'card-h' }, h('h2', null, 'اتصال وردست')),
     h('p', { class: 'muted' }, 'لید و سفارش اینستاگرام از وردست اینجا می‌آید. شمارهٔ تکراری لید تازه نمی‌سازد و یادداشت می‌شود. کلید فقط نوشته می‌شود و دوباره نشان داده نمی‌شود.'),
     h('div', null, 'وضعیت: ', state), last,
     h('pre', { dir: 'ltr' }, url),

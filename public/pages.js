@@ -1192,12 +1192,14 @@ function renderAds(view, params) {
     const q = new URLSearchParams(params); if (v) q.set('search', v); else q.delete('search'); location.hash = `#/ads?${q}`;
   }, true);
 
-  const box = h('div');
-  view.replaceChildren(h('div', { class: 'page wide' },
-    pageHead('پیگیری آگهی‌ها', 'هر آگهی را مثل یک لید پیگیری کنید: تماس، قرار بازدید، یادداشت.', [citySelect(() => render()), periodSelect(() => render()), searchSel,
-      h('a', { class: 'btn', href: '#/search' }, icon('plus', 'sm'), 'جستجوی جدید')]),
-    App.host ? adStats() : null, viewName === 'calls' && App.host && can('leads.view') ? leadCallsCard() : null, tabs, quick, strip, box));
-  drawStrip();
+  const calls = viewName === 'calls'; // its own page in the menu: one filter row, nothing said twice
+  const box = h('div', { class: calls ? 'calls-run' : null });
+  const controls = [citySelect(() => render()), periodSelect(() => render()), searchSel,
+    h('a', { class: 'btn', href: '#/search' }, icon('plus', 'sm'), 'جستجوی جدید')];
+  view.replaceChildren(h('div', { class: 'page wide' }, calls
+    ? [h('div', { class: 'filters-row calls-filters' }, quick, controls), App.host && can('leads.view') ? leadCallsCard() : null, box]
+    : [pageHead('پیگیری آگهی‌ها', 'هر آگهی را مثل یک لید پیگیری کنید: تماس، قرار بازدید، یادداشت.', controls), App.host ? adStats() : null, tabs, quick, strip, box]));
+  if (!calls) drawStrip();
 
   const title = viewName ? AD_VIEWS[viewName] : (AD_TABS.find((t) => t[0] === tab) || [null, ''])[1];
   if (viewName === 'archive') {
@@ -1206,14 +1208,14 @@ function renderAds(view, params) {
   }
   mountBrowser({
     root: box,
-    key: `ads.${searchKey || 'all'}`,
+    key: `ads.${calls ? 'calls.' : ''}${searchKey || 'all'}`, // hidden filters of the other tabs never apply here
     lifeFilter: tab !== 'sold',
     criteria: {},
     // isNew / priceChange belong to a single run; here the stage tabs say what is new.
     getPosts: () => allAds().filter(inSearch).filter(inModel).filter((a) => adTabMatch(adFlags(a), tab, viewName))
       .sort((x, y) => (y.firstSeenAt || 0) - (x.firstSeenAt || 0) || (x.post.order || 0) - (y.post.order || 0))
       .map((a, i) => ({ ...a.post, isNew: false, priceChange: null, order: i })),
-    title: (n) => `${title} — ${fa(n)} آگهی`,
+    title: (n) => (calls ? `${fa(n)} آگهی` : `${title} — ${fa(n)} آگهی`),
     emptyTitle: viewName === 'calls' ? 'برای امروز تماسی نیست' : 'آگهی‌ای در این بخش نیست',
     emptyText: viewName === 'calls' ? 'با «جواب نداد» یا یادآوری تماس، آگهی‌ها اینجا می‌آیند.' : '',
   });
@@ -1983,7 +1985,7 @@ async function drawStory(box) {
       older.length ? h('section', { class: 'card' }, h('div', { class: 'card-h' }, h('h2', null, 'روزهای قبل')),
         h('ul', { class: 'items' }, older.map((d) => h('li', { class: 'item' },
           h('div', { class: 'item-main' }, h('b', null, dayFa(d.day)), h('small', null, `${d.video ? 'ویدیو و ' : ''}${fa(d.frames.length)} عکس`)),
-          h('div', { class: 'item-actions' }, d.video ? h('a', { class: 'btn sm', href: fileUrl(d.day, 'story.mp4', true) }, icon('download', 'sm'), 'ویدیو') : null))))) : null);
+          h('div', { class: 'item-actions' }, d.video ? h('a', { class: 'btn sm', href: fileUrl(d.day, 'story.mp4', true) }, icon('download', 'sm'), 'ویدیو') : null))))) : '');
     // while it is being built, look again now and then
     if (s.busy) timer = setTimeout(async () => { if (!box.isConnected) return; s = await api('/api/story').catch(() => s); draw(); }, 8000);
   };
@@ -1999,7 +2001,8 @@ function storyNotes(day, s) {
   return h('div', { class: 'story-notes' },
     m.stale ? h('div', { class: 'crm-alert' }, icon('alert'), `داده کهنه است: آخرین آگهی خوانده‌شده ${at} است (بیش از ۲ روز پیش)؛ تا ربات داده تازه نیاورد، استوری ساخته نمی‌شود.`) : null,
     h('small', { class: 'muted' }, `داده تا: ${at} — از ${src}`),
-    (m.cars || []).length ? h('div', { class: 'story-cars' }, m.cars.map((c) => h('span', { class: 'chip' }, c.name, c.kind === 'fresh' ? ' · تازه' : '', c.approx ? ' · تقریبی' : '', c.hasPhoto ? ` · عکس: ${{ maker: 'سازنده', commons: 'ویکی‌مدیا', ad: 'آگهی' }[c.source] || 'سازنده'}` : ' · بی‌عکس'))) : null,
+    (m.cars || []).length ? h('div', { class: 'story-cars' }, m.cars.map((c) => h('span', { class: 'pill p-nu' }, c.name, c.kind === 'fresh' ? ' · تازه' : '', c.approx ? ' · تقریبی' : '', c.hasPhoto ? '' : ' · بی‌عکس'))) : null,
+    (m.cars || []).filter((c) => c.hasPhoto).map((c) => h('small', { class: 'muted' }, `عکس ${c.name}: ${{ maker: 'سازنده', commons: 'ویکی‌مدیا', ad: 'آگهی' }[c.source] || 'سازنده'}`)),
     (m.noPhoto || []).length ? h('details', null, h('summary', null, `بی‌عکس‌ها (${fa(m.noPhoto.length)})`),
       h('ul', { class: 'items' }, m.noPhoto.map((x) => h('li', { class: 'item' }, h('div', { class: 'item-main' }, h('b', null, x.name), h('small', null, `${fa(x.n)} آگهی`)))))) : null);
 }
@@ -2031,7 +2034,7 @@ function renderErrors(view) {
     if (!window.confirm('همهٔ لاگ خطا پاک شود؟')) return;
     try { await api('/api/errors/clear', { method: 'POST', body: {} }); toast('لاگ خطا پاک شد.'); load(); } catch (e) { toast(e.message, 'err'); }
   } }, icon('trash', 'sm'), 'پاک کردن');
-  view.replaceChildren(h('div', { class: 'page narrow-ish' }, pageHead('لاگ خطا', 'خطاهای میزبان، مرورگر و ربات؛ خطای مشابه یک ردیف است.'),
+  view.replaceChildren(h('div', { class: 'page' }, pageHead('لاگ خطا', 'خطاهای میزبان، مرورگر و ربات؛ خطای مشابه یک ردیف است.'),
     h('section', { class: 'card' }, h('div', { class: 'filters-row' }, sel, q, clear), note, list)));
   load();
 }

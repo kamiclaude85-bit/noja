@@ -11,6 +11,8 @@ const ACT_LABEL = {
   search_add: 'جستجوی تازه', search_edit: 'ویرایش جستجو', search_delete: 'حذف جستجو', search_delete_all: 'حذف همهٔ جستجوها', bot_control: 'کنترل ربات',
   settings_change: 'تغییر تنظیمات', backup_make: 'پشتیبان', backup_restore: 'بازگردانی پشتیبان', update: 'آپدیت', errors_clear: 'پاک کردن لاگ خطا',
 };
+const NOTE_KIND = { call: 'تماس', info: 'اطلاعات', event: 'رویداد', note: 'یادداشت', sms: 'پیامک' };
+const actDetail = (e) => (e.action === 'lead_note' ? String(e.detail).replace(/\b(call|info|event|note|sms)\b/g, (k) => NOTE_KIND[k]).replace(/×(\d+)/g, (_, n) => `×${fa(Number(n))}`) : e.detail);
 const whenShort = (t) => new Date(t).toLocaleString('fa-IR', { dateStyle: 'short', timeStyle: 'short' });
 
 /** A temporary password: shown once, with a copy button. */
@@ -196,7 +198,7 @@ async function renderUsers(view) {
     if (!data) return;
     body.replaceChildren(h('div', { class: 'stage-tabs', role: 'tablist' }, tabBtn('users', 'کاربران'), tabBtn('roles', 'نقش‌ها')), USERS_TAB === 'roles' ? rolesTab() : usersTab());
   }
-  view.replaceChildren(h('div', { class: 'page narrow-ish' }, pageHead('کاربران و نقش‌ها', 'هر کاربر یک نقش دارد؛ مجوزها را سرور اعمال می‌کند.'), body));
+  view.replaceChildren(h('div', { class: 'page' }, pageHead('کاربران و نقش‌ها', 'هر کاربر یک نقش دارد؛ مجوزها را سرور اعمال می‌کند.'), body));
   await load();
   draw();
 }
@@ -221,12 +223,12 @@ async function renderActivity(view) {
       list.replaceChildren(r.log.length ? pagedList('items', r.log, (e) => h('li', { class: 'item act-row' },
         h('div', { class: 'item-main' },
           h('b', null, `${ACT_LABEL[e.action] || e.action}${e.target ? ` — ${e.target}` : ''}`),
-          h('small', null, `${e.actor_name || 'ناشناس'} · ${whenShort(e.at)} · ${e.device || ''}${e.detail ? ` · ${e.detail}` : ''}`))), 30, 'activity') : h('p', { class: 'muted empty-line' }, 'موردی نیست.'));
+          h('small', null, `${e.actor_name || 'ناشناس'} · ${whenShort(e.at)} · ${e.device || ''}${e.detail ? ` · ${actDetail(e)}` : ''}`))), 30, 'activity') : h('p', { class: 'muted empty-line' }, 'موردی نیست.'));
     } catch (e) { note.textContent = e.message; list.replaceChildren(); }
   };
   for (const el of [actor, action]) el.addEventListener('change', load);
   q.addEventListener('input', () => { clearTimeout(q._t); q._t = setTimeout(load, 300); });
-  view.replaceChildren(h('div', { class: 'page narrow-ish' }, pageHead('لاگ فعالیت', 'چه کسی، کی، چه کاری، با کدام دستگاه.'),
+  view.replaceChildren(h('div', { class: 'page' }, pageHead('لاگ فعالیت', 'چه کسی، کی، چه کاری، با کدام دستگاه.'),
     h('section', { class: 'card' }, online, h('div', { class: 'filters-row' }, actor, action, q), note, list)));
   load();
 }

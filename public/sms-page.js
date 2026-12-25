@@ -60,7 +60,8 @@ function smLogTab() {
   const reload = async () => { try { await smLoadLog(false); smDraw(); } catch (e) { toast(e.message, 'err'); } };
   const sel = (key, all, opts) => h('select', { 'aria-label': all, onchange: (e) => { SM[key] = e.target.value; reload(); } },
     h('option', { value: '' }, all), opts.map(([v, t]) => h('option', { value: v, selected: SM[key] === v || null }, t)));
-  const date = (key, label) => { const f = fnDateField(SM[key], { placeholder: label + ' ۱۴۰۵/۰۹/۱۶', empty: true, min: null }); f.input.setAttribute('aria-label', label); f.input.addEventListener('change', () => { if (f.check()) return; SM[key] = f.input.value; reload(); }); return f.el; };
+  const date = (key, label) => { const f = fnDateField(SM[key], { placeholder: label + ' ۱۴۰۵/۰۹/۱۶', empty: true, min: null }); f.input.setAttribute('aria-label', label); f.input.addEventListener('change', () => { if (f.check()) return; SM[key] = f.input.value; reload(); });
+    return h('div', { class: 'fn-date' }, f.el, h('button', { class: 'btn icon-only', type: 'button', 'aria-label': `تقویم ${label}`, title: 'تقویم', onclick: () => fnCalendar(f.input.value, (v) => { SM[key] = v; reload(); }) }, icon('calendar'))); };
   return h('div', null,
     h('div', { class: 'ld-filters sms-filters' },
       sel('status', 'همهٔ وضعیت‌ها', Object.entries(SM_STATUS).map(([k, v]) => [k, v[0]])),

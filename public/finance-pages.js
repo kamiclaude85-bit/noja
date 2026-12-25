@@ -78,6 +78,39 @@ function fnDateField(value, { placeholder = '۱۴۰۵/۰۹/۱۶', empty = false,
   return { input, msg, check, el: h('div', { style: 'display:flex;flex-direction:column;gap:4px' }, input, msg) };
 }
 
+/** A Jalali month grid in the standard dialog; a day fills the field. */
+function fnCalendar(value, onPick) {
+  const sel = fnLatin(value || '').split('/').map(Number);
+  const now = L.jalali(Date.now());
+  let [y, m] = sel[0] >= 1400 && sel[1] >= 1 && sel[1] <= 12 ? sel : [now.y, now.m];
+  const pad = (n) => String(n).padStart(2, '0');
+  const g = (jy, jm, jd) => { const [gy, gm, gd] = NojaParser.jalaliToGregorian(jy, jm, jd); return new Date(gy, gm - 1, gd); };
+  const box = h('div', { class: 'fn-cal' });
+  let close;
+  const step = (d) => { m += d; if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } draw(); };
+  const draw = () => {
+    const first = g(y, m, 1);
+    const days = Math.round((g(m === 12 ? y + 1 : y, m === 12 ? 1 : m + 1, 1) - first) / 86400000);
+    const lead = (first.getDay() + 1) % 7; // the week starts on Saturday
+    box.replaceChildren(
+      h('div', { class: 'fn-cal-h' },
+        h('button', { class: 'btn sm', type: 'button', onclick: () => step(-1) }, 'ماه قبل'),
+        h('b', null, fnMonthFa(`${y}/${pad(m)}`)),
+        h('button', { class: 'btn sm', type: 'button', onclick: () => step(1) }, 'ماه بعد')),
+      h('div', { class: 'fn-cal-g' },
+        ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'].map((t) => h('small', { class: 'muted' }, t)),
+        Array.from({ length: lead }, () => h('span')),
+        Array.from({ length: days }, (_, i) => {
+          const v = `${y}/${pad(m)}/${pad(i + 1)}`;
+          return h('button', { class: `btn sm ${sel.join('/') === `${y}/${m}/${i + 1}` ? 'primary' : 'ghost'}`, type: 'button', onclick: () => { close(); onPick(v); } }, fa(i + 1));
+        })));
+  };
+  draw();
+  close = openDialog('انتخاب تاریخ', box, (done) => [
+    h('button', { class: 'btn', type: 'button', onclick: () => { done(); onPick(''); } }, 'بدون تاریخ'),
+    h('button', { class: 'btn', type: 'button', onclick: done }, 'بستن')]);
+}
+
 // ---------- ledger ----------
 const FN_CAT_FUND = { 'تبلیغات': 'تبلیغات', 'اجاره': 'اجاره دفتر' };
 function fnLedgerDialog(row, preset, done) {
@@ -236,11 +269,11 @@ async function drawFunds(box) {
   const total = h('b', { class: 'num' });
   const sum = () => { const t = funds.filter((f) => f.active).reduce((a, f) => a + (Number(L.en(String(f.pct))) || 0), 0); total.textContent = `${fa(t)}٪`; total.className = `num ${Math.abs(t - 100) < 0.001 ? 'good' : 'bad'}`; };
   const draw = () => {
-    list.replaceChildren(...funds.map((f, i) => h('div', { class: 'crm-row price-row' },
+    list.replaceChildren(...funds.map((f, i) => h('div', { class: 'crm-row price-row fn-fund' },
       rowField('نام صندوق', h('input', { value: f.name, placeholder: 'نام صندوق', 'aria-label': 'نام', oninput: (e) => { f.name = e.target.value; } }), 'rf-grow'),
       rowField('درصد (٪)', h('input', { value: f.pct, dir: 'ltr', inputmode: 'decimal', 'aria-label': 'درصد', oninput: (e) => { f.pct = e.target.value; sum(); } }), 'rf-sm'),
-      rowField('هدف ماهانه', moneyField({ value: f.target || '', placeholder: 'هدف ماهانه', 'aria-label': 'هدف ماهانه' }, (d) => { f.target = d; }), 'rf-money'),
-      rowField('شریک', h('input', { value: f.partner || '', placeholder: 'نام شریک (اگر صندوق شخصی است)', 'aria-label': 'شریک', oninput: (e) => { f.partner = e.target.value; } }), 'rf-grow'),
+      rowField('هدف ماهانه', moneyField({ value: f.target || '', placeholder: '', 'aria-label': 'هدف ماهانه' }, (d) => { f.target = d; }), 'rf-money'),
+      rowField('شریک', h('input', { value: f.partner || '', placeholder: 'اگر صندوق شخصی است', 'aria-label': 'شریک', oninput: (e) => { f.partner = e.target.value; } }), 'rf-grow'),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.active || null, onchange: (e) => { f.active = e.target.checked; sum(); } }), 'فعال'),
       f.id ? null : h('button', { class: 'btn ghost sm', type: 'button', 'aria-label': 'حذف', onclick: () => { funds.splice(i, 1); draw(); } }, icon('x', 'sm')))));
     sum();

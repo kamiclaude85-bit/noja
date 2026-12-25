@@ -303,6 +303,7 @@ a.fn-tile:hover { border-color: var(--brand-accent); }
 .cs-list { display: flex; flex-direction: column; gap: 8px; }
 .cs-card { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr 1.3fr; gap: 10px 14px; align-items: center; width: 100%; text-align: start; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); padding: 12px 14px; cursor: pointer; }
 .cs-card.cs-gone { cursor: default; }
+.cs-colh { display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr 1.3fr; gap: 10px 14px; padding: 8px 15px; background: var(--surface-2); border-radius: var(--r-md); font-size: var(--fs-sm); font-weight: 700; color: var(--text-2); }
 .cs-card:hover:not(.cs-gone) { border-color: var(--primary); }
 .cs-cell { min-width: 0; }
 .cs-lab { display: none; color: var(--text-2); margin-bottom: 2px; }
@@ -319,12 +320,20 @@ a.fn-tile:hover { border-color: var(--brand-accent); }
 @media (max-width: 760px) {
   .cs-card { grid-template-columns: 1fr 1fr; }
   .cs-lab { display: block; font-size: 12px; }
+  .cs-colh { display: none; }
   .cs-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 /* SMS log page (sms-page.js) */
 .sms-bar { margin: 0 0 12px; text-decoration: none; color: inherit; }
 .sms-filters { display: flex; gap: 8px; flex-wrap: wrap; }
+.fn-date { display: flex; gap: 4px; align-items: flex-start; }
+.fn-date > div { flex: 1; min-width: 0; }
+.fn-date input { width: 100%; }
+.fn-cal { display: grid; gap: var(--sp-3); }
+.fn-cal-h { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-2); }
+.fn-cal-g { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; text-align: center; }
+.fn-cal-g .btn { padding: 0; justify-content: center; min-height: 36px; }
 .sms-filters > select, .sms-filters > input, .sms-filters > div { flex: 1 1 130px; min-width: 0; }
 .sms-add { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
 .sms-add input { flex: 1 1 140px; min-width: 0; }
@@ -377,6 +386,8 @@ a.fn-tile:hover { border-color: var(--brand-accent); }
 .ld-rb.m-lost[aria-pressed="true"] { background: var(--er-bg); border-color: var(--er-tx); color: var(--er-tx); }
 .ld-mid { display: flex; flex-direction: column; gap: var(--sp-3); padding-top: var(--sp-3); min-width: 0; }
 .ld-mid > textarea { min-height: 72px; }
+/* edit mode: the save bars sit after the form, never over its fields */
+.ld2.ld-editing .ld-savebar, .ld2.ld-editing .ld-edit .ld-edit-a { position: static; }
 .ld-res-x { display: flex; flex-direction: column; gap: var(--sp-2); }
 .ld-res-x:empty { display: none; }
 .ld-opts { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
@@ -399,6 +410,9 @@ a.fn-tile:hover { border-color: var(--brand-accent); }
   .ld-drawer .ld-card.ld2 { flex: 1; min-height: 0; }
   .ld-drawer .ld-mid { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   .ld-drawer .ld-savebar { padding-bottom: calc(var(--sp-3) + env(safe-area-inset-bottom, 0px)); margin-top: 0; }
+  /* editing: the whole drawer scrolls, so no bar is pinned over the form */
+  .ld-drawer .drawer-body:has(.ld-editing) { overflow-y: auto; }
+  .ld-drawer .drawer-body:has(.ld-editing) :is(.ld-in-drawer, .ld-card.ld2, .ld-mid) { flex: none; overflow: visible; }
   .ld2 .btn, .ld2 .chip-btn, .ld2 .ld-rb, .ld2 .ld-stp button { min-height: 44px; }
   .ld2 .ld-hd-a { width: 100%; }
   .ld2 .ld-hd-a .btn { flex: 1 1 0; }

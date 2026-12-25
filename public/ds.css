@@ -358,10 +358,25 @@ textarea { font: inherit; color: inherit; }
 .cw-card .row { animation: none; cursor: default; }
 .cw-card .row:hover { box-shadow: none; border: 0; }
 .cw-ads .cw-card .row { grid-template-columns: 170px minmax(0, 1fr); }
-.cw-ads .cw-card .row-side { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: center; text-align: start; border: 0; padding: 0; }
 .cw-ads.grid .cw-card .row { grid-template-columns: minmax(0, 1fr); }
 .cw-ads.grid .cw-card .thumb { aspect-ratio: 16 / 10; }
 @media (max-width: 640px) { .cw-ads .cw-card .row { grid-template-columns: 112px minmax(0, 1fr); } }
+.cw-card .row { align-content: start; row-gap: 6px; }
+.cw-ads .cw-card .row > * { min-width: 0; grid-column: 2; }
+.cw-ads .cw-card .row > .thumb { grid-column: 1; grid-row: 1 / span 5; align-self: start; }
+.cw-ads.grid .cw-card .row > .thumb { grid-row: auto; }
+.cw-card .row h3 { margin: 0; font-size: var(--fs-lg); line-height: 1.5; }
+.cw-specs { display: grid; gap: 4px; align-content: start; }
+.cw-card .price { font-size: var(--fs-lg); font-weight: 800; }
+.cw-badges { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+.cw-card .conds .cw-fit { flex-basis: 100%; }
+/* two columns: the parts of neighbouring cards share rows, so they line up and the cards are equally tall */
+@media (min-width: 1100px) {
+  .cw-ads.grid { align-items: stretch; }
+  .cw-ads.grid .cw-card { grid-row: span 9; grid-template-rows: subgrid; }
+  .cw-ads.grid .cw-card .row { grid-row: span 6; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); }
+  .cw-ads.grid .cw-card .row > * { grid-column: 1; }
+}
 @media (max-width: 640px) { .cw-cmpbar { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); } .cw-cmpt table { min-width: 0; } }
 .cw-cmpt th, .cw-cmpt td { white-space: normal; min-width: 0; word-break: break-word; }
 @media (max-width: 640px) { .cw-cmpt th { width: 76px; padding-inline: var(--sp-2); } .cw-cmpt td { padding-inline: var(--sp-2); font-size: var(--fs-sm); } }
@@ -398,7 +413,7 @@ textarea { font: inherit; color: inherit; }
 .cwm-offer { display: grid; gap: var(--sp-2); }
 
 /* case page: cancel / refund buttons */
-.cw-cancel { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.cw-cancel { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 
 /* ---------- one field look (design-system section 5): every text, number, search and date input, select and textarea, inside or outside .field ---------- */
 :is(.main, .drawer, .dialog, .modal) :is(input:not([type=checkbox], [type=radio], [type=file], [type=range], [type=hidden], [type=color], [type=button], [type=submit]), select):not(:is(.pick-search, .ld-search, .period-sel, .search-main, .cp-wrap) *) {
@@ -471,6 +486,11 @@ textarea { font: inherit; color: inherit; }
 /* a money field carries its unit inside the box («میلیون تومان»), so a column is never narrower than
    unit + number: the rows go onto more lines instead of squeezing the fields */
 .price-row .money input { min-width: 0; text-overflow: ellipsis; }
+/* funds: labelled fields, «فعال» on the same line */
+.price-row.fn-fund .rf-l { position: static; width: auto; height: auto; overflow: visible; clip: auto; font-size: var(--fs-sm); font-weight: 700; color: var(--text-2); }
+.price-row.fn-fund { align-items: end; }
+.price-row.fn-fund > .check, .price-row.fn-fund > .btn { align-self: end; min-height: 42px; }
+@media (min-width: 1100px) { .crm-row.price-row.fn-fund { grid-template-columns: minmax(0, 1.3fr) 80px minmax(0, 1.5fr) minmax(0, 1.3fr) auto auto; } }
 .cs-held { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-2); }
 .cw-more > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; }
 .cw-more > summary::-webkit-details-marker { display: none; }
@@ -517,6 +537,11 @@ textarea { font: inherit; color: inherit; }
 .db-btns { display: flex; gap: var(--sp-2); }
 .db-btns .btn { flex: 1; min-height: 48px; justify-content: center; }
 .db-expert .db { max-width: 560px; }
+.calls-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.calls-filters .quick { margin: 0; margin-inline-end: auto; }
+.calls-filters select { max-width: 100%; }
+.calls-run .run { grid-template-columns: minmax(0, 1fr); }
+.calls-run .filters, .calls-run .filters-toggle { display: none; }
 .ad-stats { margin-bottom: var(--sp-3); }
 .ad-stats > summary { display: inline-flex; list-style: none; cursor: pointer; }
 .ad-stats[open] > summary { margin-bottom: var(--sp-3); }
@@ -548,3 +573,11 @@ textarea { font: inherit; color: inherit; }
 .spin { display: inline-block; width: 1em; height: 1em; margin-inline-end: 6px; vertical-align: -0.15em; border: 2px solid currentColor; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .q-late { display: block; color: var(--danger, #b00); }
+
+/* narrow phones: card chips wrap, a settings line never leaves its card */
+.row-top { flex-wrap: wrap; }
+.fn-row > * { max-width: 100%; min-width: 0; }
+.fn-row > label { flex-wrap: wrap; }
+.fn-row .money-field { min-width: 0; flex: 1 1 0; }
+.cw-card .row > .conds { margin: 0; align-self: start; }
+.price-row.fn-fund { align-items: start; }

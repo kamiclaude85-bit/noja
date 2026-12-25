@@ -41,10 +41,9 @@ async function ctList(body) {
   const q = h('input', { type: 'search', placeholder: 'جستجوی نام یا شماره', value: CT.q, 'aria-label': 'جستجو' });
   q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { CT.q = q.value.trim(); CT.page = 1; reload(); } });
   const tag = h('select', { 'aria-label': 'برچسب', onchange: (e) => { CT.tag = e.target.value; CT.page = 1; reload(); } }, h('option', { value: '' }, 'همهٔ برچسب‌ها'), r.tags.map((t) => h('option', { value: t.tag, selected: t.tag === CT.tag || null }, `${t.tag} (${fa(t.count)})`)));
-  const st = h('select', { 'aria-label': 'وضعیت', onchange: (e) => { CT.status = e.target.value; CT.page = 1; reload(); } }, [['', 'همهٔ وضعیت‌ها'], ['new', 'تازه'], ['optout', 'لغو عضویت'], ['lead', 'لید است']].map(([v, t]) => h('option', { value: v, selected: v === CT.status || null }, t)));
   body.replaceChildren(
-    h('div', { class: 'toolbar' }, q, tag, st, h('button', { class: 'btn primary', type: 'button', onclick: () => ctImportDialog(reload) }, icon('upload', 'sm'), 'ورود از اکسل / CSV')),
-    h('div', { class: 'chips' }, [['all', 'همه'], ['new', 'تازه'], ['optout', 'لغو عضویت'], ['lead', 'لید است']].map(([k, t]) => ldChip(`${t} ${fa(r.counts[k])}`, ''))),
+    h('div', { class: 'toolbar' }, q, tag, h('button', { class: 'btn primary', type: 'button', onclick: () => ctImportDialog(reload) }, icon('upload', 'sm'), 'ورود از اکسل / CSV')),
+    h('div', { class: 'chips', role: 'group', 'aria-label': 'وضعیت' }, [['', 'همه', 'all'], ['new', 'تازه'], ['optout', 'لغو عضویت'], ['lead', 'لید است']].map(([v, t, k]) => h('button', { class: 'chip-btn', type: 'button', 'aria-pressed': String(CT.status === v), onclick: () => { CT.status = v; CT.page = 1; reload(); } }, t, h('small', { class: 'num' }, fa(r.counts[k || v]))))),
     r.contacts.length ? h('section', { class: 'card' }, h('ul', { class: 'fn-list' }, r.contacts.map((c) => h('li', { class: 'fn-row' },
       h('div', { class: 'fn-main' }, h('b', null, c.name || '—', ' ', ldChip(CT_STATE[c.state] || c.state, c.state === 'optout' ? 'urgent' : '')),
         h('small', { class: 'muted', dir: 'ltr' }, c.phone), (c.tags || []).length ? h('small', { class: 'muted' }, ' · ', c.tags.join('، ')) : null,

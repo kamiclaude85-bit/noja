@@ -217,7 +217,7 @@ function ldCard(l) {
     callable ? ta : null, noteOnly, callable ? extra : null,
     tabBar, panel);
   const bar = callable ? h('div', { class: 'ld-savebar' }, sumLine, h('div', { class: 'ld-savebtns' }, noteBtn, saveBtn)) : null;
-  const card = h('div', { class: 'ld-card ld2', 'data-lead': l.id }, top, ...resBlock, mid, bar);
+  const card = h('div', { class: `ld-card ld2${LD.edit[l.id] && !ro ? ' ld-editing' : ''}`, 'data-lead': l.id }, top, ...resBlock, mid, bar);
   drawRes();
   drawTab();
   return card;

@@ -69,7 +69,7 @@ function csDraw() {
     h('div', { class: 'stage-tabs ld-tabs', role: 'tablist' }, tab('live', 'فعال', all.length), tab('done', 'پرونده مشتریان', doneAll.length), tab('deleted', 'حذف‌شده‌ها', CS.tab === 'deleted' ? CS.deleted.length : null)),
     CS.tab === 'live' ? h('div', { class: 'chips cs-filter', role: 'group', 'aria-label': 'مرحله' }, chip('all', 'همه', all.length), Object.entries(CS.data.stages).filter(([k]) => k !== 'settled').map(([k, t]) => chip(k, t, n(k)))) : null,
     CS.tab === 'done' ? h('input', { class: 'cs-q', type: 'search', placeholder: 'جستجو: نام، شماره یا خودرو', value: CS.q, 'aria-label': 'جستجو در پرونده مشتریان', oninput: (e) => { CS.q = e.target.value; csDraw(); } }) : null,
-    list.length ? h('div', { class: 'cs-list' }, list.map(CS.tab === 'deleted' ? csDeletedRow : csRowWrap))
+    list.length ? h('div', { class: 'cs-list' }, h('div', { class: 'cs-colh', 'aria-hidden': 'true' }, (CS.tab === 'deleted' ? ['نام', 'دلیل حذف', 'تاریخ', 'حذف‌کننده', 'وضعیت مالی'] : ['نام', 'تماس', 'منبع', 'مرحله', 'وضعیت مالی']).map((t) => h('span', null, t))), list.map(CS.tab === 'deleted' ? csDeletedRow : csRowWrap))
       : h('div', { class: 'empty' }, CS.tab === 'deleted' ? 'پرونده‌ٔ حذف‌شده‌ای نیست.' : CS.tab === 'done' ? 'هنوز پروندهٔ تمام‌شده‌ای نیست.' : 'هنوز پرونده‌ای نیست. وقتی پیش‌پرداخت یک لید تأیید شد، پرونده خودکار ساخته می‌شود.')));
 }
 

@@ -75,7 +75,7 @@ const AL = { kind: '', unread: false, offset: 0, size: 20, data: null };
 
 async function renderAlertsPage(view) {
   const box = h('div', { class: 'alerts-page' });
-  view.replaceChildren(h('div', { class: 'page narrow-ish' }, pageHead('اعلان‌ها', 'همهٔ اعلان‌های خودتان؛ پاک‌کردن فقط از فهرست شما برمی‌دارد و اعلان تکراری نمی‌آید.'), box));
+  view.replaceChildren(h('div', { class: 'page' }, pageHead('اعلان‌ها', 'همهٔ اعلان‌های خودتان؛ پاک‌کردن فقط از فهرست شما برمی‌دارد و اعلان تکراری نمی‌آید.'), box));
   const load = async () => {
     const q = new URLSearchParams({ limit: String(AL.size), offset: String(AL.offset) });
     if (AL.kind) q.set('kind', AL.kind);

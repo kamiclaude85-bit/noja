@@ -13,12 +13,22 @@ const cwMil = (v) => `${formatPrice(Math.round((Number(v) || 0) / 1e6))} میل�
 const cwSteps = ['visited', 'proposed', 'approved', 'inspection_booked', 'inspection_done'];
 
 /** The same card as the ads page. Its handlers need the browser page's state (B), so it is drawn with a small stand-in and cloned without them. */
-function cwAdCard(p) {
+function cwAdCard(p, fit) {
   const prev = B;
   B = { compare: new Set(), opts: {}, posts: [], median: 0 };
   let el;
   try { el = renderRow(p, delta(p)).cloneNode(true); } finally { B = prev; }
-  for (const x of el.querySelectorAll('.star, .cmp-toggle')) x.remove();
+  // one fixed order for every option: title, specs, condition chips, price, deal badges — each in its own slot, so cards align
+  const part = (s) => el.querySelector(s);
+  const slot = (cls, ...kids) => h('div', { class: cls }, kids.filter(Boolean));
+  const conds = part('.conds') || slot('conds');
+  if (fit) conds.append(fit);
+  const price = part('.row-side .price');
+  if (price) price.remove();
+  const rest = [...(part('.row-side') || { children: [] }).children].filter((x) => !x.classList.contains('row-actions'));
+  const chips = [...(part('.row-top') || { children: [] }).children];
+  el.replaceChildren(part('.thumb'), part('h3'), slot('cw-specs', part('.row-main .where'), part('.facts')), conds, price || slot('price'), slot('cw-badges', ...rest));
+  el.cwChips = chips;
   // the clone lost its handlers: it opens the same details drawer as the ads page (clicks on inner links and buttons keep their own job)
   const open = () => cwOpenAd(p);
   el.setAttribute('tabindex', '0');
@@ -200,7 +210,9 @@ function cwCard(it) {
     if (e.target.checked) { if (CW.cmp.size >= 3) { e.target.checked = false; return; } CW.cmp.add(it.token); } else CW.cmp.delete(it.token);
     cwDrawCmp();
   } }), 'مقایسه');
-  card.append(...[top, cwAdCard(it.p), fit, h('div', { class: 'cw-foot' }, cwActions(it), cmp), rej].filter(Boolean));
+  const ad = cwAdCard(it.p, fit);
+  top.append(...ad.cwChips);
+  card.append(...[top, ad, h('div', { class: 'cw-foot' }, cwActions(it), cmp), rej].filter(Boolean));
   return card;
 }
 
@@ -299,10 +311,11 @@ function cwHead(c) {
   const stages = CS.data.stages || {};
   const news = CW.items.filter((it) => cwKeyOf(it) === 'new' && !it.gone).length;
   return h('section', { class: 'cw-head' },
-    h('div', { class: 'r1' }, h('h2', null, csName(c)), h('span', { class: 'pill p-inf' }, stages[c.stage] || c.stage), c.isTest ? h('span', { class: 'pill p-wa', title: 'در هیچ گزارش مالی نمی‌آید' }, 'آزمایشی') : null, App.perms && App.perms.includes('*') && !c.deletedAt ? h('button', { class: 'btn sm', type: 'button', onclick: async () => {
+    h('div', { class: 'r1' }, h('h2', null, csName(c)), h('span', { class: 'pill p-inf' }, stages[c.stage] || c.stage), c.isTest ? h('span', { class: 'pill p-wa', title: 'در هیچ گزارش مالی نمی‌آید' }, 'آزمایشی') : null, h('span', { class: 'sub num' }, [c.phone, c.source].filter(Boolean).join(' · '))),
+    c.deletedAt ? null : h('div', { class: 'cw-cancel', role: 'group', 'aria-label': 'کارهای پرونده' },
+      App.perms && App.perms.includes('*') && !c.deletedAt ? h('button', { class: 'btn sm', type: 'button', onclick: async () => {
       try { const r = await api(`/api/cases/${c.id}/test`, { method: 'POST', body: { isTest: !c.isTest } }); CW.c = r.case; const i = CS.data.cases.findIndex((x) => x.id === c.id); if (i >= 0) CS.data.cases[i] = r.case; toast(r.case.isTest ? 'پرونده آزمایشی شد.' : 'پرونده از حالت آزمایشی درآمد.'); cwDraw(); } catch (ex) { toast(ex.message, 'err'); }
-    } }, c.isTest ? 'برگرداندن از آزمایشی' : 'آزمایشی کردن') : null, h('span', { class: 'sub num' }, [c.phone, c.source].filter(Boolean).join(' · '))),
-    c.deletedAt ? null : h('div', { class: 'cw-cancel' },
+    } }, c.isTest ? 'برگرداندن از آزمایشی' : 'آزمایشی کردن') : null,
       can('cases.refund') || can('leads.edit') ? h('button', { class: 'btn sm', type: 'button', onclick: () => cwRefund(c) }, 'بازگرداندن بیعانه') : null,
       can('cases.delete') ? h('button', { class: 'btn danger-ghost sm', type: 'button', onclick: () => cwCancel(c) }, 'لغو پرونده') : null),
     h('div', { class: 'want', 'aria-label': 'خواستهٔ مشتری' }, chip('مدل', models || '— (خالی)'),

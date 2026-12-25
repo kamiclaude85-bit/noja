@@ -520,12 +520,13 @@ body.signed-out .shell, body.signed-out .bottom-nav { display: none; }
 /* ---------- pages ---------- */
 .page { max-width: 1240px; margin: 0 auto; padding: 24px 24px 64px; }
 .page.wide { padding-bottom: 0; } /* page width: 1240 for work pages, 920 for form and reading pages (.narrow-ish), nothing else */
-.page.narrow { max-width: 920px; padding-top: 40px; }
+.page.narrow { max-width: 920px; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
 .page-head h1 { margin: 0; font-size: 24px; }
 .page-head p { margin: 0; font-size: 14.5px; }
 .page-head:has(> div:empty):not(:has(.page-actions)) { display: none; }
-.page-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.page-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.page-actions select { max-width: 100%; }
 .hero-title { font-size: 30px; line-height: 1.35; margin: 0 0 8px; }
 .lead { color: var(--text-2); margin: 0 0 24px; font-size: 16px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px 18px; box-shadow: var(--shadow-sm); }
@@ -707,7 +708,6 @@ tr.sold { opacity: .55; }
 @media (max-width: 560px) {
   .kpi-v { font-size: 24px; }
   .page-head h1 { font-size: 20px; }
-  .page.narrow { padding-top: 20px; }
   .bot-card { flex-wrap: wrap; }
   .bot-card .btn { width: 100%; }
   .f-row { grid-template-columns: 96px 1fr 30px; }
