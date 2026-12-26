@@ -144,6 +144,19 @@ class Cloud {
     return true;
   }
 
+  /** The refreshed car list (catalogrefresh.js) for the online panel (see host /api/bot/catalog). */
+  async uploadCatalog(data) {
+    if (!this.enabled) return false;
+    const url = `${this.cfg.url}api/bot/catalog`;
+    const headers = { 'content-type': 'application/json', 'x-radyab-key': this.cfg.key };
+    const body = Buffer.from(JSON.stringify(data));
+    const res = this.fetch
+      ? await this.fetch(url, { method: 'POST', headers, body, signal: AbortSignal.timeout(120000) })
+      : await postJson(url, { headers, body, timeout: 120000 });
+    if (!res.ok) { const b = await res.json().catch(() => ({})); throw new Error(b.error || `پاسخ پنل: ${res.status}`); }
+    return true;
+  }
+
   // ---------- remote update (updater.js) ----------
   /** GET from the online panel with the bot key; tried 3 times, like the sync. */
   async botGet(pathname, timeout) {

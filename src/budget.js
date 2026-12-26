@@ -32,8 +32,7 @@ function divarModelUrl(label, { city = 'tehran', yearMin, yearMax, priceMin, pri
   const q = new URLSearchParams();
   if (yearMin || yearMax) q.set('production-year', `${yearMin || ''}-${yearMax || ''}`);
   if (priceMin || priceMax) q.set('price', `${priceMin || ''}-${priceMax || ''}`);
-  const qs = q.toString();
-  return `https://divar.ir/s/${encodeURIComponent(city || 'tehran')}/car/${p.split('/').map(encodeURIComponent).join('/')}${qs ? `?${qs}` : ''}`;
+  return P.divarCarUrl(city || 'tehran', p, q);
 }
 
 /** Searches to queue after a budget run (criteria objects), biggest gaps first. */

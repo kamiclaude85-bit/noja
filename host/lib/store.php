@@ -769,6 +769,32 @@ function bot_release_dir(): string {
     return $d;
 }
 
+/** How many makes and entries (makes, models, trims) a car catalog holds. */
+function catalog_size($c): array {
+    $all = 0;
+    $walk = function ($list) use (&$walk, &$all) {
+        foreach ((array) $list as $x) { if (!is_array($x)) continue; $all++; $walk($x['models'] ?? []); $walk($x['trims'] ?? []); }
+    };
+    $walk($c['brands'] ?? []);
+    return [count((array) ($c['brands'] ?? [])), $all];
+}
+
+/** Put a newer car list in place, never an empty or much smaller one; false = the old one stayed. */
+function catalog_save(string $raw, string $file): bool {
+    $new = json_decode($raw, true);
+    if (!is_array($new) || !is_array($new['brands'] ?? null)) return false;
+    if (($new['imgBase'] ?? '') !== 'https://s100.divarcdn.com/static/images/navigation-products/webp_card/') return false;
+    [$makes, $all] = catalog_size($new);
+    if ($makes < 50 || $all < 1000) return false;
+    $old = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
+    if (is_array($old)) {
+        [$om, $oa] = catalog_size($old);
+        if ($makes < $om * 0.95 || $all < $oa * 0.95 || (float) ($new['builtAt'] ?? 0) <= (float) ($old['builtAt'] ?? 0)) return false;
+    }
+    if (file_put_contents($file . '.tmp', $raw) !== strlen($raw)) return false;
+    return rename($file . '.tmp', $file);
+}
+
 /** { version, sha256, size, at } of the newest bot package, or null. */
 function bot_release_info(): ?array {
     $f = bot_release_dir() . '/release.json';

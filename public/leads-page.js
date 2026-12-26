@@ -598,7 +598,7 @@ function ldEditForm(l) {
     h('div', { class: 'chips' }, chk('urgent', l.urgent, 'فوری'), chk('smsOnly', l.smsOnly, 'فقط پیامک')),
     h('h3', { class: 'd-h' }, 'ماشینی که می‌خواهد'),
     h('div', { class: 'ld-eg' },
-      f('مدل‌ها (با ویرگول)', inp('w.models', (w.models || []).map((m) => m.label).join('، ')), 'wide'),
+      f('مدل‌ها (با ویرگول)', carSuggestOn(inp('w.models', (w.models || []).map((m) => m.label).join('، ')), { multi: true }), 'wide'),
       f('بودجه از', moneyField({ car: true, 'data-k': 'w.priceMin', value: w.priceMin || '' })), f('بودجه تا', moneyField({ car: true, 'data-k': 'w.priceMax', value: w.priceMax || '' })),
       f('سال از', inp('w.yearMin', w.yearMin, { inputmode: 'numeric' })), f('سال تا', inp('w.yearMax', w.yearMax, { inputmode: 'numeric' })),
       f('کارکرد تا', unitField({ 'data-k': 'w.kmMax', suffix: 'هزار کیلومتر', value: w.kmMax ? Math.round(w.kmMax / 1000) : '' })),
@@ -607,10 +607,10 @@ function ldEditForm(l) {
       f('ساخت', sel('w.origin', (w.origin || [])[0] || '', [['', 'فرقی ندارد'], ['iranian', 'ایرانی'], ['assembled', 'مونتاژ'], ['imported', 'وارداتی']])),
       f('شرط بدنه', sel('w.bodyCond', w.bodyCond, [['', '—'], ...Object.entries(BODY_COND)])),
       f('شهر بازدید', inp('w.visitCity', w.visitCity)),
-      f('نمی‌خواهد (مدل‌ها)', inp('w.exclude', (w.exclude || []).map((m) => m.label).join('، ')))),
+      f('نمی‌خواهد (مدل‌ها)', carSuggestOn(inp('w.exclude', (w.exclude || []).map((m) => m.label).join('، ')), { multi: true }))),
     h('div', { class: 'chips' }, chk('w.noChinese', w.noChinese, 'بدون چینی'), chk('w.installment', w.installment, 'قسطی')),
     l.type === 'seller' || l.type === 'trade' ? [h('h3', { class: 'd-h' }, 'ماشین خودش'),
-      h('div', { class: 'ld-eg' }, f('مدل', inp('o.model', o.model)), f('سال', inp('o.year', o.year, { inputmode: 'numeric' })),
+      h('div', { class: 'ld-eg' }, f('مدل', carSuggestOn(inp('o.model', o.model))), f('سال', inp('o.year', o.year, { inputmode: 'numeric' })),
         f('کارکرد', unitField({ 'data-k': 'o.km', suffix: 'هزار کیلومتر', value: o.km ? Math.round(o.km / 1000) : '' })), f('وضعیت بدنه', inp('o.body', o.body)),
         l.type === 'seller' ? f('قیمت درخواستی', moneyField({ car: true, 'data-k': 'o.price', value: o.price || '' })) : null,
         l.type === 'seller' ? f('وضعیت ماشین', sel('o.status', o.status || 'available', [['available', 'آمادهٔ فروش'], ['reserved', 'رزرو'], ['sold', 'فروخته شد'], ['withdrawn', 'پس گرفته شد']])) : null)] : null,
@@ -801,7 +801,7 @@ async function ldMakeSearch(l, model) {
     // the name's years, narrowed by the lead's own
     let years = { min: w.yearMin || null, max: w.yearMax || null };
     if (market) years = P.marketYears(market, w.yearMin, w.yearMax) || { min: market.yearMin, max: market.yearMax };
-    const only = market ? { models: market.models, yearMin: years.min, yearMax: years.max, not: market.not } : undefined;
+    const only = market ? { models: market.models, yearMin: years.min, yearMax: years.max, not: market.not, gen: market.gen } : undefined;
     const top = w.priceMax ? Math.round(w.priceMax * (model ? 1.1 : 1)) : '';
     const searchUrl = item ? divarBudgetUrl(item.path, { city, max: top, yearMin: years.min || '', yearMax: years.max || '' }) : '';
     await startScan({ searchUrl: searchUrl || undefined, query: model ? name.replace(/\s*\(.*\)$/, '') : '', only, city, yearMin: years.min, yearMax: years.max, priceMin: model ? null : w.priceMin || null, priceMax: w.priceMax ? Math.round(w.priceMax * (model ? 1.1 : 1)) : null, maxAgeDays: 10, maxAds: 60 });

@@ -47,7 +47,7 @@ const SITE_FA_NAME = { divar: 'سایت آگهی‌ها', bama: 'باما', hamr
 function searchKey(c) {
   // the daily re-check of followed-up ads no saved search holds (app.js): never a saved search
   if (c.trackOnly) return `${c.verify ? '__verify' : '__track'}|${siteOfCriteria(c)}`;
-  const only = c.only ? `|o:${c.only.models.join(',')}` : ''; // a market-name search keeps its own ads
+  const only = c.only ? `|o:${c.only.models.join(',')}${c.only.gen === 'ydf' ? ':ydf' : ''}` : ''; // a market-name search keeps its own ads
   if (c.searchUrl) return `url:${c.searchUrl}${only}`;
   if (c.source === 'bama') return ['bama', P.normalizeText(c.query || ''), c.yearMin || '', c.yearMax || '', c.priceMin || '', c.priceMax || ''].join('|') + only;
   if (CO.isCompany(c.source)) return [c.source, c.city || '', P.normalizeText(c.query || ''), c.yearMin || '', c.yearMax || '', c.priceMin || '', c.priceMax || ''].join('|') + only;

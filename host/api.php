@@ -62,6 +62,12 @@ try {
     if ($path === '/bot/release' && $method === 'GET') { require_bot(); json_out(200, bot_release_info() ?: ['version' => null]); }
     if ($path === '/bot/release/zip' && $method === 'GET') { require_bot(); bot_release_send(); }
 
+    // The bot's weekly refresh of Divar's car list (src/catalogrefresh.js), over the panel's own copy
+    if ($path === '/bot/catalog' && $method === 'POST') {
+        require_bot();
+        json_out(200, ['ok' => true, 'saved' => catalog_save((string) file_get_contents('php://input', false, null, 0, 8000000), __DIR__ . '/divar-cars.json')]);
+    }
+
     // The daily story, built on the PC: the bot sends each file here after building it (raw body),
     // so it can be watched and downloaded from the phone. The last 7 days are kept.
     if ($path === '/bot/story' && $method === 'POST') {

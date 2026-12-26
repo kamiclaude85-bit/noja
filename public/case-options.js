@@ -45,15 +45,14 @@ function csOptions(cur, ro, ctl) {
   const wantForm = () => {
     const w = want();
     const models = coModels();
-    const dl = h('datalist', { id: 'co-models' }, Array.from(models.keys()).slice(0, 400).map((l) => h('option', { value: l })));
     const push = (patch) => { ctl.later({ want: { ...want(), ...patch } }); };
     const num = (k) => (v) => push({ [k]: Number(v) || 0 });
-    const model = h('input', { list: 'co-models', value: (w.models && w.models[0] && w.models[0].label) || '', disabled: ro || null, placeholder: 'مثلاً پژو 206',
+    const model = h('input', { value: (w.models && w.models[0] && w.models[0].label) || '', disabled: ro || null, placeholder: 'مثلاً پژو 206',
       oninput: () => { const l = model.value.trim(); const key = models.get(l); if (key) push({ models: [{ label: l, keys: [key] }] }); } });
     const f = (label, node) => h('label', { class: 'field' }, h('span', null, label), node);
     return h('div', { class: 'co-want' },
       h('div', { class: 'ld-eg' },
-        f('مدل', model), dl,
+        f('مدل', carSuggestOn(model, { onPick: (want1) => push({ models: [want1] }) })),
         f('تیپ', h('input', { value: w.trim || '', disabled: ro || null, placeholder: '2', oninput: (e) => push({ trim: e.target.value }) })),
         f('بودجه از', moneyField({ car: true, value: w.priceMin || '', disabled: ro || null }, num('priceMin'))),
         f('بودجه تا', moneyField({ car: true, value: w.priceMax || '', disabled: ro || null }, num('priceMax'))),

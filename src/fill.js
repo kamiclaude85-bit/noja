@@ -63,7 +63,7 @@ function divarPath(label, trim) {
 /** Divar's address for it: the whole country (a market has no city), that model (and trim), that exact year. */
 function divarUrl(pathStr, year) {
   const q = new URLSearchParams({ 'production-year': `${year}-${year}` });
-  return `https://divar.ir/s/iran/car/${pathStr.split('/').map(encodeURIComponent).join('/')}?${q}`;
+  return P.divarCarUrl('iran', pathStr, q);
 }
 
 /** The saved search behind the button, as search criteria. */

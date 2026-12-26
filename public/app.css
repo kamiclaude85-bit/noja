@@ -1155,3 +1155,16 @@ tr.sold { opacity: .55; }
 .bc-list { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
 .bc-opt { justify-content: flex-start; min-height: 44px; }
 .bc-opt[aria-pressed="true"] { outline: 2px solid currentColor; }
+
+/* car suggestions: photo, name, short line (docs/car-picker-mock.html) */
+.pick-sugg .car-row { flex: 1 1 100%; }
+.car-rows { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; max-height: 340px; overflow-y: auto; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); padding: 4px; }
+.car-rows[hidden] { display: none; }
+.car-row { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; padding: 6px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--text); font: inherit; text-align: start; cursor: pointer; flex-shrink: 0; }
+.car-row:hover, .car-row:focus-visible { background: var(--primary-soft); }
+.car-pic { flex: none; display: flex; align-items: center; justify-content: center; width: 108px; height: 68px; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.car-pic img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.car-row .car-name { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-weight: 400; }
+.car-row .car-name b { font-size: 15px; overflow-wrap: anywhere; }
+.car-row .car-name small { font-size: 12px; color: var(--text-3); }
+@media (max-width: 420px) { .car-pic { width: 84px; height: 56px; } .car-row { gap: 10px; } .car-row .car-name b { font-size: 14px; } }

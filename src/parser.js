@@ -447,12 +447,28 @@
     'بنز', 'بی‌ام‌و', 'ب‌ام‌و', 'فولکس', 'فولکس‌واگن', 'شورولت', 'فورد', 'لکسوس', 'جک', 'چری', 'ام‌وی‌ام', 'هایما', 'لیفان', 'جیلی', 'بسترن',
     'دانگ‌فنگ', 'دنگ‌فنگ', 'بایک', 'کی‌ام‌سی', 'فیدلیتی', 'دیگنیتی', 'سانگ‌یانگ', 'تارا', 'آریسان', 'زامیاد', 'مدیران', 'کرمان', 'لاماری', 'جیپ', 'لندرور', 'پورشه', 'آئودی', 'ولوو', 'سیتروئن'];
 
+  /**
+   * A Divar search address for a catalog entry's `path` (divar-cars.json): «peugeot/206», or
+   * «?brand_model=…» for an entry Divar has no address for yet. `q`: more filters.
+   */
+  function divarCarUrl(city, path, q) {
+    const own = String(path || '');
+    const byName = own.startsWith('?');
+    const all = new URLSearchParams(byName ? own : '');
+    for (const [k, v] of new URLSearchParams(q || '')) all.set(k, v);
+    const qs = all.toString();
+    const tail = !own || byName ? '' : `/${own.split('/').map(encodeURIComponent).join('/')}`;
+    return `https://divar.ir/s/${encodeURIComponent(city)}/car${tail}${qs ? `?${qs}` : ''}`;
+  }
+
   // ---------- market names ----------
   // What people call a car → the catalog models and model years it means. One small table:
   // these built-in rows, plus the rows users saved («یادت بماند», kept on the server).
   const MARKET_SEED = [
     // imported third generation; Saipa's «مونتاژ» is another generation (TD) and is not included
-    { name: 'سراتو YD', also: ['سراتو وای دی'], label: 'کیا سراتو YD', models: ['کیا سراتو'], yearMin: 2014, yearMax: 2018, not: ['کوپه'] },
+    // `gen`: the site's official trim decides; the years are only for ads that name no official trim
+    { name: 'سراتو YD', also: ['سراتو وای دی'], label: 'کیا سراتو YD', models: ['کیا سراتو'], yearMin: 2014, yearMax: 2018, not: ['کوپه'], gen: 'yd' },
+    { name: 'سراتو YD فیس‌لیفت', also: ['سراتو وای دی فیس‌لیفت'], label: 'کیا سراتو YD فیس‌لیفت', models: ['کیا سراتو'], yearMin: 2014, yearMax: 2018, not: ['کوپه'], gen: 'ydf' },
     // Saipa's assembled one: its own catalog name, and the «کیا سراتو» ads that say Saipa / montage
     // (modelOf). `scan`: the site lists such ads are found in. No years of its own.
     { name: 'سراتو سایپا', also: ['سراتو سایپایی', 'سراتو مونتاژ'], label: 'کیا سراتو سایپا', models: ['کیا سراتو مونتاژ'], scan: ['کیا سراتو مونتاژ', 'کیا سراتو'] },
@@ -474,6 +490,7 @@
     if (e.id) out.id = text(e.id);
     if (e.label) out.label = text(e.label);
     if (Array.isArray(e.not) && e.not.length) out.not = e.not.map(text).filter(Boolean).slice(0, 5);
+    if (e.gen === 'yd' || e.gen === 'ydf') out.gen = e.gen;
     return out;
   }
   const marketFold = (t) => normalizeText(String(t || '').replace(/\([^)]*\)/g, ' ')).toLowerCase().replace(/\u200c/g, ' ')
@@ -504,6 +521,16 @@
     const max = Math.min(e.yearMax, own(userMax) || e.yearMax);
     return min > max ? null : { min, max };
   }
+  // Cerato generations. A search, lead or chip saved before `gen` was kept is the YD row it came from.
+  const genOf = (e) => e.gen || (e.models.length === 1 && e.models[0] === 'کیا سراتو' && (e.not || []).includes('کوپه')
+    && (!e.yearMin || (e.yearMin >= 2014 && e.yearMax <= 2018)) ? 'yd' : '');
+  /** The official trim an ad names: 'yd', 'ydf' (facelift), 'other' (another of Divar's trims), '' none. */
+  function ceratoTrim(post) {
+    const t = normalizeText(modelOf(post).trim);
+    if (/(^| )(yd|وای ?دی)( |$)/.test(t)) return /فیس ?لیفت|facelift/.test(t) ? 'ydf' : 'yd';
+    return /gt ?(line|لاین)/.test(t) || (/اتومات|دنده/.test(t) && /(1600|1800|2000)|1[.٫][68]/.test(t)) ? 'other' : '';
+  }
+
   /**
    * Is the ad this car? Its model must be one of the row's, without the words the row leaves out,
    * and its year (when the row has years) inside them; an ad with no year passes unless `strict`.
@@ -514,6 +541,14 @@
     if (!e.models.some((m) => modelOf({ brand: m }).key === key)) return false;
     const hay = normalizeText(`${post.brand || ''} ${post.title || ''}`);
     if ((e.not || []).some((w) => hay.includes(normalizeText(w)))) return false;
+    const gen = genOf(e);
+    if (gen) {
+      const trim = ceratoTrim(post);
+      if (trim) {
+        if (trim !== gen) return false;
+        if (e.yearMin === 2014 && e.yearMax === 2018) return true; // the trim says it; only years the user typed narrow it
+      } else if (/فیس ?لیفت|facelift/.test(hay) !== (gen === 'ydf')) return false;
+    }
     if (!e.yearMin && !e.yearMax) return true;
     if (post.year == null) return !strict;
     const y = westYear(post.year);
@@ -1163,7 +1198,7 @@
     if (fakePrice(post.price)) return 'price';
     if (lim && outOfLimits(post, lim)) return 'range';
     if (lim && lim.only) {
-      if (post.brand ? !marketMatch(post, { models: lim.only.models, not: lim.only.not }) : lim.only.models.includes('کیا سراتو') && saipaCerato(post)) return 'model';
+      if (post.brand ? !marketMatch(post, { models: lim.only.models, not: lim.only.not, gen: genOf(lim.only) }) : lim.only.models.includes('کیا سراتو') && saipaCerato(post)) return 'model';
     }
     if (!rule) return null;
     if (rule.doors) {
@@ -1258,7 +1293,7 @@
     doorsOf,
     searchRule,
     offReason,
-    limitsOf, setMarketNames, cleanMarketName, marketName, marketSuggest, marketLabel, marketYears, marketMatch, priceError,
+    limitsOf, setMarketNames, cleanMarketName, marketName, marketSuggest, marketLabel, marketYears, marketMatch, priceError, divarCarUrl,
     outOfLimits,
     matchesCriteria,
     buildSearchUrl,

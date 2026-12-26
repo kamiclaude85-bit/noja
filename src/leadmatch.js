@@ -88,8 +88,12 @@
   /** A model asked for by a market name («سراتو YD») also has that name's years. */
   const wantedCar = (p, w) => {
     const k = P.modelOf(p).key;
-    return (w.models || []).some((m) => (m.keys || []).includes(k)
-      && (!m.yearMin || P.marketMatch(p, { models: m.keys, yearMin: m.yearMin, yearMax: m.yearMax, not: m.not }, true)));
+    return (w.models || []).some((m) => {
+      if (!(m.keys || []).includes(k)) return false;
+      // the online panel keeps a wanted model as its label and keys only: the name is read back from the label
+      const n = m.yearMin ? m : (m.label && P.marketName(m.label));
+      return !n || !n.yearMin || P.marketMatch(p, { models: m.keys, yearMin: n.yearMin, yearMax: n.yearMax, not: n.not, gen: n.gen }, true);
+    });
   };
 
   /** Does an ad meet the lead's conditions (all but model and price)? */

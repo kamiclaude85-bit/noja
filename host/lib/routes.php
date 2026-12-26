@@ -32,6 +32,7 @@ function route_rules(): array {
         [['GET'], '#^/bot/release$#', 'bot', null],
         [['GET'], '#^/bot/release/zip$#', 'bot', null],
         [['POST'], '#^/bot/story$#', 'bot', null],
+        [['POST'], '#^/bot/catalog$#', 'bot', null],
         [['GET'], '#^/cases/match-feed$#', 'bot', null],
         [['POST'], '#^/cases/matches$#', 'bot', null],
         [['GET'], '#^/leads/match-feed$#', 'bot', null],

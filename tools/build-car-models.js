@@ -31,6 +31,9 @@ for (const b of cat.brands || []) {
   if (!models.length || models.includes(brand)) names.add(brand);
   for (const m of models) names.add(m);
 }
+// a name once listed stays: saved leads and searches are kept by it
+try { for (const n of require('../src/car-models')) names.add(n); } catch (_) { /* first build */ }
+
 const list = Array.from(names).filter(Boolean).sort((a, b) => a.localeCompare(b, 'fa'));
 
 const out = `/*

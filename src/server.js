@@ -373,6 +373,8 @@ function createServer({ scanner, store, context, notifier, cloud, story = null, 
       else if (['/leads.js', '/leadparse.js', '/xlsx.js', '/leadmatch.js'].includes(p)) file = path.join(__dirname, p.slice(1));
       else file = path.join(PUBLIC, path.normalize(decodeURIComponent(p)).replace(/^([/\\])+/, ''));
       if (!file.startsWith(PUBLIC) && !['parser.js', 'deals.js', 'car-models.js', 'market.js', 'leads.js', 'leadparse.js', 'xlsx.js', 'leadmatch.js'].map((f) => path.join(__dirname, f)).includes(file)) return send(res, 403, 'forbidden', 'text/plain');
+      // the car list: the bot's weekly refresh when it is newer than the shipped one
+      if (p === '/divar-cars.json' && store.dir) file = require('./catalogrefresh').currentFile(path.join(__dirname, '..'), store.dir);
       fs.readFile(file, (err, buf) => {
         if (err) return send(res, 404, 'not found', 'text/plain');
         send(res, 200, buf, TYPES[path.extname(file)] || 'application/octet-stream');

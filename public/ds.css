@@ -635,3 +635,4 @@ textarea { font: inherit; color: inherit; }
 @media (max-width: 640px) { .cw-actbar { bottom: calc(68px + env(safe-area-inset-bottom, 0px)); } .cw-head .cw-steps li { min-width: 0; } }
 .cw-act { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
 .cw-act .btn { min-height: 38px; }
+@media (min-width: 761px) { .cw-actbar { position: sticky; bottom: 8px; z-index: 6; box-shadow: var(--shadow-lg); } }

@@ -16,7 +16,7 @@ function loadCatalog() {
       fetch('divar-cars.json').then((r) => r.json()).catch(() => ({})),
       // the market names users saved («یادت بماند»)
       api('/api/market-names').then((r) => P.setMarketNames(r.items)).catch(() => {}),
-    ]).then(([j]) => { CATALOG.trims = j.trims || {}; CATALOG.brands = j.brands || []; return CATALOG.brands; });
+    ]).then(([j]) => { CATALOG.imgBase = j.imgBase || ''; CATALOG.trims = j.trims || {}; CATALOG.brands = j.brands || []; return CATALOG.brands; });
   }
   return CATALOG.loading;
 }
@@ -30,10 +30,10 @@ function catalogItems() {
   const out = [];
   const seen = new Set();
   const add = (i) => { if (!i.path || seen.has(i.path)) return; seen.add(i.path); out.push({ ...i, key: i.path, n: foldName(i.fa) }); };
-  const trims = (list) => { for (const t of list || []) { add({ fa: t.fa, path: t.path, kind: 'trim' }); trims(t.trims); } };
+  const trims = (list) => { for (const t of list || []) { add({ fa: t.fa, path: t.path, img: t.img, kind: 'trim' }); trims(t.trims); } };
   for (const b of CATALOG.brands || []) {
-    add({ fa: b.fa, path: b.slug, origin: b.origin || '', brand: true, kind: 'brand' });
-    for (const m of b.models || []) { add({ fa: m.fa, path: `${b.slug}/${m.slug}`, kind: 'model' }); trims(m.trims); }
+    add({ fa: b.fa, path: b.path || b.slug, img: b.img, origin: b.origin || '', brand: true, kind: 'brand' });
+    for (const m of b.models || []) { add({ fa: m.fa, path: m.path || `${b.slug}/${m.slug}`, img: m.img, kind: 'model' }); trims(m.trims); }
   }
   if (CATALOG.brands) CATALOG.items = out;
   return out;
@@ -74,6 +74,106 @@ function catalogModels() {
   return (CATALOG.models = out);
 }
 
+// ---------- car rows: photo, exact name, short line (docs/car-picker-mock.html) ----------
+const CAR_ROWS = 8; // only these few carry a photo
+const faDigitsOf = (v) => String(v).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
+const modelKeyOf = (name) => P.modelOf({ brand: name }).key;
+
+/** Divar's card photo of each model (else of one of its trims). */
+function cardByModel() {
+  if (CATALOG.cards) return CATALOG.cards;
+  const out = new Map();
+  const items = catalogItems().filter((i) => i.img && i.kind !== 'brand');
+  for (const i of items.filter((x) => x.kind === 'model').concat(items.filter((x) => x.kind === 'trim'))) {
+    const k = modelKeyOf(i.fa);
+    if (!out.has(k)) out.set(k, i.img);
+  }
+  return (CATALOG.cards = out);
+}
+/** Without a card: the first photo of the newest ad of that model. Read again after a minute. */
+let AD_PHOTOS = { at: 0, map: new Map() };
+function adPhoto(key) {
+  if (Date.now() - AD_PHOTOS.at > 60000) {
+    const map = new Map();
+    for (const a of allAds()) {
+      const p = a.post;
+      const url = p.images && p.images[0];
+      if (!url) continue;
+      const k = P.modelOf(p).key;
+      const at = p.publishedAt || a.firstSeenAt || 0;
+      if (!map.has(k) || map.get(k).at < at) map.set(k, { url, at });
+    }
+    AD_PHOTOS = { at: Date.now(), map };
+  }
+  const hit = AD_PHOTOS.map.get(key);
+  return hit ? hit.url : '';
+}
+/** The photo of a pick: a catalog entry's own card, a market name's generation card, the model's, an ad's. */
+function carPhoto(i) {
+  let img = i.img;
+  if (!img && i.market && i.market.gen) {
+    const want = i.market.gen === 'ydf' ? 'kia/cerato/yd-facelift' : 'kia/cerato/yd-automatic';
+    img = (catalogItems().find((x) => x.img && decodeURIComponent(x.path).toLowerCase().replace(/ /g, '-').includes(want.split('/').pop())) || {}).img;
+  }
+  const name = i.market ? i.market.models[0] : i.fa;
+  if (!img && !i.brand) img = cardByModel().get(modelKeyOf(name));
+  return img ? CATALOG.imgBase + img : i.brand ? '' : adPhoto(modelKeyOf(name));
+}
+/** «۲۰۱۴ تا ۲۰۱۸ · وارداتی» */
+function carSub(i) {
+  const name = i.market ? i.market.models[0] : i.fa;
+  // with no year an imported name reads as assembled; Divar names the assembled ones apart, so ask as a Western year
+  const bare = carClass({ brand: name }).origin;
+  const origin = bare === 'ایرانی' ? bare : carClass({ brand: name, year: 2016 }).origin || '';
+  if (i.market) return [i.market.yearMin ? `${faDigitsOf(i.market.yearMin)} تا ${faDigitsOf(i.market.yearMax)}` : '', origin].filter(Boolean).join(' · ');
+  return [i.brand ? 'همهٔ مدل‌ها' : i.kind === 'trim' ? 'تیپ' : '', origin].filter(Boolean).join(' · ');
+}
+function carRow(i, title, onclick) {
+  const url = carPhoto(i);
+  const pic = h('span', { class: 'car-pic' }, url ? h('img', { src: url, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', onerror: (e) => e.target.remove() }) : null);
+  return h('button', { class: 'car-row', type: 'button', role: 'option', onclick }, pic, h('span', { class: 'car-name' }, h('b', null, title), h('small', null, carSub(i))));
+}
+
+/** What a wanted-car field may suggest: market names and models (a trim cannot be kept in a wish). */
+function wantRows(text) {
+  const qs = foldQueries(text);
+  if (!qs.length) return [];
+  const names = P.marketSuggest(text).map((e) => ({ title: e.label || e.name, value: e.name, item: { market: e }, want: globalThis.NojaLeadParse.marketItem(e) }));
+  const hits = [...catalogModels().values()].filter((e) => { const n = foldName(`${e.label} ${e.names}`); return qs.some((q) => n.includes(q)); })
+    .sort((a, b) => Number(qs.includes(foldName(b.label))) - Number(qs.includes(foldName(a.label))) || a.label.length - b.label.length);
+  return names.concat(hits.map((e) => ({ title: e.label, value: e.label, item: { fa: e.label, kind: 'model' }, want: { label: e.label, keys: [e.key] } })));
+}
+/**
+ * Rows under a wanted-car field. multi: the field is a «،» list and the row replaces its last part.
+ * Gives back the field wrapped with its list; `onPick(want)` gets { label, keys, … }.
+ */
+function carSuggestOn(input, { multi = false, onPick = null } = {}) {
+  const box = h('div', { class: 'car-rows', role: 'listbox', hidden: true, onmousedown: (e) => e.preventDefault() });
+  const typed = () => (multi ? input.value.split(/[،,]/).pop() : input.value).trim();
+  let picking = false;
+  const draw = async () => {
+    const q = typed();
+    if (picking || P.normalizeText(q).length < 2) { box.hidden = true; return; }
+    await loadCatalog();
+    if (typed() !== q) return;
+    const rows = wantRows(q).slice(0, CAR_ROWS);
+    box.replaceChildren(...rows.map((r) => carRow(r.item, r.title, (e) => {
+      e.preventDefault();
+      const before = multi ? input.value.split(/[،,]/).slice(0, -1).map((x) => x.trim()).filter(Boolean) : [];
+      input.value = multi ? `${[...before, r.value].join('، ')}، ` : r.value;
+      picking = true; input.dispatchEvent(new Event('input', { bubbles: true })); picking = false;
+      box.hidden = true;
+      if (onPick) onPick(r.want);
+    })));
+    box.hidden = !rows.length;
+  };
+  input.setAttribute('autocomplete', 'off');
+  input.addEventListener('input', draw);
+  input.addEventListener('blur', () => { box.hidden = true; });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !box.hidden) { e.stopPropagation(); box.hidden = true; } });
+  return h('div', { class: 'car-pick' }, input, box);
+}
+
 // Shown before typing: popular Iranian and imported choices (only those Divar actually lists).
 const POPULAR = ['peugeot/206', 'pride', 'runna', 'dena', 'samand', 'tiba', 'saipa-shahin', 'quick', 'peugeot/pars',
   'renault/megan', 'nissan/maxima-im', 'hyundai/elantra', 'kia/cerato', 'toyota/corolla'];
@@ -105,8 +205,7 @@ function divarBudgetUrl(path, o) {
   if (o.personal) q.set('business-type', 'personal');
   if (o.bodyOk) q.set('body_status', 'intact');
   if (o.chassisOk) q.set('chassis_status', 'both-healthy');
-  const qs = q.toString();
-  return `https://divar.ir/s/${o.city || budgetCity()}/car${path ? `/${path}` : ''}${qs ? `?${qs}` : ''}`;
+  return P.divarCarUrl(o.city || budgetCity(), path, q);
 }
 
 /** What the bot is doing right now, when it matters for starting a search. */
@@ -192,17 +291,22 @@ function renderBudget(view, params) {
     const names = (q ? P.marketSuggest(search.value) : []).map(marketPick).filter((i) => !picks.includes(i.key));
     // a saved name can be removed by the owner
     const owner = !App.perms || App.perms.includes('*');
+    // the first few as rows with a photo, the rest as before
+    const pickIt = (i) => () => { addPick(i.key); search.focus(); };
+    const rowNames = q ? names.slice(0, CAR_ROWS) : [];
+    const rows = q ? list.slice(0, CAR_ROWS - rowNames.length) : [];
+    list = list.slice(rows.length);
     const named = names.flatMap((i) => [
-      h('button', { class: 'chip-btn', type: 'button', role: 'option', onclick: () => { addPick(i.key); search.focus(); } }, i.fa),
+      rowNames.includes(i) ? carRow(i, i.market.label || i.market.name, pickIt(i)) : h('button', { class: 'chip-btn', type: 'button', role: 'option', onclick: pickIt(i) }, i.fa),
       owner && i.market.id ? h('button', { class: 'chip-btn', type: 'button', title: `حذف نام «${i.market.name}»`, 'aria-label': `حذف نام ${i.market.name}`, onclick: async () => {
         if (!confirm(`نام «${i.market.name}» برای همه حذف شود؟`)) return;
         try { P.setMarketNames((await api(`/api/market-names/${i.market.id}`, { method: 'DELETE' })).items); drawSugg(); } catch (e) { toast(e.message, 'err'); }
       } }, icon('x', 'sm')) : null,
     ]);
-    const all = q && list.length > 1 && !picks.includes(`t:${search.value.trim()}`) ? [h('button', { class: 'chip-btn', type: 'button', role: 'option', onclick: () => { takeTyped(); search.focus(); } }, h('b', null, `همهٔ «${search.value.trim()}»ها`))] : [];
-    sugg.replaceChildren(...named.filter(Boolean), ...all, ...list.map((i) => h('button', { class: 'chip-btn', type: 'button', role: 'option', onclick: () => { addPick(i.key); search.focus(); } },
+    const all = q && list.length + rows.length > 1 && !picks.includes(`t:${search.value.trim()}`) ? [h('button', { class: 'chip-btn', type: 'button', role: 'option', onclick: () => { takeTyped(); search.focus(); } }, h('b', null, `همهٔ «${search.value.trim()}»ها`))] : [];
+    sugg.replaceChildren(...named.filter(Boolean), ...rows.map((i) => carRow(i, i.fa, pickIt(i))), ...all, ...list.map((i) => h('button', { class: 'chip-btn', type: 'button', role: 'option', onclick: () => { addPick(i.key); search.focus(); } },
       i.brand ? h('b', null, i.fa) : i.fa, i.brand ? h('small', null, 'همهٔ مدل‌ها') : null)),
-    ...(q && !list.length && !names.length ? [h('span', { class: 'muted' }, 'در فهرست سایت نیست؛ با همین نوشته جستجو می‌شود.')] : []));
+    ...(q && !list.length && !rows.length && !names.length ? [h('span', { class: 'muted' }, 'در فهرست سایت نیست؛ با همین نوشته جستجو می‌شود.')] : []));
   };
   search.addEventListener('input', drawSugg);
   search.addEventListener('keydown', (e) => { if (e.key === 'Enter' && search.value.trim()) { e.preventDefault(); takeTyped(); } });
@@ -405,7 +509,7 @@ function renderBudget(view, params) {
         if (t.market) {
           const y = P.marketYears(t.market, L.yMin, L.yMax);
           if (!y) { err.textContent = `سال واردشده با «${P.marketLabel(t.market)}» نمی‌خواند.`; return; }
-          per = { ...base, yearMin: y.min, yearMax: y.max, only: { models: t.market.models, yearMin: y.min, yearMax: y.max, not: t.market.not } };
+          per = { ...base, yearMin: y.min, yearMax: y.max, only: { models: t.market.models, yearMin: y.min, yearMax: y.max, not: t.market.not, gen: t.market.gen } };
           opts = { ...o, yearMin: y.min, yearMax: y.max };
         }
         if (sites.includes('divar')) list.push({ ...per, query: t.name, searchUrl: divarBudgetUrl(t.path, { ...opts, q: t.q }) });

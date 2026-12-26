@@ -140,6 +140,10 @@ async function startApp(opts = {}) {
   // the daily story: only for the real data folder (not for tests)
   const story = new Story({ root: ROOT, dataDir, log, enabled: dataDir === path.join(ROOT, 'data') });
   story.cloud = cloud; // each day's story also goes to the online panel
+  // Divar's car list, read again once a week (catalogrefresh.js): the real data folder only
+  const catalogTimer = dataDir === path.join(ROOT, 'data') && !opts.context
+    ? require('./catalogrefresh').startCatalogRefresh({ context, root: ROOT, dataDir, cloud, log, isIdle: () => !scanner.busy })
+    : null;
   // remote update (updater.js): put in when the bot is free, then index.js restarts under boot.js
   const updater = new Updater({
     root: ROOT, dataDir, cloud, log, onReady: opts.onUpdate || null,
@@ -279,6 +283,7 @@ async function startApp(opts = {}) {
 
   const close = async () => {
     clearInterval(backupTimer);
+    if (catalogTimer) clearInterval(catalogTimer);
     clearInterval(storyTimer);
     clearInterval(updateTimer);
     clearInterval(healthTimer);

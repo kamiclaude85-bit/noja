@@ -79,7 +79,7 @@ test('YD drops a Saipa / montage Cerato, but not one that only mentions the word
 });
 
 test('«سراتو سایپا» is its own suggestion with no years; it and YD never share an ad or a price', () => {
-  assert.deepEqual(P.marketSuggest('سراتو').map((e) => e.name), ['سراتو YD', 'سراتو سایپا']);
+  assert.deepEqual(P.marketSuggest('سراتو').map((e) => e.name), ['سراتو YD', 'سراتو YD فیس‌لیفت', 'سراتو سایپا']);
   assert.equal(P.marketName('سراتو مونتاژ'), SAIPA());
   assert.equal(P.marketLabel(SAIPA()), 'کیا سراتو سایپا');
   const c = cleanCriteria({ query: 'کیا سراتو', only: { models: SAIPA().models } });
@@ -108,4 +108,22 @@ test('a Persian year is converted for a market name: the bot and the panel filte
   }
   // another Western-year search stays Western only
   assert.equal(P.matchesCriteria(ad('کیا سراتو', 1395), { query: 'کیا سراتو', yearMin: 2014, yearMax: 2018 }), false);
+});
+
+test('the official trim decides YD and YD facelift; the years are only for ads without an official trim', () => {
+  const FL = () => P.marketName('سراتو YD فیس‌لیفت');
+  const yd = ad('کیا سراتو YD اتوماتیک ۲۰۰۰', 2019); // outside the fallback years: the trim says it
+  const fl = ad('کیا سراتو YD فیس‌لیفت اتوماتیک ۲۰۰۰', 1396);
+  assert.deepEqual([P.marketMatch(yd, YD()), P.marketMatch(yd, FL()), P.marketMatch(fl, YD()), P.marketMatch(fl, FL())], [true, false, false, true]);
+  for (const b of ['کیا سراتو اتوماتیک 2000cc', 'کیا سراتو اتوماتیک 1600cc', 'کیا سراتو وارداتی ۱٫۸ لیتر اتوماتیک']) {
+    assert.ok(!P.marketMatch(ad(b, 2016, 'سراتو YD فیس‌لیفت'), YD()) && !P.marketMatch(ad(b, 2016, 'سراتو YD فیس‌لیفت'), FL()), b);
+  }
+  assert.ok(P.marketMatch(ad('کیا سراتو', 2016), YD()));
+  assert.ok(!P.marketMatch(ad('کیا سراتو', 2016), FL()));
+  assert.ok(P.marketMatch(ad('کیا سراتو', 2017, 'سراتو فیس لیفت'), FL()));
+  const [m] = LP.findModels(LP.norm('سراتو YD فیس لیفت میخوام')).models;
+  assert.equal(m.gen, 'ydf');
+  // as the online panel keeps it: label and keys only
+  const posts = [{ token: 'a', price: 1e9, ...yd }, { token: 'b', price: 1e9, ...fl }];
+  assert.deepEqual(LM.matchLead({ type: 'buyer', want: { models: [{ label: m.label, keys: m.keys }] } }, posts.map((p) => ({ ...p, lastSeenAt: Date.now(), firstSeenAt: Date.now() })), new Map()).items.map((x) => x.token), ['b']);
 });

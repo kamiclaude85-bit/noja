@@ -104,7 +104,7 @@
     return /اتومات|automatic|cvt|dct|(^| )at( |$)/.test(t) ? 'auto' : /دنده|دستی|manual|(^| )mt( |$)/.test(t) ? 'manual' : '';
   });
   const trimWords = memo((trim) => {
-    let s = P.normalizeText(trim).toLowerCase().replace(/[()«»"'،,]/g, ' ');
+    let s = P.normalizeText(trim).toLowerCase().replace(/٫/g, '.').replace(/[()«»"'،,]/g, ' ');
     s = s.replace(/(\d)\s*دنده/g, ' $1speed ').replace(/\d+(\.\d+)?\s*لیتر/g, ' ');
     return [...new Set(s.split(' ').filter((w) => w && !GEAR_WORD.test(w) && !FILLER.test(w)))].sort().join(' ');
   });

@@ -248,7 +248,12 @@ function describeCriteria(c) {
   else if (c.searchUrl) {
     // A search made from Divar's own pages: name the car from the address («…/car/pride/132» → «پراید 132»).
     let path = '';
-    try { path = decodeURIComponent(new URL(c.searchUrl).pathname).split('/car/')[1] || ''; } catch (_) { path = ''; }
+    try {
+      const u = new URL(c.searchUrl);
+      path = decodeURIComponent(u.pathname).split('/car/')[1] || '';
+      // an entry Divar has no address for yet is named in «?brand_model=»
+      if (!path && u.searchParams.get('brand_model')) path = `?brand_model=${encodeURIComponent(u.searchParams.get('brand_model'))}`;
+    } catch (_) { path = ''; }
     const item = path && typeof catalogItems === 'function' ? catalogItems().find((i) => i.path === path) : null;
     parts.push(item ? item.fa : path ? 'جستجوی آگهی‌ها' : 'همهٔ خودروها');
   } else if (lim.priceMin || lim.priceMax) parts.push('همهٔ خودروها');

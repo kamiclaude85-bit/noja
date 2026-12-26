@@ -336,7 +336,7 @@ let pickerAllBrands = false;
 
 /** The words of a trim, one spelling each: «دنده/دنده ای/manual», «اتومات/اتوماتیک/automatic», «1.8 لیتر/1800cc»… */
 function trimWordsOf(s) {
-  const t = ` ${P.normalizeText(s || '')} `
+  const t = ` ${P.normalizeText(s || '').replace(/٫/g, '.')} `
     .replace(/[()\-/،,+]/g, ' ')
     .replace(/ دنده ?ای | دنده | manual | mt /g, ' MAN ')
     .replace(/ اتوماتیک | اتومات | automatic | cvt /g, ' AUTO ')
