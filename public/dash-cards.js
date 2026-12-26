@@ -101,7 +101,7 @@ function dashNext(c, now) {
   if (c.stage === 'inspect') return 'منتظر نتیجهٔ کارشناسی';
   const w = c.want || {};
   if (w.models && w.models.length && globalThis.NojaLeadMatch && (App.marketPosts || []).length) {
-    const r = globalThis.NojaLeadMatch.matchCase(w, App.marketPosts, App.deals, { now: Date.now(), life: App.life });
+    const r = globalThis.NojaLeadMatch.matchCase(w, App.marketPosts, App.deals, { now: Date.now(), life: App.life, cities: chosenCityNames() });
     const fresh = ((r && r.items) || []).filter((m) => { const a = c.ads[m.token || m.post.token]; return !a || (a.state === 'new' && !a.stageIdx); }).length;
     if (fresh) return `${fa(fresh)} گزینهٔ تازه`;
   }

@@ -36,6 +36,8 @@ async function refreshOnce({ context, root, dataDir, cloud = null, log = () => {
     const data = await C.fetchTree(page);
     if (!C.acceptable(data, old)) throw new Error('فهرست تازهٔ خودروها خالی یا خیلی کوچک‌تر بود؛ همان فهرست قبلی ماند');
     C.carryOver(data.brands, old);
+    // photos the other copy has (added by hand to the program's own, or found here earlier) stay too
+    for (const file of [path.join(root, 'public', 'divar-cars.json'), path.join(dataDir, 'divar-cars.json')]) C.carryOver(data.brands, C.readCatalog(file));
     data.trims = C.trimsByModel(data.brands);
     data.imgTried = (old && old.imgTried) || {};
     await C.collectImages(page, data, { limit: PHOTO_PAGES, log });

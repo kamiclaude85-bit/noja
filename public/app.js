@@ -106,7 +106,7 @@ function updateShell() {
   for (const a of App.ads.values()) {
     const f = adFlags(a);
     // only today's new ads (almost every ad stays «جدید» until reviewed, so that count meant nothing)
-    if (f.isNewToday && !f.sold) newCount++;
+    if (f.isNewToday && !f.sold && inCity(a)) newCount++;
     if (f.callDue) due++;
   }
   const badge = (id, n, cls) => { for (const el of $$(`[data-badge="${id}"]`)) { el.textContent = n ? fa(n) : ''; el.className = `nav-badge${cls ? ` ${cls}` : ''}`; el.hidden = !n; } };

@@ -105,11 +105,11 @@ async function cwApi(token, body) {
 async function cwLoadItems() {
   const c = CW.c; const w = c.want || {};
   const have = CW.st.ads;
-  let r = (w.models && w.models.length) ? globalThis.NojaLeadMatch.matchCase(w, App.marketPosts, App.deals, { now: Date.now(), life: App.life }) : null;
+  let r = (w.models && w.models.length) ? globalThis.NojaLeadMatch.matchCase(w, App.marketPosts, App.deals, { now: Date.now(), life: App.life, cities: chosenCityNames() }) : null;
   const byTok = new Map();
   for (const x of (r ? r.items : [])) byTok.set(x.token || x.post.token, x);
   const need = Object.keys(have).filter((t) => !(App.marketPosts || []).some((p) => p.token === t));
-  if (need.length && !App.archiveLoaded) { await App.ensureArchive(); r = (w.models && w.models.length) ? globalThis.NojaLeadMatch.matchCase(w, App.marketPosts, App.deals, { now: Date.now(), life: App.life }) : null; for (const x of (r ? r.items : [])) byTok.set(x.token || x.post.token, x); }
+  if (need.length && !App.archiveLoaded) { await App.ensureArchive(); r = (w.models && w.models.length) ? globalThis.NojaLeadMatch.matchCase(w, App.marketPosts, App.deals, { now: Date.now(), life: App.life, cities: chosenCityNames() }) : null; for (const x of (r ? r.items : [])) byTok.set(x.token || x.post.token, x); }
   const items = [];
   const seen = new Set();
   for (const [t, x] of byTok) { items.push({ token: t, p: enrich(x.post), x, s: have[t] || null, gone: !!x.post.removed || !!(App.ads.get(t) && App.ads.get(t).removed) }); seen.add(t); }
@@ -543,7 +543,7 @@ async function cwFillCounts(gen) {
       const st = await api(`/api/cases/${c.id}/ads`);
       const have = Array.isArray(st.ads) ? {} : st.ads || {};
       const w = c.want || {};
-      const r = w.models && w.models.length ? globalThis.NojaLeadMatch.matchCase(w, App.marketPosts, App.deals, { now: Date.now(), life: App.life }) : null;
+      const r = w.models && w.models.length ? globalThis.NojaLeadMatch.matchCase(w, App.marketPosts, App.deals, { now: Date.now(), life: App.life, cities: chosenCityNames() }) : null;
       const toks = new Set((r ? r.items : []).map((x) => x.token || x.post.token));
       let total = 0; let fresh = 0;
       for (const t of toks) { const s = have[t]; if (s && s.state === 'rejected') continue; total++; if (!s || (s.state === 'new' && !s.stageIdx)) fresh++; }

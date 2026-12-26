@@ -34,6 +34,16 @@ function readBody(req, limit = 1e6) {
   });
 }
 
+/** { city } of a search; several chosen cities: also `cities` (never with «iran», which is all of them). */
+function cleanCities(b) {
+  const ok = (c) => typeof c === 'string' && /^[a-z-]{2,30}$/.test(c);
+  const list = Array.from(new Set((Array.isArray(b.cities) ? b.cities : []).filter(ok))).slice(0, 30);
+  if (list.includes('iran')) return { city: 'iran' };
+  if (list.length > 1) return { city: list[0], cities: list };
+  // byCity: one of the per-city searches of several chosen cities (Bama, Khodro45)
+  return { city: list[0] || (ok(b.city) ? b.city : 'tehran'), ...(b.byCity ? { byCity: true } : {}) };
+}
+
 function cleanCriteria(b) {
   const num = (v) => { const n = P.parseNumber(v); return n == null ? null : n; };
   const year = (v) => { const n = num(v); return n == null ? null : P.normalizeYear(n); };
@@ -57,7 +67,7 @@ function cleanCriteria(b) {
     personalOnly: !!b.personalOnly,
     bamaSort: b.bamaSort === 'cheapest' ? 'cheapest' : '',
     query: String(b.query || '').trim().slice(0, 100),
-    city: /^[a-z-]{2,30}$/.test(b.city || '') ? b.city : 'tehran',
+    ...cleanCities(b),
     keyword: String(b.keyword || '').trim().slice(0, 50),
     yearMin: year(b.yearMin),
     yearMax: year(b.yearMax),

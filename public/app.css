@@ -373,7 +373,7 @@ td.good { color: var(--good); }
 .cp-search { position: relative; }
 .cp-search > .icon { position: absolute; inset-inline-start: 12px; top: 12px; color: var(--text-3); pointer-events: none; }
 .cp-input { width: 100%; height: 42px; border: 1px solid var(--line-strong); border-radius: var(--r-sm); padding-inline: 36px 12px; font: inherit; font-size: 15px; background: var(--surface); color: var(--text); }
-.cp-input:focus { outline: 3px solid var(--primary-soft); border-color: var(--primary); }
+.cp-input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
 .cp-sugg { position: absolute; inset-inline: 0; top: 46px; z-index: 30; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); box-shadow: var(--shadow-md); overflow: hidden; }
 .cp-sugg button { display: flex; width: 100%; align-items: center; gap: 8px; border: 0; background: none; padding: 10px 12px; font: inherit; color: var(--text); text-align: start; cursor: pointer; }
 .cp-sugg button:hover, .cp-sugg button.on { background: var(--primary-soft); }
@@ -1007,7 +1007,8 @@ tr.sold { opacity: .55; }
 .np-note { margin: 8px 0 0; font-size: 12px; }
 .pbar-new { display: flex; align-items: flex-start; gap: 6px; margin: 0 0 8px; font-size: 13px; color: var(--text); }
 .pbar-new small { color: var(--text-2); }
-.city-field { margin-top: 8px; max-width: 280px; }
+.city-chips { margin-top: 4px; }
+.city-sel > span { font-size: 13px; white-space: nowrap; }
 /* «جستجوهای من»: now / waiting / done */
 .card.run-now { display: flex; flex-direction: column; gap: 8px; border-color: color-mix(in srgb, var(--primary) 30%, var(--line)); }
 .card.run-now.idle { border-color: var(--line); }

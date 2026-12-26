@@ -159,7 +159,7 @@
   }
   const isPersonal = (p) => !!p && p.seller !== 'dealer' && p.source !== 'hamrah' && p.source !== 'k45';
 
-  function matchLead(lead, posts, deals, { now = Date.now(), life = null, guide = null, limit = 10 } = {}) {
+  function matchLead(lead, posts, deals, { now = Date.now(), life = null, guide = null, limit = 10, cities: chosen = null } = {}) {
     const w = lead && lead.want;
     if (!w || !lead || lead.type === 'seller' || lead.type === 'partner') return null;
     const keys = keysOf(w.models);
@@ -182,8 +182,10 @@
     const full = fullAccess(lead);
     if (!full) { cand = cand.filter(isPersonal); limit = Math.min(limit, 10); } // not paid yet: at most 10 personal ads
     // the city of the visit, when it is a city (not a province): ads of other cities are left out (unknown place stays)
-    const cities = String(w.visitCity || '').split(/[،,]/).map((x) => x.trim()).filter((x) => CITY_NAMES.includes(x));
-    if (cities.length) cand = cand.filter((p) => { const c = P.placeOf(p.subtitle).split('،')[0].trim(); return !c || cities.includes(c); });
+    // the buyer's own city; without one, the cities chosen on this device (`chosen`, null = all)
+    const own = String(w.visitCity || '').split(/[،,]/).map((x) => x.trim()).filter((x) => CITY_NAMES.includes(x));
+    const cities = own.length ? own : chosen;
+    if (cities) cand = cand.filter((p) => { const c = P.adCity(p); return !c || cities.includes(c); });
     const items = cand.map((p) => {
       const d = deals.get(p.token) || null;
       const pct = d && d.expected ? (p.price - d.expected) / d.expected : null;
@@ -270,7 +272,6 @@
   }
 
   // ---------- «بخش مشتری» of an active case (host/lib/casework.php keeps the states; the matching is here, once) ----------
-  const NEAR_CITIES = ['تهران', 'کرج', 'شهریار', 'اسلامشهر', 'ری', 'قدس', 'ورامین', 'پردیس', 'بومهن', 'رباط کریم', 'ملارد', 'پاکدشت', 'دماوند', 'نسیم‌شهر', 'نسیم شهر', 'گلستان', 'صفادشت', 'فشافویه'];
   const FLAGS = [['تصادف', /تصادف/], ['ضربه', /ضربه/], ['سینی', /سینی/], ['شاسی', /شاسی/], ['کف صندوق', /کف\s*صندوق/], ['رنگ‌شدگی', /رنگ\s*(?:شدگی|شده)|دوررنگ|تمام\s*رنگ/]];
   const NUM_FA = { یک: 1, دو: 2, سه: 3, چهار: 4, پنج: 5, شش: 6 };
   /** «2 لکه رنگ», «رنگ ۳ قطعه», «یک رنگ»: the number of painted panels the text says, or null (the text is never trusted, only a hint). */
@@ -290,13 +291,13 @@
    * want: { models, priceMin, priceMax, yearMin, minYear, kmMax, trim, maxPaintedPanels, visitCity, … }.
    * Returns { items: [{ token, post, deal, pct, zone, good, hints, paint, trimUnknown, inB }], total } (best first), or null.
    */
-  function matchCase(want, posts, deals, { now = Date.now(), life = null } = {}) {
+  function matchCase(want, posts, deals, { now = Date.now(), life = null, cities: chosen = ['تهران'] } = {}) {
     const w0 = want || {};
     const w = { ...w0, visitCity: '' };
     if (w0.minYear && (!w.yearMin || shamsi(w0.minYear) > shamsi(w.yearMin))) w.yearMin = w0.minYear;
     const r = matchLead({ type: 'buyer', want: w }, posts, deals, { now, life, limit: 1e6 });
     if (!r) return null;
-    const cities = (w0.visitCity ? String(w0.visitCity).split(/[،,]/).map((x) => x.trim()).filter(Boolean) : NEAR_CITIES);
+    const cities = (w0.visitCity ? String(w0.visitCity).split(/[،,]/).map((x) => x.trim()).filter(Boolean) : chosen);
     const tw = trimWanted(w0.trim);
     const maxPaint = w0.maxPaintedPanels == null ? 1 : Number(w0.maxPaintedPanels);
     const min = Number(w0.priceMin) || 0;
@@ -304,8 +305,8 @@
     const items = [];
     for (const x of r.items) {
       const p = x.post;
-      const place = P.placeOf(p.subtitle).split('،')[0].trim();
-      if (place && !cities.includes(place)) continue;
+      const place = P.adCity(p);
+      if (cities && place && !cities.includes(place)) continue;
       let trimUnknown = false;
       if (tw) {
         const t = norm(P.modelOf(p).trim);
@@ -354,7 +355,7 @@
     };
   }
 
-  const api = { splitByState, matchCase, relaxedCounts, paintCount, NEAR_CITIES, priceBand, classOf, isChinese, setChineseMakes, inCatalog, chineseMakes: () => chineseNow.slice(), fits, matchLead, fullAccess, uncovered, sendText, matchesPayload, readableUrl, shortLink, CHINESE_MAKES, CHINESE_UNSURE };
+  const api = { splitByState, matchCase, relaxedCounts, paintCount, priceBand, classOf, isChinese, setChineseMakes, inCatalog, chineseMakes: () => chineseNow.slice(), fits, matchLead, fullAccess, uncovered, sendText, matchesPayload, readableUrl, shortLink, CHINESE_MAKES, CHINESE_UNSURE };
   root.NojaLeadMatch = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

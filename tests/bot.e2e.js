@@ -121,12 +121,12 @@ const shot = async (page, name) => { if (SHOTS) { await page.waitForTimeout(350)
   await ui.waitForSelector('.empty.big');
   await waitFor(async () => /ورود/.test(await ui.textContent('#account')), 'account chip');
   await ui.click('.empty.big a[href="#/search"]');
-  // The search form (one form for model, budget, year, mileage; site and city)
+  // The search form (one form for model, budget, year, mileage; site and cities)
   await ui.waitForSelector('.budget-form .pick-search input');
   // where to look: four on/off choices (دیوار، باما، همراه مکانیک، خودرو۴۵)
   await ui.waitForSelector('.budget-form .quick.sites');
   assert.equal(await ui.locator('.budget-form .quick.sites button').count(), 4, 'four sites to choose from');
-  await ui.waitForSelector('.budget-form .city-field select');
+  await ui.waitForSelector('.budget-form .city-chips [data-city="tehran"][aria-pressed="true"]');
   await shot(ui, 'search');
   // The search itself is started the way the form does for typed words: the bot types them into
   // Divar's own search box (the form's model picks become Divar links, tested in real use).

@@ -184,13 +184,13 @@ const BUDGET_OPEN = {};
 let BUDGET_TYPED = ''; // words in the model box, kept while the page redraws itself
 // The bot settings are kept on this device; the car, budget and filters only while you stay on
 // the page (a search opened again starts empty).
-const BUDGET_KEEP = ['speed', 'maxAds', 'sites', 'city', 'once']; // once: names given without «یادت بماند»
+const BUDGET_KEEP = ['speed', 'maxAds', 'sites', 'once']; // once: names given without «یادت بماند»
 let BUDGET_MEM = {};
 function budgetPrefs() {
   const saved = prefs.get(BUDGET_PREF, {});
   const keep = Object.fromEntries(BUDGET_KEEP.filter((k) => saved[k] != null).map((k) => [k, saved[k]]));
   return { from: '', to: '', picks: [], origin: '', yearMin: '', yearMax: '', gearbox: '', personal: false, bodyOk: false, chassisOk: false, kmMax: '',
-    speed: 'slow', maxAds: '100', link: '', sites: 'both', city: 'tehran', ...keep, ...BUDGET_MEM };
+    speed: 'slow', maxAds: '100', link: '', sites: 'both', ...keep, ...BUDGET_MEM };
 }
 
 /** Divar search address for one pick (or for all cars) with the limits and filters. */
@@ -205,7 +205,7 @@ function divarBudgetUrl(path, o) {
   if (o.personal) q.set('business-type', 'personal');
   if (o.bodyOk) q.set('body_status', 'intact');
   if (o.chassisOk) q.set('chassis_status', 'both-healthy');
-  return P.divarCarUrl(o.city || budgetCity(), path, q);
+  return P.divarCarUrl(o.city || budgetCities(), path, q);
 }
 
 /** What the bot is doing right now, when it matters for starting a search. */
@@ -348,9 +348,20 @@ function renderBudget(view, params) {
       h('label', { class: 'check wide' }, recheck, 'این بار همهٔ آگهی‌ها دوباره باز شوند (کندتر؛ معمولاً لازم نیست)')));
 
   const err = h('p', { class: 'form-error', role: 'alert' });
-  // which city (kept on this device): Divar and Bama both search only there
-  const citySel = h('select', { 'aria-label': 'شهر', onchange: (e) => save({ city: e.target.value }) },
-    CITIES.map(([v, t]) => h('option', { value: v, selected: (s.city || 'tehran') === v }, v === 'iran' ? 'همهٔ شهرها (سراسر ایران)' : t)));
+  // which cities (kept on this device): any set of them, or «همهٔ شهرها» alone
+  const cityChips = h('div', { class: 'quick city-chips', role: 'group', 'aria-label': 'شهرها' },
+    [['iran', 'همهٔ شهرها'], ...CITIES.filter(([v]) => v !== 'iran')].map(([v, t]) => h('button', {
+      class: 'chip-btn', type: 'button', 'data-city': v, 'aria-pressed': String(searchCities().includes(v)),
+      onclick: () => {
+        const cur = searchCities().filter((x) => x !== 'iran');
+        const next = v === 'iran' ? ['iran'] : cur.includes(v) ? cur.filter((x) => x !== v) : [...cur, v];
+        if (!next.length) return; // at least one
+        setSearchCities(next);
+        $$('button', cityChips).forEach((b) => b.setAttribute('aria-pressed', String(next.includes(b.dataset.city))));
+        const own = $('.city-sel');
+        if (own) own.replaceWith(topCity()); // the top filter names the chosen cities
+      },
+    }, t)));
   // where the bot looks: any of the four sites (kept on this device; old «both / divar / bama» read too)
   const SITE_ORDER = ['divar', 'bama', 'hamrah', 'k45'];
   const siteList = () => {
@@ -385,7 +396,7 @@ function renderBudget(view, params) {
       h('label', { class: 'field' }, h('span', null, 'حداکثر کارکرد (کیلومتر)'), km)),
     more, bot,
     h('div', { class: 'field-label' }, 'کجا بگردد؟'), sitesSeg,
-    h('label', { class: 'field city-field' }, h('span', null, 'شهر'), citySel),
+    h('div', { class: 'field-label' }, 'کدام شهرها؟'), cityChips,
     h('div', { class: 'form-actions' }, goBtn, showBtn),
     err);
   // What is typed stays, even if the page redraws itself before a button is pressed.
@@ -420,10 +431,12 @@ function renderBudget(view, params) {
   // Where on Divar a pick is searched: its own page; typed words → the models they name, else Divar's text search.
   const divarTargets = (i) => {
     if (i.market) {
-      return (i.market.scan || i.market.models).map((m) => {
+      // the site's own trim category first («سراتو YD»), then the model's page for ads naming no trim
+      const own = P.officialTrims(i.market, items).map((x) => ({ path: x.path, name: x.fa, market: i.market, official: true }));
+      return own.concat((i.market.scan || i.market.models).map((m) => {
         const x = items.find((c) => c.kind === 'model' && P.normalizeText(c.fa) === P.normalizeText(m));
         return { path: x ? x.path : '', q: x ? undefined : m, name: m, market: i.market };
-      });
+      }));
     }
     if (!i.text) return [{ path: i.path, name: i.fa }];
     const list = matching(i.fa);
@@ -486,14 +499,16 @@ function renderBudget(view, params) {
   };
   const searchDivar = async (L, btn) => {
     if (!s.link && !namesKnown(L, btn)) return;
-    const o = { city: s.city || 'tehran', min: L.min, max: L.max, yearMin: L.yMin, yearMax: L.yMax, kmMax: L.kmMax, origin: s.origin, gearbox: s.gearbox, personal: s.personal, bodyOk: s.bodyOk, chassisOk: s.chassisOk };
-    const base = { city: s.city || 'tehran', maxAgeDays: reviewPeriod(), maxAds: P.parseNumber(s.maxAds) || 100, speed: s.speed || 'slow', recheckAll: recheck.checked,
+    const cities = searchCities();
+    const where = cityCriteria(cities);
+    const o = { city: cities, min: L.min, max: L.max, yearMin: L.yMin, yearMax: L.yMax, kmMax: L.kmMax, origin: s.origin, gearbox: s.gearbox, personal: s.personal, bodyOk: s.bodyOk, chassisOk: s.chassisOk };
+    const base = { ...where, maxAgeDays: reviewPeriod(), maxAds: P.parseNumber(s.maxAds) || 100, speed: s.speed || 'slow', recheckAll: recheck.checked,
       priceMin: L.min || null, priceMax: L.max || null, yearMin: L.yMin, yearMax: L.yMax, mileageMax: L.kmMax };
     let list;
     if (s.link) {
       if (!/^https:\/\/([a-z0-9-]+\.)?(divar\.ir\/s\/|bama\.ir\/car|hamrah-mechanic\.com\/cars-for-sale|khodro45\.com\/buy-car)/.test(s.link)) { err.textContent = 'لینک باید نشانی یک صفحهٔ جستجوی سایت آگهی‌ها، باما (bama.ir/car/…)، همراه مکانیک (hamrah-mechanic.com/cars-for-sale/…) یا خودرو۴۵ (khodro45.com/buy-car/…) باشد.'; return; }
       // A ready-made Divar search: its own filters are the limits.
-      list = [{ city: base.city, maxAgeDays: base.maxAgeDays, maxAds: base.maxAds, speed: base.speed, recheckAll: base.recheckAll, searchUrl: s.link }];
+      list = [{ city: 'iran', maxAgeDays: base.maxAgeDays, maxAds: base.maxAds, speed: base.speed, recheckAll: base.recheckAll, searchUrl: s.link }];
     } else {
       const seen = new Set();
       const picked = pickItems();
@@ -509,24 +524,31 @@ function renderBudget(view, params) {
         if (t.market) {
           const y = P.marketYears(t.market, L.yMin, L.yMax);
           if (!y) { err.textContent = `سال واردشده با «${P.marketLabel(t.market)}» نمی‌خواند.`; return; }
-          per = { ...base, yearMin: y.min, yearMax: y.max, only: { models: t.market.models, yearMin: y.min, yearMax: y.max, not: t.market.not, gen: t.market.gen } };
-          opts = { ...o, yearMin: y.min, yearMax: y.max };
+          // the official trim says the generation itself: only years typed here narrow it
+          per = { ...base, yearMin: t.official ? L.yMin : y.min, yearMax: t.official ? L.yMax : y.max, only: { models: t.market.models, yearMin: y.min, yearMax: y.max, not: t.market.not, gen: t.market.gen } };
+          opts = t.official ? o : { ...o, yearMin: y.min, yearMax: y.max };
         }
         if (sites.includes('divar')) list.push({ ...per, query: t.name, searchUrl: divarBudgetUrl(t.path, { ...opts, q: t.q }) });
-        // Bama, Hamrah Mechanic, Khodro45: the same cars, found by name (make → model) on their pages
-        if (sites.includes('bama')) list.push({ ...per, source: 'bama', query: t.name || '', personalOnly: !!s.personal });
-        // the two companies sell their own cars: not with «فقط شخصی»
-        for (const co of ['hamrah', 'k45']) if (sites.includes(co) && !s.personal) list.push({ ...per, source: co, query: t.name || '' });
+        if (t.official) continue; // only the site above has that category
+        // Bama, Hamrah Mechanic, Khodro45: the same cars, found by name (make → model) on their pages.
+        // Bama and Khodro45 have one city in the address: one search per city.
+        const each = where.cities ? where.cities.map((city) => ({ ...per, city, cities: undefined, byCity: true })) : [per];
+        if (sites.includes('bama')) list.push(...each.map((x) => ({ ...x, source: 'bama', query: t.name || '', personalOnly: !!s.personal })));
+        // the two companies sell their own cars: not with «فقط شخصی». Hamrah's list is picked by city on the page.
+        if (sites.includes('hamrah') && !s.personal) list.push({ ...per, source: 'hamrah', query: t.name || '' });
+        if (sites.includes('k45') && !s.personal) list.push(...each.map((x) => ({ ...x, source: 'k45', query: t.name || '' })));
       }
-      list = list.slice(0, 20);
+      // nothing is left out silently: a long line is said first
+      if (list.length > 40 && !confirm(`${fa(list.length)} جستجو در نوبت ربات می‌رود (${citiesText(cities)}). ادامه بدهم؟`)) return;
     }
     const label = btn.textContent;
     btn.disabled = true;
     btn.replaceChildren(spinner(), 'در حال ارسال…');
     const queue = async () => {
       const batch = list.length > 1 ? Math.random().toString(36).slice(2, 10) : '';
-      await api('/api/scan-batch', { method: 'POST', body: { items: list.map((x) => ({ ...x, batch })) } });
-      toast(list.length > 1 ? `${fa(list.length)} جستجو در نوبت ربات گذاشته شد.` : 'جستجو در نوبت ربات گذاشته شد.');
+      // the server takes 20 at a time
+      for (let i = 0; i < list.length; i += 20) await api('/api/scan-batch', { method: 'POST', body: { items: list.slice(i, i + 20).map((x) => ({ ...x, batch })) } });
+      toast(list.length > 1 ? `${fa(list.length)} جستجو در نوبت ربات گذاشته شد (${citiesText(searchCities())}).` : 'جستجو در نوبت ربات گذاشته شد.');
       await App.refreshState();
       location.hash = '#/runs';
     };
@@ -546,8 +568,9 @@ function renderBudget(view, params) {
   drawPicks();
   drawSugg();
 
+  function topCity() { return citySelect(() => { App.computeGuide(); render(); }); }
   const head = pageHead('جستجوی ماشین', 'ماشین و محدوده‌ات را بگو؛ ربات از سایت آگهی‌ها جمع می‌کند و بهترین‌ها را با هم‌مدل و هم‌سال خودشان می‌سنجد.',
-    [citySelect(() => { App.computeGuide(); render(); }), periodSelect(() => { App.computeGuide(); render(); })]);
+    [topCity(), periodSelect(() => { App.computeGuide(); render(); })]);
   if (!shown) {
     const y = window.scrollY; // a redraw keeps the place on the page
     view.replaceChildren(h('div', { class: 'page narrow' }, head, form, ...searchNotices()));
@@ -582,7 +605,7 @@ function renderBudget(view, params) {
     const batch = Math.random().toString(36).slice(2, 10);
     const list = r.missing.filter((m) => m.year && m.label !== 'نامشخص').slice(0, 6).map((m) => {
       const ys = [m.year, m.year]; // Divar filters exactly the year given: no conversion
-      return { query: m.label, yearMin: ys[0], yearMax: ys[1], city: budgetCity(), maxAgeDays: reviewPeriod(), maxAds: 40, speed: 'slow', batch };
+      return { query: m.label, yearMin: ys[0], yearMax: ys[1], ...cityCriteria(budgetCities()), maxAgeDays: reviewPeriod(), maxAds: 40, speed: 'slow', batch };
     });
     try { await api('/api/scan-batch', { method: 'POST', body: { items: list } }); toast(`${fa(list.length)} جستجوی هم‌مدل در نوبت ربات گذاشته شد.`); await App.refreshState(); location.hash = '#/runs'; } catch (e) { toast(e.message, 'err'); }
   };

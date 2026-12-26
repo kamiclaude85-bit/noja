@@ -365,7 +365,7 @@ textarea { font: inherit; color: inherit; }
 /* case page: cancel / refund buttons */
 
 /* ---------- one field look (design-system section 5): every text, number, search and date input, select and textarea, inside or outside .field ---------- */
-:is(.main, .drawer, .dialog, .modal) :is(input:not([type=checkbox], [type=radio], [type=file], [type=range], [type=hidden], [type=color], [type=button], [type=submit]), select):not(:is(.pick-search, .ld-search, .period-sel, .search-main, .cp-wrap) *) {
+:is(.main, .drawer, .dialog, .modal) :is(input:not([type=checkbox], [type=radio], [type=file], [type=range], [type=hidden], [type=color], [type=button], [type=submit]), select):not(:is(.pick-search, .ld-search, .period-sel, .search-main, .cp-wrap, .cp-search) *) {
   min-height: 40px; height: 40px; padding: 0 var(--sp-3); border: 1px solid var(--line-strong); border-radius: var(--r-md);
   background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-md); box-sizing: border-box; max-width: 100%;
 }
@@ -373,7 +373,7 @@ textarea { font: inherit; color: inherit; }
   min-height: 96px; padding: var(--sp-3); border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); color: var(--text);
   font: inherit; font-size: var(--fs-md); box-sizing: border-box; max-width: 100%;
 }
-:is(.main, .drawer, .dialog, .modal) :is(input:not([type=checkbox], [type=radio], [type=file], [type=range], [type=hidden], [type=color], [type=button], [type=submit]), select, textarea):focus {
+:is(.main, .drawer, .dialog, .modal) :is(input:not([type=checkbox], [type=radio], [type=file], [type=range], [type=hidden], [type=color], [type=button], [type=submit]), select, textarea):not(:is(.pick-search, .ld-search, .period-sel, .search-main, .cp-wrap, .cp-search) *):focus {
   outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft);
 }
 :is(.main, .drawer, .dialog, .modal) :is(input, select, textarea):disabled { opacity: .55; cursor: not-allowed; }

@@ -708,10 +708,10 @@ function ldCovered() {
 const ldMatchMemo = new Map();
 function ldMatchOf(l) {
   if (!App.marketPosts || !App.marketPosts.length || !l.want) return null;
-  const key = `${l.version}|${App.version}`;
+  const key = `${l.version}|${App.version}|${searchCities()}`;
   const hit = ldMatchMemo.get(l.id);
   if (hit && hit.key === key) return hit.m;
-  const m = globalThis.NojaLeadMatch.matchLead(l, App.marketPosts, App.deals, { now: Date.now(), life: App.life, guide: App.guide });
+  const m = globalThis.NojaLeadMatch.matchLead(l, App.marketPosts, App.deals, { now: Date.now(), life: App.life, guide: App.guide, cities: chosenCityNames() });
   ldMatchMemo.set(l.id, { key, m });
   return m;
 }

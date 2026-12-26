@@ -103,7 +103,7 @@ function dailyCheckCard(ads) {
   return box;
 }
 
-function renderDashboard(view) {  const ads = allAds().map((a) => ({ a, f: adFlags(a) }));
+function renderDashboard(view) {  const ads = allAds().filter((a) => inCity(a)).map((a) => ({ a, f: adFlags(a) }));
   const live = ads.filter((x) => !x.f.sold);
   const newToday = ads.filter((x) => x.f.isNewToday).length;
   const unreviewed = live.filter((x) => x.f.stage === 'new').length;
@@ -731,7 +731,7 @@ function renderPrices(view, params) {
   const picker = h('section', { class: 'card price-pick' }, h('label', { class: 'pick-search' }, icon('search'), search), chips);
 
   if (want || !entries.length) {
-    const collect = () => startScan({ query: want.label, city: budgetCity(), maxAgeDays: reviewPeriod(), maxAds: 40, speed: 'slow' }).catch((e) => toast(e.message, 'err'));
+    const collect = () => startScan({ query: want.label, ...cityCriteria(budgetCities()), maxAgeDays: reviewPeriod(), maxAds: 40, speed: 'slow' }).catch((e) => toast(e.message, 'err'));
     view.replaceChildren(h('div', { class: 'page' }, head, picker, want
       ? h('div', { class: 'empty big' }, icon('trend', 'xl'), h('b', null, 'از ', h('bdi', null, want.label), ' هنوز آگهی‌ای نخوانده‌ام'),
         h('p', null, 'ربات آگهی‌های این مدل را آرام از سایت می‌خواند؛ بعد قیمت خرید و فروشش همین‌جا می‌آید.'),
@@ -1378,7 +1378,7 @@ function renderRuns(view) {
   const queue = App.queue || [];
   const redraw = async () => { await App.refreshState(); if (PAGE.name === 'runs') renderRuns(view); };
   const site = (c) => { const k = c && SITE_FA[c.source] ? c.source : 'divar'; return h('span', { class: `src-tag ${k}` }, SITE_FA[k]); };
-  const where = (c) => [c && c.city && CITY_NAME[c.city] ? CITY_NAME[c.city] : '', c && c.maxAds ? `تا ${fa(c.maxAds)} آگهی` : ''].filter(Boolean).join(' · ');
+  const where = (c) => [c && c.cities ? citiesText(c.cities) : c && c.city && CITY_NAME[c.city] ? CITY_NAME[c.city] : '', c && c.maxAds ? `تا ${fa(c.maxAds)} آگهی` : ''].filter(Boolean).join(' · ');
 
   // ---- 1. now ----
   const NOW = { starting: 'در حال شروع', 'waiting-login': 'منتظر ورود شما به سایت آگهی‌ها', collecting: 'در حال جمع کردن فهرست آگهی‌ها', reading: 'در حال خواندن آگهی‌ها',
@@ -2336,7 +2336,11 @@ async function renderNotify(box, mode = 'notify') {
 // =========================================================
 // «خرید با بودجه»: the best buys in a price range
 // =========================================================
-function budgetCity() { return (CITIES.find(([, n]) => n === reviewCity()) || ['tehran'])[0]; }
+/** Where a search made from a page goes: the one city being looked at, else the chosen ones. */
+function budgetCities() {
+  const one = CITIES.find(([, n]) => n === reviewCity());
+  return one ? [one[0]] : reviewCity() === 'all' ? ['iran'] : searchCities();
+}
 
 // renderBudget: see budget.js
 

@@ -452,13 +452,32 @@
    * «?brand_model=…» for an entry Divar has no address for yet. `q`: more filters.
    */
   function divarCarUrl(city, path, q) {
+    // one address can carry several cities: «/s/iran/car?cities=1,3» (checked on the site)
+    const list = [].concat(city || []).filter(Boolean);
+    const many = list.length > 1 && !list.includes('iran') && list.every((c) => DIVAR_CITY_ID[c]);
+    const where = many ? 'iran' : list[0] || 'tehran';
     const own = String(path || '');
     const byName = own.startsWith('?');
     const all = new URLSearchParams(byName ? own : '');
     for (const [k, v] of new URLSearchParams(q || '')) all.set(k, v);
+    if (many) all.set('cities', list.map((c) => DIVAR_CITY_ID[c]).join(','));
     const qs = all.toString();
     const tail = !own || byName ? '' : `/${own.split('/').map(encodeURIComponent).join('/')}`;
-    return `https://divar.ir/s/${encodeURIComponent(city)}/car${tail}${qs ? `?${qs}` : ''}`;
+    return `https://divar.ir/s/${encodeURIComponent(where)}/car${tail}${qs ? `?${qs}` : ''}`;
+  }
+
+  /** Divar's own numbers for the cities of the panel (api.divar.ir/v8/places/cities). */
+  const DIVAR_CITY_ID = { tehran: 1, karaj: 2, mashhad: 3, isfahan: 4, tabriz: 5, shiraz: 6, ahvaz: 7, qom: 8, kermanshah: 9, urmia: 10,
+    zahedan: 11, rasht: 12, kerman: 13, hamedan: 14, arak: 15, yazd: 16, ardabil: 17, 'bandar-abbas': 18, qazvin: 19, zanjan: 20, gorgan: 21, sari: 22 };
+
+  /** The city an ad is in, from its address line («پریروز در تربت‌حیدریه، ...» → «تربت‌حیدریه»; a Tehran neighbourhood → «تهران»). '' unknown. */
+  function adCity(post) {
+    if (!post) return '';
+    if (post.city) return post.city;
+    const s = String(post.subtitle || '').trim();
+    if (!/(^|\s)در\s/.test(s) && /پیش|دیروز|پریروز|لحظاتی|دقایقی|نمایشگاه/.test(s)) return ''; // a time with no place
+    const c = placeOf(s).split('،')[0].trim();
+    return /فرصت/.test(c) ? '' : c; // Khodro45's «در فرصت طلایی» is no place
   }
 
   // ---------- market names ----------
@@ -529,6 +548,17 @@
     const t = normalizeText(modelOf(post).trim);
     if (/(^| )(yd|وای ?دی)( |$)/.test(t)) return /فیس ?لیفت|facelift/.test(t) ? 'ydf' : 'yd';
     return /gt ?(line|لاین)/.test(t) || (/اتومات|دنده/.test(t) && /(1600|1800|2000)|1[.٫][68]/.test(t)) ? 'other' : '';
+  }
+
+  /**
+   * The catalog's own trim entries of a market name that the site has an official trim for
+   * («کیا سراتو YD اتوماتیک ۲۰۰۰», its `path` is «?brand_model=…»): searched first. items: { fa, path }.
+   */
+  function officialTrims(market, items) {
+    const gen = market ? genOf(market) : '';
+    if (!gen) return [];
+    const models = market.models.map((m) => modelOf({ brand: m }).key);
+    return (items || []).filter((x) => x.path && models.includes(modelOf({ brand: x.fa }).key) && ceratoTrim({ brand: x.fa }) === gen);
   }
 
   /**
@@ -1234,7 +1264,6 @@
 
   /** Build the Divar search URL for cars. */
   function buildSearchUrl(c) {
-    const city = (c && c.city) || 'tehran';
     const params = new URLSearchParams();
     if (c && c.query) params.set('q', c.query);
     const yMin = c && c.yearMin ? normalizeYear(c.yearMin) : null;
@@ -1243,8 +1272,7 @@
     const pMin = c && c.priceMin ? Number(c.priceMin) : null;
     const pMax = c && c.priceMax ? Number(c.priceMax) : null;
     if (pMin || pMax) params.set('price', `${pMin || ''}-${pMax || ''}`);
-    const qs = params.toString();
-    return `https://divar.ir/s/${encodeURIComponent(city)}/car${qs ? `?${qs}` : ''}`;
+    return divarCarUrl(c && (c.cities || c.city), '', params.toString());
   }
 
   function median(nums) {
@@ -1270,6 +1298,9 @@
     jalaliToGregorian,
     estimatePublished,
     placeOf,
+    adCity,
+    officialTrims,
+    DIVAR_CITY_ID,
     modelOf,
     divarModelName,
     MODEL_ALIASES,

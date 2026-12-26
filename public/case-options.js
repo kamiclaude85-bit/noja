@@ -35,7 +35,7 @@ function csOptions(cur, ro, ctl) {
   const compute = () => {
     const w = want();
     if (!w.models || !w.models.length) return null;
-    const r = M.matchCase(w, App.marketPosts, App.deals, { now: Date.now(), life: App.life });
+    const r = M.matchCase(w, App.marketPosts, App.deals, { now: Date.now(), life: App.life, cities: chosenCityNames() });
     if (!r) return null;
     const rej = (App.marketPosts || []).filter((p) => st.ads[p.token] && st.ads[p.token].state === 'rejected');
     return { r, split: M.splitByState(r.items, st.ads, rej), counts: null };
@@ -121,7 +121,7 @@ function csOptions(cur, ro, ctl) {
     if (!c) body.push(h('div', { class: 'empty' }, 'مدل و بودجهٔ مشتری را در بالا پر کن؛ بعد گزینه‌ها پیدا می‌شوند.'));
     else if (st.sec === 'opts') {
       if (opts.length < 3) {
-        const n = M.relaxedCounts(want(), App.marketPosts, App.deals, { now: Date.now(), life: App.life });
+        const n = M.relaxedCounts(want(), App.marketPosts, App.deals, { now: Date.now(), life: App.life, cities: chosenCityNames() });
         body.push(h('details', { class: 'co-why' }, h('summary', null, 'چرا کم است؟'),
           h('div', null, `با همین فیلترها ${fa(n.asked)} آگهی · بدون بودجه ${fa(n.noBudget)} · بدون سال ${fa(n.noYear)} · بدون کیلومتر ${fa(n.noKm)} · بدون تیپ ${fa(n.noTrim)}`)));
       }

@@ -43,15 +43,19 @@ const MAX_LIST_PAGES = 15;
 const siteOfCriteria = (c) => (c && ['bama', 'hamrah', 'k45'].includes(c.source) ? c.source : 'divar');
 const SITE_FA_NAME = { divar: 'سایت آگهی‌ها', bama: 'باما', hamrah: 'همراه مکانیک', k45: 'خودرو۴۵' };
 
+/** «tehran», or «karaj+tehran» for a search of several cities. */
+const cityKey = (c) => (c.cities ? c.cities.slice().sort().join('+') : c.city || '');
+
 /** Identifies a saved search, so its ads can be remembered across runs. */
 function searchKey(c) {
   // the daily re-check of followed-up ads no saved search holds (app.js): never a saved search
   if (c.trackOnly) return `${c.verify ? '__verify' : '__track'}|${siteOfCriteria(c)}`;
   const only = c.only ? `|o:${c.only.models.join(',')}${c.only.gen === 'ydf' ? ':ydf' : ''}` : ''; // a market-name search keeps its own ads
   if (c.searchUrl) return `url:${c.searchUrl}${only}`;
-  if (c.source === 'bama') return ['bama', P.normalizeText(c.query || ''), c.yearMin || '', c.yearMax || '', c.priceMin || '', c.priceMax || ''].join('|') + only;
-  if (CO.isCompany(c.source)) return [c.source, c.city || '', P.normalizeText(c.query || ''), c.yearMin || '', c.yearMax || '', c.priceMin || '', c.priceMax || ''].join('|') + only;
-  const key = ['q', c.city || 'tehran', P.normalizeText(c.query || ''), c.yearMin || '', c.yearMax || ''];
+  // (one search per city when several were chosen: each keeps its own ads)
+  if (c.source === 'bama') return ['bama', P.normalizeText(c.query || ''), c.yearMin || '', c.yearMax || '', c.priceMin || '', c.priceMax || ''].join('|') + (c.byCity ? `|c:${c.city}` : '') + only;
+  if (CO.isCompany(c.source)) return [c.source, cityKey(c), P.normalizeText(c.query || ''), c.yearMin || '', c.yearMax || '', c.priceMin || '', c.priceMax || ''].join('|') + only;
+  const key = ['q', cityKey(c) || 'tehran', P.normalizeText(c.query || ''), c.yearMin || '', c.yearMax || ''];
   if (c.priceMin || c.priceMax) key.push(`p${c.priceMin || ''}-${c.priceMax || ''}`);
   return key.join('|') + only;
 }
@@ -432,7 +436,7 @@ class Scanner {
       return page.url();
     }
 
-    const cityUrl = `https://divar.ir/s/${encodeURIComponent(c.city || 'tehran')}/car`;
+    const cityUrl = P.divarCarUrl(c.cities || c.city, '', '');
     let resp = await this.soon(page.goto(cityUrl, { waitUntil: 'domcontentloaded', timeout: 60000 }));
     while (await this.handleBlock(run, page, resp)) {
       if (this.control.stop) return cityUrl;
@@ -470,7 +474,7 @@ class Scanner {
     const want = new URL(target);
     const now = new URL(page.url());
     let needFilters = false;
-    for (const k of ['production-year', 'price']) {
+    for (const k of ['production-year', 'price', 'cities']) {
       const v = want.searchParams.get(k);
       if (v && now.searchParams.get(k) !== v) { now.searchParams.set(k, v); needFilters = true; }
     }
@@ -822,7 +826,7 @@ class Scanner {
     const maxNew = Math.max(1, Number(c.maxAds) || 60);
     const useMemory = !c.recheckAll;
     const isKnown = (t) => useMemory && !!this.store.knownAd(t);
-    const cityFa = CO.CITY_FA[c.city] || '';
+    const citiesFa = (c.cities || [c.city]).map((x) => CO.CITY_FA[x]).filter(Boolean);
     const found = new Map();
     let away = 0;
     const firstUrl = page.url();
@@ -831,7 +835,7 @@ class Scanner {
         if (found.has(it.token)) continue;
         const card = CO.parseCard(it.lines);
         // Hamrah Mechanic has no city in its address: cars elsewhere are left on the list
-        if (site === 'hamrah' && !CO.inCity(card.place, cityFa)) { away++; continue; }
+        if (site === 'hamrah' && citiesFa.length && !citiesFa.some((x) => CO.inCity(card.place, x))) { away++; continue; }
         const title = [card.name, card.trim, card.year].filter(Boolean).join(' ') || it.title;
         found.set(it.token, { ...it, title, card, listUrl, seenAt: Date.now(), price: card.price, year: card.year });
       }

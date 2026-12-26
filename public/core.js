@@ -135,33 +135,59 @@ const CITIES = [['tehran', 'تهران'], ['karaj', 'کرج'], ['mashhad', 'مش
   ['bandar-abbas', 'بندرعباس'], ['zahedan', 'زاهدان'], ['iran', 'سراسر ایران']];
 const CITY_NAME = Object.fromEntries(CITIES);
 
+/** The cities searched and shown (chips on the search form, remembered on this device); ['iran'] = all. */
+function searchCities() {
+  let list = prefs.get('radyab.cities', null);
+  if (!Array.isArray(list)) list = [(prefs.get('radyab.budget2', {}) || {}).city || 'tehran']; // the single city chosen before
+  list = list.filter((c) => CITY_NAME[c]);
+  if (list.includes('iran')) return ['iran'];
+  return list.length ? list : ['tehran'];
+}
+function setSearchCities(list) { prefs.set('radyab.cities', list); }
+/** Their Persian names, or null for all cities. */
+function chosenCityNames() { const l = searchCities(); return l.includes('iran') ? null : l.map((c) => CITY_NAME[c]); }
+/** «تهران، کرج» / «همهٔ شهرها» for a search's criteria or a list of cities. */
+function citiesText(list) { return list.includes('iran') ? 'همهٔ شهرها' : list.map((c) => CITY_NAME[c] || c).join('، '); }
+/** The city part of a search's criteria: { city } or, for several, { city, cities }. */
+function cityCriteria(list) { return list.length > 1 && !list.includes('iran') ? { city: list[0], cities: list.slice() } : { city: list[0] }; }
+
 /** The city of an ad: from the place line («تهران، شهرری»), else from the search that found it. */
 function cityOf(ad) {
-  const place = P.placeOf(ad.post && ad.post.subtitle);
-  const first = place.split('،')[0].trim();
-  if (CITIES.some(([, n]) => n === first)) return first;
+  const own = P.adCity(ad.post);
+  if (own) return own;
   for (const key of ad.searches || []) {
     const s = App.searches.find((x) => x.key === key);
-    const c = s && s.criteria && s.criteria.city;
+    const c = s && s.criteria && !s.criteria.cities && s.criteria.city;
     if (c && c !== 'iran') return CITY_NAME[c] || c;
   }
   return '';
 }
 
-/** The city chosen for reviewing ads ('' = all cities); remembered on this device. */
+/**
+ * «نمایش آگهی‌های کدام شهر»: '' the chosen cities (searchCities), 'all' every city, or one city's
+ * name. '' again when the page is opened anew.
+ */
 function reviewCity() { return prefs.get('radyab.city', ''); }
-function inCity(ad, city = reviewCity()) { return !city || cityOf(ad) === city; }
+function inCity(ad, city = reviewCity()) {
+  if (city === 'all') return true;
+  if (city) return cityOf(ad) === city;
+  const names = chosenCityNames();
+  return !names || names.includes(cityOf(ad));
+}
 
-/** «شهر» select with the cities that have ads; `onchange(city)`. */
+/** The review filter: the chosen cities, all, or one of the cities that have ads; `onchange(city)`. */
 function citySelect(onchange) {
   const cur = reviewCity();
   const counts = new Map();
   for (const a of App.ads.values()) { const c = cityOf(a); if (c) counts.set(c, (counts.get(c) || 0) + 1); }
-  if (cur && !counts.has(cur)) counts.set(cur, 0);
+  if (cur && cur !== 'all' && !counts.has(cur)) counts.set(cur, 0);
   const list = Array.from(counts.entries()).sort((x, y) => y[1] - x[1]);
-  return h('label', { class: 'period-sel' }, icon('pin', 'sm'),
-    h('select', { 'aria-label': 'شهر', onchange: (e) => { prefs.set('radyab.city', e.target.value); onchange(e.target.value); } },
-      h('option', { value: '' }, 'همهٔ شهرها'),
+  const chosen = searchCities();
+  const names = chosenCityNames();
+  return h('label', { class: 'period-sel city-sel' }, icon('pin', 'sm'), h('span', null, 'آگهی‌های:'),
+    h('select', { 'aria-label': 'نمایش آگهی‌های کدام شهر', onchange: (e) => { prefs.set('radyab.city', e.target.value); onchange(e.target.value); } },
+      h('option', { value: '' }, names && names.length > 2 ? `${fa(names.length)} شهر انتخابی` : citiesText(chosen)),
+      names ? h('option', { value: 'all', selected: cur === 'all' }, 'همهٔ شهرها') : null,
       list.map(([c, n]) => h('option', { value: c, selected: c === cur }, `${c} (${fa(n)})`))));
 }
 
@@ -460,7 +486,13 @@ App.relevant = (ads, searches) => {
 App.relevantPosts = (posts, criteria) => {
   const rule = P.searchRule(criteria, posts);
   const lim = P.limitsOf(criteria);
-  return posts.filter((p) => (App.ads.get(p.token) || {}).crm || !P.offReason(p, rule, lim));
+  // only the search's own cities (the site pads a short list with other cities' ads); a
+  // country-wide search (collecting for the usual price) shows the chosen ones
+  const c = criteria || {};
+  const own = c.cities || (c.city && c.city !== 'iran' ? [c.city] : null);
+  const names = own ? own.map((x) => CITY_NAME[x]).filter(Boolean) : (c.fill ? chosenCityNames() : null);
+  const here = (p) => { const city = P.adCity(p); return !names || !names.length || !city || names.includes(city); };
+  return posts.filter((p) => (App.ads.get(p.token) || {}).crm || (here(p) && !P.offReason(p, rule, lim)));
 };
 
 // The online panel sends the live ads first (scope=live), then only what changed (since=); the archived

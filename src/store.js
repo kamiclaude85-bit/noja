@@ -106,6 +106,9 @@ class Store {
       }
       // Ads saved before the publish date was read: estimate it from «X ساعت پیش» at read time.
       P.estimatePublished(rec.post, rec.lastReadAt || rec.firstSeenAt);
+      // Ads saved before the city had its own field: taken from the address line (the panel
+      // reads it the same way, so this alone is not sent to the online panel again).
+      if (rec.post.city === undefined) { const c = P.adCity(rec.post); if (c) rec.post.city = c; }
       if (before !== sig()) this.changes.ads.add(token);
     }
   }
@@ -312,6 +315,7 @@ class Store {
       const last = rec.priceHistory[rec.priceHistory.length - 1];
       if (!last || last.price !== post.price) rec.priceHistory.push({ t: now, price: post.price });
     }
+    if (post.city === undefined) { const c = P.adCity(post); if (c) post.city = c; }
     rec.post = post;
     rec.lastReadAt = now;
     rec.lastSeenAt = now; // opened: it is on the site now
